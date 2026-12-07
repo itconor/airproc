@@ -131,6 +131,8 @@ public:
         return {spec_.label(), sourceName_, spec_.detail(), state_, sending_.load(), restarts_.load(), dropped_.load(), double(peak_.exchange(0))};
     }
     long long problems() const { return restarts_.load() + dropped_.load(); }
+    bool sending() const { return sending_.load(); }            // unlike info(), leaves the level reading alone
+    std::string label() { std::lock_guard<std::mutex> g(mu_); return spec_.label(); }
 
 private:
     void setState(const std::string& s) { std::lock_guard<std::mutex> g(mu_); state_ = s; }

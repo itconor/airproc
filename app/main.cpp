@@ -10,6 +10,8 @@
 #include "router.h"
 #include "secrets.h"
 #include "auth.h"
+#include "insight.h"
+#include <chrono>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +69,7 @@ static std::string cleanName(const std::string& s) {
     while (!o.empty() && o.back() == ' ') o.pop_back();
     return o.substr(0, 40);
 }
+static const std::chrono::steady_clock::time_point kStarted = std::chrono::steady_clock::now();
 static double toDb(float lin) { return lin < 1e-6f ? -120.0 : 20.0 * std::log10(lin); }
 
 // --------------------------------------------------------------- state -----
@@ -203,6 +206,27 @@ struct App {
     IoConfig io;                 // what is, or is about to be, open
     Router::Settings routing;
     Engine* engine = nullptr;
+    insight::History history;    // one reading a second for the graphs
+    insight::EventLog events;    // what happened, and where alerts go
+    std::string presetName;      // the preset last loaded or saved; empty when none has been
+    std::string presetRef;       // the settings as that preset left them, to tell when they have been changed
+
+    // call with mu held
+    void markPreset(const std::string& name) {
+        presetName = name;
+        presetRef = dumpPreset(base);
+        writeFileAtomic(dataDir + "/current-preset.txt", name + "\n" + presetRef);
+    }
+    void loadPresetMark() {
+        std::string text;
+        if (!readFile(dataDir + "/current-preset.txt", text)) return;
+        size_t nl = text.find('\n');
+        if (nl == std::string::npos) return;
+        presetName = text.substr(0, nl);
+        Params was = base;                                         // through the parser, so a file from an older version compares fairly
+        loadText(was, text.substr(nl + 1));
+        presetRef = dumpPreset(was);
+    }
 
     void saveRouting() const {
         char b[160];
@@ -336,18 +360,28 @@ static bool localHostName(const std::string& host) {
 // only when logged in.  A request passed on by a proxy on this computer is
 // somebody else's, so it counts as from elsewhere.  True = the request has
 // been answered here.
+// What somebody with the view-only password may ask for.  Nothing here changes
+// anything, and nothing here shows a set-up line (those can hold addresses
+// with passwords in them).
+static bool viewerMay(const std::string& p, bool isPost) {
+    if (isPost) return false;
+    static const char* ok[] = {"/api/schema", "/api/state", "/api/meters", "/api/audio", "/api/inputs", "/api/history", "/api/spectrum", "/api/events", "/api/access"};
+    for (const char* o : ok) if (p == o) return true;
+    return false;
+}
 static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bool& local) {
     const std::string& p = req.path;
     bool isPost = req.method == "POST", trusted = req.headers.count("x-airproc") > 0;
     local = req.local && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
     std::string token = req.cookie(kSessionCookie);
-    bool authed = local || app.access.sessionOk(token);
+    int role = local ? auth::Access::kEngineer : app.access.sessionRole(token);
+    bool authed = role > 0;
     if (!authed) {                                                 // a program giving the password with each request
         std::string h = req.header("authorization");
         if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(req.peer) == 0) {
             std::string up = base64Decode(h.substr(6));
             size_t colon = up.find(':');
-            if (colon != std::string::npos && app.access.basicOk(h, up.substr(colon + 1))) authed = true;
+            if (colon != std::string::npos && app.access.basicOk(h, up.substr(colon + 1))) { authed = true; role = auth::Access::kEngineer; }
             else app.access.failed(req.peer);
         }
     }
@@ -358,15 +392,16 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
         if (!isPost || !trusted) { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; return true; }
         int wait = app.access.lockedFor(req.peer);
         if (wait > 0) { res.status = 429; res.body = "{\"ok\":false,\"error\":" + jsonStr("Too many wrong passwords. Try again in " + std::to_string(wait) + " seconds.") + "}"; return true; }
-        if (!app.access.check(req.body)) {
+        int who = app.access.role(req.body);
+        if (!who) {
             app.access.failed(req.peer);
             std::fprintf(stderr, "Login refused for %s\n", req.peer.c_str());
             res.body = std::string("{\"ok\":false,\"error\":") + (app.access.passwordSet() ? "\"Wrong password.\"" : "\"No password has been set yet.\"") + "}";
             return true;
         }
         app.access.succeeded(req.peer);
-        setSessionCookie(req, res, app.access.newSession());
-        std::printf("Login from %s\n", req.peer.c_str());
+        setSessionCookie(req, res, app.access.newSession(who));
+        std::printf("Login from %s%s\n", req.peer.c_str(), who == auth::Access::kViewer ? " (view only)" : "");
         std::fflush(stdout);
         res.body = "{\"ok\":true}";
         return true;
@@ -383,6 +418,7 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
         std::string o = std::string("{\"authed\":") + (authed ? "true" : "false") + ",\"passwordSet\":" + (app.access.passwordSet() ? "true" : "false");
         if (authed) {
             std::string ip = primaryAddress();
+            o += std::string(",\"role\":") + (role == auth::Access::kViewer ? "\"viewer\"" : "\"engineer\"") + ",\"viewerSet\":" + (app.access.viewerSet() ? "true" : "false");
             o += std::string(",\"local\":") + (local ? "true" : "false") + ",\"network\":" + (app.access.network() ? "true" : "false") +
                  ",\"fixedBind\":" + (app.fixedBind ? "true" : "false") + ",\"minLength\":" + std::to_string(auth::Access::kMinLength) +
                  ",\"address\":" + jsonStr(ip.empty() ? "" : "http://" + ip + ":" + std::to_string(app.port) + "/");
@@ -397,8 +433,14 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
         for (auto& h : res.headers) if (h.first == "Cache-Control") h.second = "no-store";
         return true;
     }
+    if (role == auth::Access::kViewer && api && p != "/api/logout" && !viewerMay(p, isPost)) {
+        res.status = 403;
+        res.body = "{\"error\":\"view only\"}";
+        return true;
+    }
     if (p == "/api/access") {
-        // Body: lines of network=0|1, password=<new>, current=<the one in use>.
+        // Body: lines of network=0|1, password=<new>, current=<the one in use>,
+        // viewer=<a view-only password; empty takes it away>.
         if (!trusted) { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; return true; }
         std::map<std::string, std::string> f;
         std::istringstream in(req.body);
@@ -419,6 +461,14 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
             if (err.empty() && (int(pw.size()) < auth::Access::kMinLength || pw.size() > 256)) err = "The password needs at least " + std::to_string(auth::Access::kMinLength) + " characters.";
             if (err.empty() && !app.access.setPassword(pw)) err = "The password could not be saved.";
             if (err.empty()) { changedPw = true; std::puts("The page password was changed. Everyone logged in has to log in again."); }
+        }
+        if (err.empty() && f.count("viewer")) {
+            const std::string& vp = f["viewer"];
+            if (!vp.empty() && !app.access.passwordSet()) err = "Set the main password first.";
+            else if (!vp.empty() && (int(vp.size()) < auth::Access::kMinLength || vp.size() > 256)) err = "The password needs at least " + std::to_string(auth::Access::kMinLength) + " characters.";
+            else if (!vp.empty() && app.access.check(vp)) err = "The view-only password must differ from the main one.";
+            else if (!app.access.setViewerPassword(vp)) err = "The password could not be saved.";
+            else std::puts(vp.empty() ? "The view-only password was removed." : "The view-only password was set.");
         }
         if (err.empty() && f.count("network")) {
             bool on = f["network"] == "1";
@@ -456,10 +506,11 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
 
     if (p == "/api/schema") {
         std::string o = "[";
+        static const Params fresh;
         for (const ParamDef& d : paramDefs()) {
             if (o.size() > 1) o += ",";
             o += "{\"key\":" + jsonStr(d.key) + ",\"label\":" + jsonStr(d.label) + ",\"group\":" + jsonStr(d.group) +
-                 ",\"unit\":" + jsonStr(d.unit) + ",\"min\":" + num(d.min) + ",\"max\":" + num(d.max) + ",\"step\":" + num(d.step) +
+                 ",\"unit\":" + jsonStr(d.unit) + ",\"min\":" + num(d.min) + ",\"max\":" + num(d.max) + ",\"step\":" + num(d.step) + ",\"def\":" + num(d.get(fresh)) +
                  ",\"bool\":" + (d.isBool ? "true" : "false") + "}";
         }
         res.body = o + "]";
@@ -471,7 +522,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         char pi[8];
         std::snprintf(pi, sizeof pi, "%04X", app.base.rdsPi);
         o += "},\"rds\":{\"pi\":" + jsonStr(pi) + ",\"pty\":" + std::to_string(app.base.rdsPty) + ",\"ps\":" + jsonStr(app.base.rdsPs) +
-             ",\"rt\":" + jsonStr(app.base.rdsRt) + ",\"nowPlaying\":" + jsonStr(app.nowPlaying) + "},\"input\":" + jsonStr(S ? S->router.status().onAir : std::string()) + ",\"presets\":[";
+             ",\"rt\":" + jsonStr(app.base.rdsRt) + ",\"nowPlaying\":" + jsonStr(app.nowPlaying) + "},\"input\":" + jsonStr(S ? S->router.status().onAir : std::string()) +
+             ",\"preset\":{\"name\":" + jsonStr(app.presetName) + ",\"modified\":" + (!app.presetName.empty() && app.presetRef != dumpPreset(app.base) ? "true" : "false") + "},\"presets\":[";
         first = true;
         for (const std::string& n : app.presets()) { o += (first ? "" : ",") + jsonStr(n); first = false; }
         res.body = o + "]}";
@@ -567,7 +619,23 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         }
         o += "],\"events\":[";
         for (size_t i = 0; i < st.events.size(); ++i) o += (i ? "," : "") + jsonStr(st.events[i]);
-        res.body = o + "]}";
+        res.body = o + "],\"uptime\":" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - kStarted).count()) + "}";
+    } else if (p == "/api/history") {
+        std::string c = req.param("chain");
+        res.body = app.history.json(c == "dab" ? 1 : c == "stream" ? 2 : 0, std::atoll(req.param("since").c_str()));
+    } else if (p == "/api/spectrum") {
+        // src=mpx: the FM multiplex up to 80 kHz.  Otherwise the input beside one output (fm, dab, stream).
+        std::string s = req.param("src");
+        if (s == "mpx") res.body = insight::mpxSpectrumJson(app.engine->recentMpx());
+        else {
+            int src = s == "stream" ? Engine::kStream : s == "dab" ? Engine::kDab : Engine::kFm;
+            res.body = "{\"in\":" + insight::audioSpectrumJson(app.engine->recent(Engine::kInput, 2)) + ",\"out\":" + insight::audioSpectrumJson(app.engine->recent(src, 2)) + "}";
+        }
+    } else if (p == "/api/events") {
+        res.body = "{\"now\":" + std::to_string(static_cast<long long>(std::time(nullptr))) + ",\"events\":" + app.events.json() + "}";
+    } else if (p == "/api/alerts" && !isPost) {
+        insight::AlertConfig c = app.events.config();
+        res.body = "{\"url\":" + jsonStr(c.url) + ",\"level\":" + std::to_string(c.minLevel) + "}";
     } else if (p == "/api/nowplaying") {
         // For playout systems: /api/nowplaying?artist=..&title=..  or  ?text=..
         // Empty values put the station's own radiotext back.
@@ -674,6 +742,28 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         app.saveIo();
         app.reload = true;
         res.body = "{\"ok\":true}";
+    } else if (p == "/api/alerts") {
+        // Body: lines of url=<where alerts are sent; empty for nowhere> and level=1|2.
+        insight::AlertConfig c = app.events.config();
+        std::istringstream in(req.body);
+        std::string line;
+        while (std::getline(in, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (line.compare(0, 4, "url=") == 0) c.url = line.substr(4);
+            else if (line.compare(0, 6, "level=") == 0) c.minLevel = std::atoi(line.substr(6).c_str()) >= 2 ? 2 : 1;
+        }
+        std::string err;
+        if (c.url.size() > 1000) err = "That address is too long.";
+        else if (!c.url.empty() && c.url.compare(0, 7, "http://") != 0 && c.url.compare(0, 8, "https://") != 0) err = "The address must start with http:// or https://";
+        else if (!app.events.setConfig(c)) err = "The setting could not be saved.";
+        res.body = err.empty() ? "{\"ok\":true}" : "{\"ok\":false,\"error\":" + jsonStr(err) + "}";
+    } else if (p == "/api/alerts/test") {
+        insight::AlertConfig c = app.events.config();
+        if (c.url.empty()) { res.body = "{\"ok\":false,\"error\":\"Save an address first.\"}"; return; }
+        std::string station;
+        { std::lock_guard<std::mutex> g(app.mu); station = app.base.rdsPs; }
+        app.events.add(0, "Test alert sent from the page", station, 2);
+        res.body = "{\"ok\":true}";
     } else if (p == "/api/route") {
         // ?chain=fm|dab|stream&input=<n>   n = place in the inputs list, -1 = the on-air programme.  Takes effect at once.
         std::lock_guard<std::mutex> g(app.mu);
@@ -709,7 +799,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
     } else if (p == "/api/preset/save") {
         std::string name = cleanName(req.param("name"));
         std::lock_guard<std::mutex> g(app.mu);
-        bool ok = !name.empty() && writeFileAtomic(app.presetDir() + "/" + name + ".preset", dumpPreset(app.base));
+        bool ok = !name.empty() && name != "Factory default" && writeFileAtomic(app.presetDir() + "/" + name + ".preset", dumpPreset(app.base));
+        if (ok) app.markPreset(name);
         res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"name\":" + jsonStr(name) + "}";
     } else if (p == "/api/preset/load") {
         std::string name = cleanName(req.param("name")), text;
@@ -722,7 +813,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         } else if (!name.empty() && readFile(app.presetDir() + "/" + name + ".preset", text)) {
             loadText(app.base, text);
         } else ok = false;
-        if (ok) app.pushAndSave();
+        if (ok) { app.pushAndSave(); app.markPreset(name); app.events.add(0, "Preset loaded: " + name); }
         res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
     } else if (p == "/api/preset/import") {
         // Body is one of our own preset files.  It is saved under the given
@@ -750,7 +841,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
             loadText(whole, kept);
             ok = writeFileAtomic(app.presetDir() + "/" + name + ".preset", dumpPreset(whole));
         }
-        if (ok && apply) { loadText(app.base, dumpPreset(whole)); app.pushAndSave(); }
+        if (ok && apply) { loadText(app.base, dumpPreset(whole)); app.pushAndSave(); app.markPreset(name); app.events.add(0, "Preset loaded: " + name); }
         res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"name\":" + jsonStr(name) + ",\"settings\":" + std::to_string(n) + "}";
     } else if (p == "/api/import/sts") {
         // Body is the .sts text.  Without apply=1 this only reports what would change.
@@ -1029,6 +1120,7 @@ int main(int argc, char** argv) {
     app.secrets.open(app.dataDir, app.dataDir == defaultDataDir ? std::string() : app.dataDir);
     std::string saved;
     if (readFile(app.dataDir + "/state.txt", saved)) loadText(app.base, saved);
+    app.loadPresetMark();
     {
         std::string text;
         if (readFile(app.dataDir + "/routing.txt", text)) {
@@ -1117,6 +1209,84 @@ int main(int argc, char** argv) {
     }
     if (g_holdWindow || openPage) std::puts("Leave this window open while it runs. Close it to stop the processor.\nInputs and outputs are set up on the page, under Change set-up.");
     std::fflush(stdout);
+
+    // Once a second: a reading for the graphs, and a look at whether anything
+    // is wrong.  A fault has to last three seconds before it is logged, and
+    // be gone for five (an input: thirty) before it is logged as over.
+    app.events.open(app.dataDir);
+    app.events.add(0, "AirProc started");
+    std::thread([&app] {
+        struct Fault { int level = 1, seen = 0, gone = 0; std::string text; bool told = false; };
+        std::map<std::string, Fault> faults;
+        std::string lastOnAir;
+        bool haveOnAir = false;
+        long long xrunsAtNote = -1;
+        const void* lastSess = nullptr;                                 // outputs take a few seconds to connect after a start
+        auto sessSince = std::chrono::steady_clock::now();
+        auto lastNote = std::chrono::steady_clock::now() - std::chrono::minutes(5);
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            double cpu = 0;
+            BlockMeters m = app.engine->meters(cpu);
+            insight::Point pt;
+            pt.t = int64_t(std::time(nullptr));
+            pt.in = float(toDb(std::max(m.inPeak[0], m.inPeak[1])));
+            for (int k = 0; k < kChains; ++k) {
+                pt.loud[k] = m.loudS[k];
+                pt.agc[k] = m.chainAgcDb[k];
+                float gr = 0;
+                for (int b = 0; b < kBands; ++b) gr = std::max(gr, m.compGr[k][b] + m.limitGr[k][b]);
+                pt.gr[k] = gr;
+            }
+            app.history.push(pt);
+
+            std::map<std::string, std::pair<int, std::string>> now;       // what is wrong this second
+            std::string onAir, station;
+            long long xruns = -1;
+            bool have = false;
+            {
+                std::lock_guard<std::mutex> sg(app.sessMu);
+                if (Session* S = app.sess) {
+                    have = true;
+                    if (S != lastSess) { lastSess = S; sessSince = std::chrono::steady_clock::now(); xrunsAtNote = -1; }
+                    Router::Status st = S->router.status();
+                    onAir = st.onAir;
+                    if (!st.rows.empty() && onAir.empty()) now["air"] = {2, "Nothing is on air: every input is silent or has failed"};
+                    else if (onAir == "Backup folder") now["air"] = {1, "The backup folder is on air: the inputs are silent or have failed"};
+                    for (const Router::Row& r : st.rows) if (r.failed && r.name != "Backup folder") now["in:" + r.name] = {1, "Input failed: " + r.name};
+                    for (const std::string& n : S->io.closedOutputs()) now["out:" + n] = {2, "Output not open: " + n};
+                    for (auto& ice : S->iceOuts) if (!ice->sending()) now["ice:" + ice->label()] = {2, "Not sending to " + ice->label()};
+                    if (S->ptp && !S->ptp->status().locked) now["ptp"] = {1, "The network clock (PTP) is not locked"};
+                    xruns = S->io.xruns() + S->netXruns();
+                }
+                std::lock_guard<std::mutex> g(app.mu);
+                station = app.base.rdsPs;
+            }
+            if (!have || std::chrono::steady_clock::now() - sessSince < std::chrono::seconds(20)) continue;   // being restarted, or only just started
+            for (auto& n : now) {
+                Fault& f = faults[n.first];
+                f.level = n.second.first; f.text = n.second.second; f.gone = 0;
+                if (++f.seen >= 3 && !f.told) { f.told = true; app.events.add(f.level, f.text, station); }
+            }
+            for (auto it = faults.begin(); it != faults.end();) {
+                Fault& f = it->second;
+                if (now.count(it->first)) { ++it; continue; }
+                // An input that comes and goes (quiet passages, a poor link) is one fault, not one per gap.
+                if (!f.told || ++f.gone >= (it->first.compare(0, 3, "in:") == 0 ? 30 : 5)) {
+                    if (f.told) app.events.add(0, "Back to normal: " + f.text, station, f.level);
+                    it = faults.erase(it);
+                } else ++it;
+            }
+            if (haveOnAir && onAir != lastOnAir && !onAir.empty()) app.events.add(0, "On air: " + onAir, station);
+            if (!onAir.empty() || !haveOnAir) { lastOnAir = onAir; haveOnAir = true; }
+            if (xrunsAtNote < 0 || xruns < xrunsAtNote) xrunsAtNote = xruns;   // first look, or the set-up was restarted
+            if (xruns > xrunsAtNote && std::chrono::steady_clock::now() - lastNote > std::chrono::minutes(1)) {
+                app.events.add(1, "Audio dropouts: " + std::to_string(xruns - xrunsAtNote) + " since the last note", station);
+                xrunsAtNote = xruns;
+                lastNote = std::chrono::steady_clock::now();
+            }
+        }
+    }).detach();
 
     if (!nowFile.empty())                                          // first line of a text file = now playing
         std::thread([&app, nowFile] {

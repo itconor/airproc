@@ -126,6 +126,7 @@ class Access {
 public:
     static constexpr int kIterations = 100000;
     static constexpr int kMinLength = 8;
+    static constexpr int kViewer = 1, kEngineer = 2;
 
     void open(const std::string& dir) {
         std::lock_guard<std::mutex> g(mu_);
@@ -141,7 +142,10 @@ public:
             else if (k == "salt") salt_ = unhex(v);
             else if (k == "hash") hash_ = unhex(v);
             else if (k == "iterations") iters_ = std::atoi(v.c_str());
+            else if (k == "vsalt") vsalt_ = unhex(v);
+            else if (k == "vhash") vhash_ = unhex(v);
         }
+        if (vsalt_.empty() || vhash_.size() != 32) { vsalt_.clear(); vhash_.clear(); }
         if (salt_.empty() || hash_.size() != 32 || iters_ < 1000) { salt_.clear(); hash_.clear(); iters_ = kIterations; network_ = false; }
     }
     bool passwordSet() { std::lock_guard<std::mutex> g(mu_); return !hash_.empty(); }
@@ -154,6 +158,27 @@ public:
         if (hash.empty() || password.empty() || password.size() > 256) return false;
         return sameBytes(pbkdf2(password, salt, iters), hash);         // slow on purpose, so not under the lock
     }
+    // 2 = the engineer's password, 1 = the view-only password, 0 = neither.
+    int role(const std::string& password) {
+        if (check(password)) return kEngineer;
+        std::string salt, hash;
+        int iters;
+        { std::lock_guard<std::mutex> g(mu_); salt = vsalt_; hash = vhash_; iters = iters_; }
+        if (hash.empty() || password.empty() || password.size() > 256) return 0;
+        return sameBytes(pbkdf2(password, salt, iters), hash) ? kViewer : 0;
+    }
+    bool viewerSet() { std::lock_guard<std::mutex> g(mu_); return !vhash_.empty(); }
+    // An empty password takes the view-only login away.  Either way everyone using it is logged out.
+    bool setViewerPassword(const std::string& password) {
+        std::string salt, hash;
+        int iters;
+        { std::lock_guard<std::mutex> g(mu_); iters = iters_; }
+        if (!password.empty()) { salt = randomBytes(16); hash = pbkdf2(password, salt, iters); }
+        std::lock_guard<std::mutex> g(mu_);
+        vsalt_ = salt; vhash_ = hash;
+        for (auto it = sessions_.begin(); it != sessions_.end();) it = it->second.role == kViewer ? sessions_.erase(it) : std::next(it);
+        return save();
+    }
     bool setPassword(const std::string& password) {
         std::string salt = randomBytes(16), hash = pbkdf2(password, salt, kIterations);
         std::lock_guard<std::mutex> g(mu_);
@@ -164,21 +189,23 @@ public:
     }
     bool setNetwork(bool on) { std::lock_guard<std::mutex> g(mu_); network_ = on; return save(); }
 
-    std::string newSession() {
+    std::string newSession(int role = kEngineer) {
         std::string t = hex(randomBytes(32));
         std::lock_guard<std::mutex> g(mu_);
         if (sessions_.size() >= 64) sessions_.erase(sessions_.begin());
-        sessions_[t] = std::chrono::steady_clock::now() + std::chrono::hours(24 * 7);
+        sessions_[t] = Sess{std::chrono::steady_clock::now() + std::chrono::hours(24 * 7), role};
         return t;
     }
-    bool sessionOk(const std::string& token) {
-        if (token.size() != 64) return false;
+    // 0 = not logged in, otherwise kViewer or kEngineer.
+    int sessionRole(const std::string& token) {
+        if (token.size() != 64) return 0;
         std::lock_guard<std::mutex> g(mu_);
         auto it = sessions_.find(token);
-        if (it == sessions_.end()) return false;
-        if (it->second < std::chrono::steady_clock::now()) { sessions_.erase(it); return false; }
-        return true;
+        if (it == sessions_.end()) return 0;
+        if (it->second.until < std::chrono::steady_clock::now()) { sessions_.erase(it); return 0; }
+        return it->second.role;
     }
+    bool sessionOk(const std::string& token) { return sessionRole(token) > 0; }
     void dropSession(const std::string& token) { std::lock_guard<std::mutex> g(mu_); sessions_.erase(token); }
 
     // For programs that cannot log in with a cookie (a playout system sending
@@ -218,6 +245,7 @@ private:
             std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
             if (!f) return false;
             f << "network=" << (network_ ? 1 : 0) << "\nsalt=" << hex(salt_) << "\nhash=" << hex(hash_) << "\niterations=" << iters_ << "\n";
+            if (!vhash_.empty()) f << "vsalt=" << hex(vsalt_) << "\nvhash=" << hex(vhash_) << "\n";
             if (!f) return false;
         }
         std::error_code ec;
@@ -226,10 +254,11 @@ private:
     }
     struct Fail { int count = 0; std::chrono::steady_clock::time_point until; };
     std::mutex mu_;
-    std::string file_, salt_, hash_, basicOk_;
+    struct Sess { std::chrono::steady_clock::time_point until; int role = kEngineer; };
+    std::string file_, salt_, hash_, basicOk_, vsalt_, vhash_;
     int iters_ = kIterations;
     bool network_ = false;
-    std::map<std::string, std::chrono::steady_clock::time_point> sessions_;
+    std::map<std::string, Sess> sessions_;
     std::map<std::string, Fail> fails_;
 };
 

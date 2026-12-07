@@ -174,6 +174,17 @@ the backup folder), the three processing chains and each chain's outputs.
   address out for a minute. Programs (a playout system sending now-playing
   text) give the password as HTTP Basic with each request. `--bind` fixes
   the listening address for a run; the login rule is the same.
+- A second, view-only password (also on the *Access* page) lets someone see
+  the meters, graphs and events and listen, without being able to change
+  anything. The server refuses every request that would change a setting, and
+  does not show such a login the inputs-and-outputs set-up, which can hold
+  addresses with passwords in them.
+- The page keeps a log of faults (nothing on air, the backup folder on air, an
+  input failed, an output not open or not sending, the network clock not
+  locked, audio dropouts) and when each cleared, in `events.log`. Under
+  *Events* > *Alerts* it can be given a web address (a webhook) to send them
+  to; that uses the `curl` program, which Windows 10 and later, macOS and
+  nearly every Linux have. The address is kept in `alerts.txt`.
 - The page is plain http: on a network you do not control, use a VPN or an
   https reverse proxy in front of it. `docs/https.md` has Caddy and nginx
   set-ups. A request counts as local only when it comes from loopback, has no
@@ -199,8 +210,12 @@ flushed to zero; without those two the MSVC build could not keep real time.
 
 | Request | Purpose |
 |---|---|
-| `GET /api/schema` | every setting with its range |
-| `GET /api/state` | current settings, station identity, preset names |
+| `GET /api/schema` | every setting with its range and default |
+| `GET /api/state` | current settings, station identity, preset names, and the preset in use with whether it has been changed since |
+| `GET /api/history?chain=fm\|dab\|stream&since=T` | one reading a second for the last hour: input peak, loudness, gain reduction, AGC gain |
+| `GET /api/spectrum?src=fm\|dab\|stream` | sixth-octave levels of the input and of that output; `src=mpx` gives the FM multiplex in 500 Hz steps to 80 kHz |
+| `GET /api/events` | the event log, newest first |
+| `GET /api/alerts`, `POST /api/alerts` (`url=`, `level=1\|2`), `POST /api/alerts/test` | where alerts are sent |
 | `GET /api/meters` | levels, and gain reduction per band for each of FM, DAB and streaming |
 | `POST /api/set` | body of `key=value` lines; needs header `X-AirProc: 1` |
 | `POST /api/preset/save?name=` / `load?name=` | preset files (`key=value` text) |

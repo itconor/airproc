@@ -111,7 +111,7 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .flowbar { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
 .flowbar .note { margin: 0 0 0 6px; }
 .note.warn { color: var(--al); }
-.flow { position: relative; display: grid; grid-template-columns: minmax(250px, 1fr) 190px minmax(540px, 2fr); gap: 0 60px; align-items: start; margin-bottom: 6px; }
+.flow { position: relative; display: grid; grid-template-columns: minmax(250px, 1fr) 190px minmax(640px, 2.4fr); gap: 0 60px; align-items: start; margin-bottom: 6px; }
 .flow .wires { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
 .flow .wires path { fill: none; stroke: var(--bor2); stroke-width: 1.5; }
 .flow .wires path.live { stroke: var(--ok); stroke-width: 2.5; }
@@ -120,7 +120,7 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .flow .wires path.dash { stroke-dasharray: 5 5; stroke: var(--wn); }
 .fcol.fmid { align-self: center; }
 .fhead { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--acc-hi); margin: 0 0 8px; }
-.frow { display: grid; grid-template-columns: 240px 1fr; gap: 0 60px; align-items: center; margin-bottom: 16px; }
+.frow { display: grid; grid-template-columns: 340px 1fr; gap: 0 60px; align-items: center; margin-bottom: 16px; }
 .frow.fheadrow { margin-bottom: 0; }
 .node { position: relative; z-index: 1; background: var(--sur2); border: 1px solid var(--bor); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; }
 .node.live { border-color: var(--ok); }
@@ -142,7 +142,7 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .fform { max-width: 900px; background: var(--sur2); border: 1px solid var(--acc-hi); border-radius: 10px; padding: 14px 16px; margin: 6px 0 18px; }
 .fform h3 { margin: 0 0 12px; font-size: 14px; }
 .fform .saverow { max-width: none; }
-@media (max-width: 1100px) { .flow { grid-template-columns: 1fr; gap: 14px; } .frow { grid-template-columns: 1fr; gap: 8px; } .flow .wires { display: none; } .fcol.fmid { align-self: stretch; } }
+@media (max-width: 1280px) { .flow { grid-template-columns: 1fr; gap: 14px; } .frow { grid-template-columns: 1fr; gap: 8px; } .flow .wires { display: none; } .fcol.fmid { align-self: stretch; } }
 .step { font-size: 14px; font-weight: 700; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--bor); }
 .step.first { margin-top: 0; padding-top: 0; border-top: 0; }
 .srcrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -216,12 +216,143 @@ main { padding: 22px 24px 48px; }
 ::selection { background: rgba(255,122,69,.35); }
 * { scrollbar-color: var(--bor2) transparent; }
 
+/* ---- overview ---- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.tile { background: var(--sur2); border: 1px solid var(--bor); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.tile .k { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
+.tile .v { font-size: 19px; font-weight: 700; letter-spacing: -.01em; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .v small { font-size: 12px; font-weight: 600; color: var(--mu); margin-left: 4px; }
+.tile .d { font-size: 12px; color: var(--mu); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.good .v { color: var(--ok); }
+.tile.bad { border-color: var(--al); }
+.tile.bad .v { color: var(--al); }
+.tile.warn .v { color: var(--wn); }
+.node .lvrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.node .lvrow .lv { flex: 1; margin-top: 0; }
+.node .lvnum { font-size: 11px; color: var(--mu); font-variant-numeric: tabular-nums; min-width: 54px; text-align: right; white-space: nowrap; }
+.cinfo { display: flex; gap: 14px; align-items: stretch; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bor); }
+.mini { display: flex; gap: 3px; align-items: stretch; flex: none; }
+.mini .mb { width: 7px; min-height: 44px; border-radius: 4px; background: var(--well); box-shadow: inset 0 0 0 1px var(--bor); position: relative; overflow: hidden; }
+.mini .mb i { position: absolute; top: 0; left: 0; right: 0; height: 0; background: var(--acc-hi); transition: height .2s linear; }
+.cstats { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; }
+.cstats .st { min-width: 0; }
+.cstats .st .l { overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--mu); white-space: nowrap; }
+.cstats .st .n { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cstats .st .n.over { color: var(--al); }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 11.5px; color: var(--mu); margin: 4px 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--bor2); }
+.legend i.live { border-color: var(--ok); }
+.legend i.own { border-color: var(--acc-hi); }
+.legend i.dash { border-top-style: dashed; border-color: var(--wn); }
+.fhead b { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%; background: var(--bor2); color: var(--tx); font-size: 10px; margin-right: 6px; }
+
 /* ---- explanations ---- */
 .tip { flex: none; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1px solid var(--bor2); background: transparent; color: var(--mu); font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; cursor: help; transition: color .15s, border-color .15s, background .15s; }
 .tip:hover, .tip.on { color: var(--ink); background: var(--acc-hi); border-color: var(--acc-hi); }
 #tipbox { position: fixed; z-index: 50; max-width: 300px; background: #26282b; color: var(--tx); border: 1px solid var(--bor2); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 10px 30px rgba(0,0,0,.5); pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s; text-transform: none; letter-spacing: 0; font-weight: 400; }
 #tipbox.on { opacity: 1; transform: none; }
 #tipbox b { display: block; font-weight: 600; margin-bottom: 3px; }
+/* listen: its own look, so it is not mistaken for the page tabs */
+.lslab { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
+.listen .seg button.on { background: var(--sur2); color: var(--tx); box-shadow: inset 0 -2px 0 var(--acc); }
+.btn:disabled { opacity: .45; cursor: default; filter: none; }
+#cmp.held { background: var(--wn); color: #201800; border-color: var(--wn); }
+
+/* always on screen: the preset in use and a few readings */
+.sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 10px 0 12px; }
+.pcard { background: var(--sur); border: 1px solid var(--bor); border-radius: 12px; padding: 8px 12px; }
+.pbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pbar .pk { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
+.pbar .pname { font-weight: 700; }
+.pbar .sp { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--bor2); border-radius: 20px; padding: 2px 9px; color: var(--mu); white-space: nowrap; }
+.chip.mod, .chip.l1 { color: var(--wn); border-color: var(--wn); }
+.chip.l2 { color: var(--al); border-color: var(--al); }
+.chip.okc { color: var(--ok); border-color: var(--ok); }
+.abseg { display: inline-flex; align-items: center; gap: 6px; }
+.strip { display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--mu); padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--bor); font-variant-numeric: tabular-nums; }
+.strip .si { display: flex; align-items: center; gap: 7px; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+.strip button.si { cursor: pointer; }
+.strip button.si:hover { color: var(--tx); }
+.strip .si b { color: var(--tx); font-weight: 600; }
+.strip .sb { width: 64px; height: 6px; background: var(--well); border: 1px solid var(--bor); border-radius: 3px; overflow: hidden; position: relative; }
+.strip .sb i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--ok); }
+.strip .sb.gr i { left: auto; right: 0; background: var(--acc-hi); }
+
+/* sliders: a tick where the default is */
+.rw { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.rw input[type=range] { width: 100%; }
+.rw .dt { position: absolute; bottom: -2px; width: 2px; height: 5px; margin-left: -1px; background: var(--mu); border-radius: 1px; pointer-events: none; }
+
+/* the five bands as a table: one row per setting */
+.btwrap { overflow-x: auto; border: 1px solid var(--bor); border-radius: 12px; background: var(--sur2); }
+.btab { border-collapse: collapse; width: 100%; min-width: 760px; }
+.btab th, .btab td { padding: 7px 10px; border-bottom: 1px solid var(--bor); text-align: left; vertical-align: middle; }
+.btab tr:last-child th, .btab tr:last-child td { border-bottom: 0; }
+.btab thead th { font-size: 13px; font-weight: 700; background: var(--sur); }
+.btab thead th .range { display: block; color: var(--mu); font-size: 11.5px; font-weight: 400; }
+.btab tbody th { font-size: 12.5px; font-weight: 500; color: var(--mu); white-space: nowrap; position: sticky; left: 0; background: var(--sur2); z-index: 1; }
+.btab tbody th .lab { display: inline-flex; align-items: center; gap: 6px; }
+.btab tbody th .unit { opacity: .8; font-size: 11.5px; margin-left: 6px; }
+.btab tbody tr:hover td, .btab tbody tr:hover th { background: rgba(255,255,255,.025); }
+.ctl.cc { display: flex; align-items: center; gap: 8px; margin: 0; }
+.ctl.cc input[type=number] { width: 62px; flex: none; }
+.ctl.cc label.toggle { margin: 0; }
+
+/* graphs */
+.gbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.gbar .seg button.on, .abseg .seg button.on { background: var(--acc); color: var(--ink); }
+canvas.graph { display: block; width: 100%; background: var(--well); border: 1px solid var(--bor); border-radius: 10px; }
+.legend i.c1 { border-color: var(--acc); border-top-width: 3px; }
+.legend i.c2 { border-color: var(--mu); border-top-style: dashed; }
+.legend i.c3 { border-color: var(--tx); border-top-style: dotted; }
+.legend i.live { border-top-width: 3px; }
+
+/* events */
+.evlog { max-width: 980px; border: 1px solid var(--bor); border-radius: 12px; overflow: hidden; }
+.evrow { display: grid; grid-template-columns: 150px 96px 1fr; gap: 10px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--bor); font-size: 12.5px; }
+.evrow:last-child { border-bottom: 0; }
+.evrow .when { color: var(--mu); font-variant-numeric: tabular-nums; }
+.tabs button .cnt { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--al); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+/* a second cue beside colour */
+.tile.good .v::before { content: "\2713\00a0"; }
+.tile.warn .v::before { content: "!\00a0"; }
+.tile.bad .v::before { content: "\2715\00a0"; }
+.mval.over::after { content: " !"; }
+.dot { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; font-size: 9px; font-weight: 800; color: #fff; }
+.dot::before { content: "\2715"; }
+.dot.on { color: #05210f; }
+.dot.on::before { content: "\2713"; }
+
+/* view only */
+body.viewer .tabs button[data-tab=Presets] { display: none; }
+body.viewer .panel :disabled { opacity: .6; cursor: default; }
+
+/* phones and narrow windows */
+@media (max-width: 760px) {
+  header { padding: 10px 12px; gap: 10px; }
+  .listen { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  main { padding: 0 10px 30px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tabs button { white-space: nowrap; flex: none; }
+  .panel { padding: 16px 12px; }
+  .grid { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .strip { gap: 4px 12px; font-size: 11.5px; }
+  .strip .sb { width: 40px; }
+  .pbar .sp { display: none; }
+  .sticky { position: static; padding-top: 10px; }
+  .btab { min-width: 1040px; }
+  .evrow { grid-template-columns: 1fr auto; }
+  .evrow .txt { grid-column: 1 / -1; }
+  .saverow { flex-wrap: wrap; }
+  .srcrow select { min-width: 0; width: 100%; }
+  .node .nacts { max-width: none; }
+  input, select, button { font-size: 16px; }
+  .tabs button, .btn.sm, .strip, .chip { font-size: 13px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -234,17 +365,23 @@ main { padding: 22px 24px 48px; }
     <span id="cpu"></span>
   </div>
   <div class="listen">
+    <span class="lslab">Listen to</span>
     <div class="seg" id="srcSeg">
-      <button data-src="in">Input</button>
-      <button data-src="fm" class="on">FM</button>
-      <button data-src="dab">DAB</button>
-      <button data-src="stream">Stream</button>
+      <button data-src="in">Unprocessed</button>
+      <button data-src="fm" class="on">FM out</button>
+      <button data-src="dab">DAB out</button>
+      <button data-src="stream">Stream out</button>
     </div>
     <button class="btn" id="play">Listen</button>
+    <button class="btn ghost" id="cmp" disabled title="While listening, hold this down to hear the audio before any processing, and let go to hear the processed output again. The unprocessed audio is usually quieter, so judge the tone and not the loudness. Nothing on air changes.">Hold to compare</button>
   </div>
 </header>
 
 <main>
+  <div class="sticky"><div class="pcard">
+    <div class="pbar" id="pbar"></div>
+    <div class="strip" id="strip"></div>
+  </div></div>
   <div class="card">
     <div class="tabs" id="tabs"></div>
     <div id="meterWrap">
@@ -261,6 +398,8 @@ main { padding: 22px 24px 48px; }
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   var schema = [], state = null, inputs = {};
+  var role = 'engineer', curTab = 'Overview';
+  var viewer = function () { return role === 'viewer'; };
 
   // Logged out, or the password was changed elsewhere: the server answers 401 and the login page takes over.
   (function () {
@@ -366,6 +505,8 @@ main { padding: 22px 24px 48px; }
     else lines.push('True peak ' + (ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-') + (Math.abs(ch.trim) > 0.05 ? '   loudness trim ' + (ch.trim >= 0 ? '+' : '') + ch.trim.toFixed(1) + ' dB' : ''));
     V.detail.textContent = lines.join('\n');
     $('cpu').textContent = 'CPU ' + m.cpu.toFixed(0) + '%' + (m.xruns ? '   Audio dropouts: ' + m.xruns : '');
+    drawLive(m);
+    drawStrip(m);
   }
   var fails = 0;
   function pollMeters() {
@@ -490,7 +631,20 @@ main { padding: 22px 24px 48px; }
 
   // -------------------------------------------------------------- controls
   var pending = {}, timer = null;
+  var undo = [], undoOpen = null, undoTimer = null;
+  function noteChange(key, value) {                    // what it was, so Undo can put it back
+    if (!state.params.hasOwnProperty(key)) return;
+    if (!undoOpen) { undoOpen = {}; undo.push(undoOpen); if (undo.length > 50) undo.shift(); }
+    if (!undoOpen.hasOwnProperty(key)) undoOpen[key] = state.params[key];
+    state.params[key] = +value;
+    if (state.preset && state.preset.name) state.preset.modified = true;
+    clearTimeout(undoTimer); undoTimer = setTimeout(function () { undoOpen = null; }, 1200);   // one drag = one step
+    drawTop();
+  }
+  function allLines(set) { return schema.map(function (d) { return d.key + '=' + set[d.key]; }).filter(function (l) { return l.slice(-9) !== 'undefined'; }).join('\n'); }
+  function copyOf(o) { var c = {}; Object.keys(o).forEach(function (k) { c[k] = o[k]; }); return c; }
   function send(key, value) {
+    noteChange(key, value);
     pending[key] = value;
     if (timer) return;
     timer = setTimeout(function () {
@@ -499,30 +653,53 @@ main { padding: 22px 24px 48px; }
       post('/api/set', body);
     }, 60);
   }
-  function control(def) {
+  // compact = a table cell: the number and a short slider, no label of its own.
+  function control(def, compact) {
     var v = state.params[def.key];
     if (def.bool) {
       var t = el('label', 'toggle'), cb = el('input');
       cb.type = 'checkbox'; cb.checked = v >= 0.5;
       cb.addEventListener('change', function () { send(def.key, cb.checked ? 1 : 0); });
-      t.appendChild(cb); t.appendChild(el('span', null, def.label)); withTip(t, def.key, def.label);
+      t.appendChild(cb);
+      if (compact) cb.setAttribute('aria-label', def.label);
+      else { t.appendChild(el('span', null, def.label)); withTip(t, def.key, def.label); }
       inputs[def.key] = { set: function (x) { cb.checked = x >= 0.5; } };
-      var w = el('div', 'ctl'); w.appendChild(t); return w;
+      var w = el('div', compact ? 'ctl cc' : 'ctl'); w.appendChild(t); return w;
     }
-    var c = el('div', 'ctl'), lab = el('label');
-    var ls = el('span', 'lab'); ls.appendChild(el('span', null, def.label)); withTip(ls, def.key, def.label);
-    lab.appendChild(ls); lab.appendChild(el('span', 'unit', def.unit));
-    var row = el('div', 'row'), rng = el('input'), nb = el('input');
+    var c = el('div', compact ? 'ctl cc' : 'ctl'), row = compact ? c : el('div', 'row'), rng = el('input'), nb = el('input'), wrap = el('span', 'rw');
     rng.type = 'range'; nb.type = 'number';
     [rng, nb].forEach(function (i) { i.min = def.min; i.max = def.max; i.step = def.step; i.value = v; });
-    rng.addEventListener('input', function () { nb.value = rng.value; send(def.key, rng.value); });
-    nb.addEventListener('change', function () {
-      var x = Math.max(def.min, Math.min(def.max, parseFloat(nb.value)));
-      if (isNaN(x)) x = v;
+    var dec = (String(def.step).split('.')[1] || '').length;
+    var put = function (x) {                            // into range, onto a step, shown and sent
+      if (isNaN(x)) x = state.params[def.key];
+      x = Math.max(def.min, Math.min(def.max, x));
+      x = +(def.min + Math.round((x - def.min) / def.step) * def.step).toFixed(dec);
       nb.value = x; rng.value = x; send(def.key, x);
-    });
-    row.appendChild(rng); row.appendChild(nb);
-    c.appendChild(lab); c.appendChild(row);
+    };
+    rng.addEventListener('input', function () { nb.value = rng.value; send(def.key, rng.value); });
+    nb.addEventListener('change', function () { put(parseFloat(nb.value)); });
+    var keys = function (e) {                           // plain arrows move one step by themselves; Shift makes it ten
+      if (!e.shiftKey) return;
+      var d = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault(); put(parseFloat(nb.value) + d * 10 * def.step);
+    };
+    rng.addEventListener('keydown', keys); nb.addEventListener('keydown', keys);
+    wrap.appendChild(rng);
+    if (def.def != null && def.max > def.min) {
+      var tk = el('i', 'dt'), f = (def.def - def.min) / (def.max - def.min);
+      tk.style.left = 'calc(7px + ' + f.toFixed(4) + ' * (100% - 14px))';
+      wrap.appendChild(tk);
+      rng.addEventListener('dblclick', function () { put(def.def); });
+      rng.title = 'Double-click to go back to the default, ' + def.def + (def.unit ? ' ' + def.unit : '') + ' (the small tick). Arrow keys move one step, with Shift ten.';
+    }
+    if (compact) { nb.setAttribute('aria-label', def.label); c.appendChild(nb); c.appendChild(wrap); }
+    else {
+      var lab = el('label'), ls = el('span', 'lab'); ls.appendChild(el('span', null, def.label)); withTip(ls, def.key, def.label);
+      lab.appendChild(ls); lab.appendChild(el('span', 'unit', def.unit));
+      row.appendChild(wrap); row.appendChild(nb);
+      c.appendChild(lab); c.appendChild(row);
+    }
     inputs[def.key] = { set: function (x) { rng.value = x; nb.value = x; } };
     return c;
   }
@@ -572,15 +749,27 @@ main { padding: 22px 24px 48px; }
       p.appendChild(el('div', 'sub', 'Crossover frequencies'));
       p.appendChild(gridOf([nm + ' Crossover']));
       p.appendChild(el('div', 'sub', 'Bands'));
-      var bands = el('div', 'bands');
+      // One row per setting, the five bands side by side, so a setting can be read across.
+      var groups = [1, 2, 3, 4, 5].map(function (b) { return byGroup(nm + ' Band ' + b); });
+      var bw = el('div', 'btwrap'), tb = el('table', 'btab'), th = el('thead'), hr = el('tr'), body = el('tbody');
+      hr.appendChild(el('th', null, 'Setting'));
       for (var b = 1; b <= 5; b++) {
-        var box = el('div', 'band');
-        box.appendChild(el('h3', null, 'Band ' + b));
-        var r = el('div', 'range'); r.id = 'range_' + c + b; box.appendChild(r);
-        byGroup(nm + ' Band ' + b).forEach(function (d) { box.appendChild(control(d)); });
-        bands.appendChild(box);
+        var h = el('th', null, 'Band ' + b), r = el('span', 'range'); r.id = 'range_' + c + b; h.appendChild(r); hr.appendChild(h);
       }
-      p.appendChild(bands);
+      th.appendChild(hr); tb.appendChild(th);
+      groups[0].forEach(function (d0, i) {
+        var tr = el('tr'), rh = el('th'), ls = el('span', 'lab');
+        ls.appendChild(el('span', null, d0.label)); withTip(ls, d0.key, d0.label);
+        rh.appendChild(ls); if (d0.unit) rh.appendChild(el('span', 'unit', d0.unit));
+        tr.appendChild(rh);
+        groups.forEach(function (g) {
+          var d = g.filter(function (x) { return x.label === d0.label; })[0] || g[i], td = el('td');
+          if (d) td.appendChild(control(d, true));
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      tb.appendChild(body); bw.appendChild(tb); p.appendChild(bw);
 
       if (c === 'fm') {
         p.appendChild(el('div', 'step', '3  Pre-emphasis and clipper'));
@@ -612,9 +801,15 @@ main { padding: 22px 24px 48px; }
   var tabs = [
     ['Overview', function (p) {
       p.appendChild(el('p', 'note', 'Audio runs left to right. Inputs are in priority order: the first one that has audio is the on-air programme, and the backup folder plays when all of them are silent. Each processing chain takes the on-air programme unless you give it an input of its own.'));
+      var tl = el('div', 'tiles'); tl.id = 'tiles'; p.insertBefore(tl, p.firstChild);
       var bar = el('div', 'flowbar'); bar.id = 'flowBar'; p.appendChild(bar);
       var pr = el('div'); pr.id = 'flowProblems'; p.appendChild(pr);
       var f = el('div', 'flow'); f.id = 'flow'; p.appendChild(f);
+      var lg = el('div', 'legend'); lg.id = 'flowLegend';
+      [['live', 'Audio flowing'], ['', 'Connected, no audio'], ['own', 'A chain\u2019s own input'], ['dash', 'Chosen input is silent, so the programme is used']].forEach(function (d) {
+        var sp = el('span'); sp.appendChild(el('i', d[0])); sp.appendChild(document.createTextNode(d[1])); lg.appendChild(sp);
+      });
+      p.appendChild(lg);
       var pt = el('p', 'note'); pt.id = 'flowPtp'; p.appendChild(pt);
       var ff = el('div'); ff.id = 'flowForm'; p.appendChild(ff);
       p.appendChild(el('div', 'sub', 'Silence switching'));
@@ -630,6 +825,42 @@ main { padding: 22px 24px 48px; }
       p.appendChild(el('div', 'sub', 'Recent switches'));
       var ev = el('div', 'events'); ev.id = 'evList'; p.appendChild(ev);
       loadSetup();
+    }],
+    ['Monitor', function (p) {
+      p.appendChild(el('p', 'note', 'What the processor has been doing: loudness and gain reduction over the last hour, and the spectrum now. Nothing on this page changes the sound.'));
+      var bar = el('div', 'gbar'); bar.setAttribute('data-view', '1');
+      var cs = el('div', 'seg'), rs = el('div', 'seg');
+      [['fm', 'FM'], ['dab', 'DAB'], ['stream', 'Streaming']].forEach(function (d) {
+        var b = el('button', d[0] === mon.chain ? 'on' : '', d[1]);
+        b.addEventListener('click', function () { mon.chain = d[0]; mon.spec = null; segOn(cs, b); $('gMpxBox').style.display = d[0] === 'fm' ? '' : 'none'; pollHistory(true); });
+        cs.appendChild(b);
+      });
+      [[600, '10 minutes'], [1800, '30 minutes'], [3600, '1 hour']].forEach(function (d) {
+        var b = el('button', d[0] === mon.span ? 'on' : '', d[1]);
+        b.addEventListener('click', function () { mon.span = d[0]; segOn(rs, b); drawHistory(); });
+        rs.appendChild(b);
+      });
+      bar.appendChild(el('span', 'lslab', 'Chain')); bar.appendChild(cs); bar.appendChild(el('span', 'lslab', 'Showing the last')); bar.appendChild(rs);
+      p.appendChild(bar);
+      var graph = function (title, id, hpx, legend, tip) {
+        var s = el('div', 'sub', title); if (tip) { s.style.display = 'flex'; s.style.gap = '6px'; s.style.alignItems = 'center'; s.appendChild(tipButton(tip, title)); }
+        p.appendChild(s);
+        var c = el('canvas', 'graph'); c.id = id; c.style.height = hpx + 'px'; p.appendChild(c);
+        var lg = el('div', 'legend'); lg.style.marginTop = '8px';
+        legend.forEach(function (d) { var sp = el('span'); sp.appendChild(el('i', d[0])); sp.appendChild(document.createTextNode(d[1])); lg.appendChild(sp); });
+        p.appendChild(lg);
+      };
+      graph('Loudness', 'gLoud', 200, [['c1', 'Output loudness (LUFS, 3 seconds)'], ['c3', 'Loudness target, when it is held'], ['c2', 'Input peak level (dBFS)']],
+            'How loud the output has been, measured the standard way (ITU-R BS.1770). A steady line means records and speech come out at the same loudness. The dashed line is the input, to show what the processor was given.');
+      graph('Gain reduction and AGC', 'gGr', 170, [['c1', 'Compressors and limiters: the busiest band (dB taken off, scale on the left)'], ['c2', 'AGC gain (dB, scale on the right)']],
+            'How hard the processor has been working. Gain reduction that stays deep all the time means the drive is high and the sound is dense. AGC that sits at one end of its range means the input level is too low or too high.');
+      graph('Spectrum now', 'gSpec', 230, [['c1', 'Output'], ['c2', 'Input']],
+            'The level in each part of the frequency range, bass on the left and treble on the right. Where the output line is above the input line, the processor is adding; where it is below, it is taking away.');
+      var mb = el('div'); mb.id = 'gMpxBox'; p.appendChild(mb);
+      var keep = p; p = mb;
+      graph('FM multiplex', 'gMpx', 200, [['c1', 'The signal that goes to the transmitter']],
+            'The whole FM signal up to 80 kHz: mono audio up to 15 kHz, the 19 kHz pilot tone, the stereo difference signal around 38 kHz and RDS at 57 kHz. Anything strong above 60 kHz would be a fault.');
+      p = keep;
     }],
     ['Input & AGC', function (p) {
       p.appendChild(el('p', 'note', 'The first stage of every chain: a high-pass filter, then a slow gated AGC that evens out level between sources. One set of settings; a chain that has an input of its own runs its own copy of them.'));
@@ -692,11 +923,40 @@ main { padding: 22px 24px 48px; }
       var m = el('div'); m.id = 'msg'; p.appendChild(m);
       var rep = el('div'); rep.id = 'report'; p.appendChild(rep);
     }],
+    ['Events', function (p) {
+      p.appendChild(el('p', 'note', 'What has happened, newest first: faults and when they cleared, changes of the on-air input, presets loaded, restarts. A fault has to last three seconds before it is written here, and an input that keeps coming and going is written once. The last 300 are kept, and they survive a restart.'));
+      var log = el('div', 'evlog'); log.id = 'evLog'; p.appendChild(log);
+      if (viewer()) return;
+      p.appendChild(el('div', 'sub', 'Alerts'));
+      p.appendChild(el('p', 'note', 'AirProc can tell you when something goes wrong and when it clears. Give it a web address that takes incoming messages (a "webhook"): Slack, Microsoft Teams, Discord, ntfy and most paging and monitoring services provide one. Each alert is sent there as a short message. This uses the curl program, which Windows 10 and later, macOS and nearly every Linux already have.'));
+      var g = el('div', 'fform'), url = inputOf('', 'https://...'), lv = selectOf([['1', 'Warnings and alarms'], ['2', 'Alarms only (listeners are affected)']], '1');
+      g.style.maxWidth = '640px';
+      g.appendChild(field('Send alerts to this address', url)); g.appendChild(field('Send', lv));
+      var row = el('div', 'saverow'), sv = el('button', 'btn', 'Save'), ts = el('button', 'btn ghost', 'Send a test alert'), msg = el('p', 'note');
+      msg.style.margin = '10px 0 0';
+      var body = function () { return 'url=' + url.value.trim() + '\nlevel=' + lv.value; };
+      sv.addEventListener('click', function () { post('/api/alerts', body()).then(function (r) { msg.textContent = r.ok ? (url.value.trim() ? 'Saved.' : 'Saved. Alerts are off.') : r.error; msg.className = 'note' + (r.ok ? '' : ' warn'); }); });
+      ts.addEventListener('click', function () {
+        post('/api/alerts', body()).then(function (r) {
+          if (!r.ok) { msg.textContent = r.error; msg.className = 'note warn'; return; }
+          post('/api/alerts/test').then(function (t) { msg.textContent = t.ok ? 'Test sent. If nothing arrives within a few seconds, check the address.' : t.error; msg.className = 'note' + (t.ok ? '' : ' warn'); pollEvents(); });
+        });
+      });
+      row.appendChild(sv); row.appendChild(ts); g.appendChild(row); g.appendChild(msg); p.appendChild(g);
+      fetch('/api/alerts').then(function (r) { return r.json(); }).then(function (a) { url.value = a.url || ''; lv.value = String(a.level || 1); }).catch(function () {});
+    }],
     ['Access', function (p) {
-      var box = el('div'); p.appendChild(box);
+      var box = el('div'); box.setAttribute('data-view', '1'); p.appendChild(box);
       var draw = function (msg, bad) {
         fetch('/api/access').then(function (r) { return r.json(); }).then(function (a) {
           box.textContent = '';
+          if (a.role === 'viewer') {
+            box.appendChild(el('p', 'note', 'You are logged in with the view-only password: you can see the meters, graphs and events and listen, but not change anything.'));
+            var vr = el('div', 'saverow'), vo = el('button', 'btn ghost', 'Log out');
+            vo.addEventListener('click', function () { post('/api/logout').then(function () { location.reload(); }); });
+            vr.appendChild(vo); box.appendChild(vr);
+            return;
+          }
           var where = a.network ? 'This page can be opened from other computers on the network' + (a.address ? ' at ' + a.address : '') + '. They have to log in with the password.'
                                 : 'This page can only be opened on the computer AirProc runs on.';
           box.appendChild(el('p', 'note', where + ' A browser on this computer itself is never asked to log in.'));
@@ -717,6 +977,23 @@ main { padding: 22px 24px 48px; }
             });
           });
           row.appendChild(save); grid.appendChild(row); box.appendChild(grid);
+
+          box.appendChild(el('div', 'sub', 'View-only password'));
+          box.appendChild(el('p', 'note', 'A second password for people who should see the meters, graphs and events and be able to listen, but not change anything: presenters, managers, a wall screen. ' + (a.viewerSet ? 'One is set.' : 'None is set.')));
+          var vg = el('div', 'fform'), vp = inputOf('', 'At least ' + a.minLength + ' characters', 'password'), vrow = el('div', 'saverow'), vs = el('button', 'btn', a.viewerSet ? 'Change it' : 'Set it');
+          vg.style.maxWidth = '420px'; vp.autocomplete = 'new-password';
+          vg.appendChild(field('View-only password', vp));
+          vs.addEventListener('click', function () {
+            if (!vp.value) { draw('Type a view-only password first.', true); return; }
+            post('/api/access', 'viewer=' + vp.value).then(function (r) { draw(r.ok ? 'View-only password saved. Anyone using the old one has to log in again.' : r.error, !r.ok); });
+          });
+          vrow.appendChild(vs);
+          if (a.viewerSet) {
+            var vx = el('button', 'btn ghost', 'Remove it');
+            vx.addEventListener('click', function () { post('/api/access', 'viewer=').then(function (r) { draw(r.ok ? 'The view-only password is removed.' : r.error, !r.ok); }); });
+            vrow.appendChild(vx);
+          }
+          vg.appendChild(vrow); box.appendChild(vg);
 
           box.appendChild(el('div', 'sub', 'Access from the network'));
           if (a.fixedBind) box.appendChild(el('p', 'note', 'AirProc was started with --bind, so where it listens is fixed for this run. Other computers still have to log in.'));
@@ -842,6 +1119,10 @@ main { padding: 22px 24px 48px; }
   }
 
   function loadSetup() {
+    if (viewer()) {                                     // the set-up is not shown to view-only logins; the live diagram needs none of it
+      if (!SU) { SU = { inputs: [], outputs: [], route: {}, problems: [], ffmpeg: true, devices: { 'in': [], out: [] } }; renderFlow(); }
+      return Promise.resolve();
+    }
     return fetch('/api/io').then(function (r) { return r.json(); }).then(function (d) {
       if (editing && SU) { SU.problems = d.problems; SU.devices = d.devices; SU.ffmpeg = d.ffmpeg; drawProblems(); return; }
       d.inputs = d.inputs.map(function (x) { return x.spec; });
@@ -854,13 +1135,14 @@ main { padding: 22px 24px 48px; }
     box.textContent = '';
     if (!SU.ffmpeg) box.appendChild(el('p', 'note warn', 'ffmpeg was not found on this computer. Web-stream inputs and Icecast outputs need it: put ffmpeg beside the AirProc program, or install it, and start AirProc again.'));
     (SU.problems || []).forEach(function (t) { box.appendChild(el('p', 'note warn', 'Problem: ' + t)); });
-    if (!SU.inputs.length && !editing) box.appendChild(el('p', 'note start', 'Start here: press + Add input and choose where the audio comes from, then + Add output beside FM, DAB or Streaming for where each processed signal goes, and Apply changes.'));
+    if (!SU.inputs.length && !editing && !viewer()) box.appendChild(el('p', 'note start', 'Start here: press + Add input and choose where the audio comes from, then + Add output beside FM, DAB or Streaming for where each processed signal goes, and Apply changes.'));
   }
   function startEdit() { if (!editing) { editing = true; suMsg = ''; drawBar(); } }
   function changed(msg) { suMsg = msg || 'Changes not applied yet.'; drawBar(); renderFlow(true); drawForm(); }
   function drawBar() {
     var bar = $('flowBar'); if (!bar) return;
     bar.textContent = '';
+    if (viewer()) return;
     if (!editing) {
       var b = el('button', 'btn ghost', 'Change set-up');
       b.addEventListener('click', function () { startEdit(); renderFlow(true); });
@@ -941,7 +1223,8 @@ main { padding: 22px 24px 48px; }
     txt.appendChild(o.t); txt.appendChild(o.s);
     top.appendChild(o.tag); top.appendChild(txt); top.appendChild(acts);
     n.appendChild(top);
-    o.bar = el('div', 'lv'); o.bar.appendChild(o.lv); n.appendChild(o.bar);
+    var track = el('div', 'lv'); track.appendChild(o.lv);
+    o.bar = el('div', 'lvrow'); o.bar.appendChild(track); o.num = el('span', 'lvnum'); o.bar.appendChild(o.num); n.appendChild(o.bar);
     return o;
   }
   function small(text, fn, off) { var b = el('button', 'btn ghost sm', text); b.disabled = !!off; b.addEventListener('click', fn); return b; }
@@ -950,6 +1233,7 @@ main { padding: 22px 24px 48px; }
     o.t.textContent = x.name; o.s.textContent = x.sub || ''; o.s.style.display = x.sub ? '' : 'none';
     o.badge.textContent = x.badge || ''; o.badge.className = 'badge ' + (x.cls || 'idle'); o.badge.style.display = x.badge ? '' : 'none';
     o.bar.style.display = x.level == null ? 'none' : ''; o.lv.style.width = lvPct(x.level) + '%';
+    o.num.textContent = x.level == null ? '' : x.level <= -100 ? 'silent' : x.level.toFixed(1) + ' dB';
   }
   function renderFlow(force) {
     var box = $('flow'); if (!box || !SU || (!editing && !LIVE)) return;
@@ -961,7 +1245,7 @@ main { padding: 22px 24px 48px; }
       var NS = 'http://www.w3.org/2000/svg';
       R.wires = document.createElementNS(NS, 'svg'); R.wires.setAttribute('class', 'wires'); box.appendChild(R.wires);
       var cin = el('div', 'fcol'), cmid = el('div', 'fcol fmid'), rows = el('div', 'frows');
-      cin.appendChild(el('div', 'fhead', 'Inputs, highest priority first'));
+      cin.appendChild((function () { var h = el('div', 'fhead'); h.appendChild(el('b', null, '1')); h.appendChild(document.createTextNode('Inputs, highest priority first')); return h; })());
       if (!m.inputs.length && !m.backup) cin.appendChild(el('p', 'note', 'No inputs yet.'));
       m.inputs.forEach(function (x, i) {
         var o = node(); o.acts.appendChild(o.badge);
@@ -979,10 +1263,10 @@ main { padding: 22px 24px 48px; }
         cin.appendChild(bo.box); R.backup = bo;
       }
       cin.appendChild(small('+ Add input', function () { startEdit(); form = { type: 'in' }; renderFlow(true); drawForm(); }));
-      cmid.appendChild(el('div', 'fhead', 'Programme'));
+      cmid.appendChild((function () { var h = el('div', 'fhead'); h.appendChild(el('b', null, '2')); h.appendChild(document.createTextNode('Programme')); return h; })());
       R.sw = node('sw'); R.auto = small('Back to automatic', function () { post('/api/inputs/set?force=-1').then(pollInputs); });
       R.sw.box.appendChild(R.auto); cmid.appendChild(R.sw.box);
-      var hd = el('div', 'frow fheadrow'); hd.appendChild(el('div', 'fhead', 'Processing')); hd.appendChild(el('div', 'fhead', 'Outputs')); rows.appendChild(hd);
+      var hd = el('div', 'frow fheadrow'); hd.appendChild((function () { var h = el('div', 'fhead'); h.appendChild(el('b', null, '3')); h.appendChild(document.createTextNode('Processing')); return h; })()); hd.appendChild((function () { var h = el('div', 'fhead'); h.appendChild(el('b', null, '4')); h.appendChild(document.createTextNode('Outputs')); return h; })()); rows.appendChild(hd);
       m.chains.forEach(function (ch) {
         var row = el('div', 'frow'), o = node('chain'), outs = el('div', 'fouts'), rc = { o: o, outs: [] };
         var opts = [['-1', 'The on-air programme']].concat(m.inputs.map(function (x, i) { return [String(i), x.name]; }));
@@ -994,6 +1278,14 @@ main { padding: 22px 24px 48px; }
         });
         var takes = el('label', 'takes', 'Takes'); takes.appendChild(rc.sel); o.box.insertBefore(takes, o.bar);
         o.acts.appendChild(small('Tune', function () { goTab(ch.c.tab); }));
+        rc.info = el('div', 'cinfo'); rc.b = []; rc.kv = {};
+        var mini = el('div', 'mini'); mini.title = 'How much each of the five bands is being held back, bass on the left';
+        for (var bi = 0; bi < 5; bi++) { var mbx = el('div', 'mb'), mbi = el('i'); mbx.appendChild(mbi); mini.appendChild(mbx); rc.b.push(mbi); }
+        var cs = el('div', 'cstats');
+        [['loud', 'Loudness'], ['agc', 'AGC'], ['kind', 'Sounds like']].concat(ch.c.id === 'fm' ? [['mpx', 'Modulation'], ['clip', 'Clipper'], ['pow', 'MPX power']] : [['tp', 'True peak'], ['trim', 'Trim'], ['dens', 'Reduction']]).forEach(function (d) {
+          var st = el('div', 'st'); st.appendChild(el('div', 'l', d[1])); rc.kv[d[0]] = el('div', 'n', '-'); st.appendChild(rc.kv[d[0]]); cs.appendChild(st);
+        });
+        rc.info.appendChild(mini); rc.info.appendChild(cs); o.box.appendChild(rc.info);
         row.appendChild(o.box);
         if (!ch.outs.length) outs.appendChild(el('p', 'note none', 'No output yet.'));
         ch.outs.forEach(function (x) {
@@ -1020,7 +1312,8 @@ main { padding: 22px 24px 48px; }
     R.auto.style.display = !m.edit && m.sw.held ? '' : 'none';
     m.chains.forEach(function (ch, k) {
       var rc = R.chains[k], sub = '';
-      if (!m.edit) sub = (ch.set >= 0 && ch.now < 0 ? 'Its input is silent: taking the on-air programme. ' : '') + 'AGC ' + (ch.agc >= 0 ? '+' : '') + ch.agc.toFixed(1) + ' dB';
+      if (!m.edit) sub = (ch.set >= 0 && ch.now < 0 ? 'Its input is silent: taking the on-air programme. ' : '') + (ch.outs.length ? ch.outs.length + ' output' + (ch.outs.length === 1 ? '' : 's') : 'No output: not in use');
+      if (rc.info) rc.info.style.display = m.edit ? 'none' : '';
       fill(rc.o, { name: ch.c.name, sub: sub, level: m.edit ? null : ch.level });
       rc.o.box.className = 'node chain' + (!m.edit && ch.level > -60 ? ' live' : '');
       if (document.activeElement !== rc.sel) rc.sel.value = String(ch.set);
@@ -1028,7 +1321,86 @@ main { padding: 22px 24px 48px; }
     });
     var pt = $('flowPtp');
     if (pt) pt.textContent = m.ptp ? 'PTP clock: ' + (m.ptp.locked ? 'locked to grandmaster ' + m.ptp.grandmaster + ' (domain ' + m.ptp.domain + ', ' + (m.ptp.ppm >= 0 ? '+' : '') + m.ptp.ppm.toFixed(1) + ' ppm, jitter ' + m.ptp.jitterUs.toFixed(0) + ' µs)' : m.ptp.held ? 'grandmaster lost, holding the last rate' : 'waiting for a grandmaster in domain ' + m.ptp.domain) : '';
+    $('flowLegend').style.display = m.edit ? 'none' : '';
+    drawTiles(m);
     drawWires(m);
+  }
+
+  // The strip above the picture: the few things worth knowing at a glance.
+  var T = null, lastM = null, liveN = 0;
+  function tile(key, tipText) {
+    var t = el('div', 'tile'), k = el('div', 'k', key), o = { box: t, v: el('div', 'v', '-'), d: el('div', 'd', '') };
+    if (tipText) k.appendChild(tipButton(tipText, key));
+    t.appendChild(k); t.appendChild(o.v); t.appendChild(o.d); $('tiles').appendChild(t);
+    return o;
+  }
+  function fmtAge(sec) {
+    if (sec < 90) return Math.round(sec) + ' s';
+    if (sec < 5400) return Math.round(sec / 60) + ' min';
+    if (sec < 172800) return (sec / 3600).toFixed(1) + ' hours';
+    return Math.round(sec / 86400) + ' days';
+  }
+  function drawTiles(m) {
+    var box = $('tiles'); if (!box) return;
+    box.style.display = m.edit ? 'none' : '';
+    if (m.edit || !LIVE) return;
+    if (!T) {
+      T = { air: tile('On air', 'The input the listeners are hearing now, and whether it was chosen automatically or held by you.'),
+            health: tile('Health', 'Checks every input and output: anything silent, not connected, not sending or dropping audio is counted here.'),
+            loud: {}, np: tile('Now playing', 'The text being sent to radio displays and to the streaming server.'),
+            sys: tile('Processor', 'How much of one processor core AirProc is using, and how long it has been running.') };
+      CHAINS.forEach(function (c) { T.loud[c.id] = tile(c.tab + ' loudness', 'How loud the ' + c.tab + ' output is to the ear over the last three seconds, in LUFS. With "hold loudness" on, the target is shown under it.'); box.insertBefore(T.loud[c.id].box, T.np.box); });
+    }
+    var d = LIVE, probs = [], warns = [];
+    T.air.v.textContent = d.onAir || 'Nothing';
+    T.air.box.className = 'tile' + (d.onAir ? '' : ' bad');
+    var onBackup = m.backup && m.backup.air;
+    T.air.d.textContent = !d.onAir ? 'Every input is silent' : m.sw.held ? 'Held by the engineer' : onBackup ? 'Inputs silent: playing the backup folder' : 'Automatic';
+    if (!d.onAir) probs.push('Nothing on air');
+    if (onBackup && !m.sw.held) warns.push('On the backup folder');
+    m.inputs.forEach(function (x) { if (x.cls === 'bad') warns.push(x.name + ' is silent'); });
+    m.chains.forEach(function (ch) { ch.outs.forEach(function (x) { if (x.cls === 'bad') probs.push(x.name + ': ' + (x.badge || 'problem').toLowerCase()); }); });
+    (SU && SU.problems || []).forEach(function (t) { probs.push(t); });
+    var all = probs.concat(warns);
+    T.health.box.className = 'tile ' + (probs.length ? 'bad' : warns.length ? 'warn' : 'good');
+    T.health.v.textContent = all.length ? all.length + (all.length === 1 ? ' thing' : ' things') + ' to look at' : 'All good';
+    T.health.d.textContent = all.length ? all[0] : m.inputs.length + ' input' + (m.inputs.length === 1 ? '' : 's') + ', ' + d.outputs.length + ' output' + (d.outputs.length === 1 ? '' : 's') + ' running';
+    T.health.d.title = all.join('\n');
+    m.chains.forEach(function (ch) { T.loud[ch.c.id].box.style.display = ch.outs.length ? '' : 'none'; });
+    var np = state.rds.nowPlaying;
+    T.np.v.textContent = np || state.rds.rt || 'No text';
+    T.np.d.textContent = (np ? 'From the playout system' : 'Station text') + (state.rds.ps ? ', name ' + state.rds.ps : '');
+    if (d.uptime != null) T.sys.d.textContent = 'Running for ' + fmtAge(d.uptime);
+  }
+  function sgn(v, n) { return (v >= 0 ? '+' : '') + v.toFixed(n == null ? 1 : n); }
+  function drawLive(mt) {                                 // called with every meter reading; draws a few times a second
+    lastM = mt;
+    if (++liveN % 3 || editing || !R || !T || !$('tiles').offsetParent) return;
+    var P = state.params;
+    T.sys.v.textContent = 'CPU ' + mt.cpu.toFixed(0) + ' %';
+    if (mt.xruns) T.sys.d.textContent = mt.xruns + ' audio dropouts';
+    CHAINS.forEach(function (c, k) {
+      var rc = R.chains[k], ch = mt.chains[c.id]; if (!rc || !rc.kv || !ch) return;
+      var dens = 0;
+      for (var b = 0; b < 5; b++) { var gr = ch.comp[b] + ch.limit[b]; dens += gr / 5; rc.b[b].style.height = Math.max(0, Math.min(100, gr / 15 * 100)) + '%'; }
+      var loud = ch.loudS > -69 ? ch.loudS.toFixed(1) : null, hold = c.id !== 'fm' && P[c.id + '.loudness'] >= 0.5;
+      rc.kv.loud.textContent = loud ? loud + ' LUFS' : 'silent';
+      rc.kv.agc.textContent = sgn(mt.chainAgc ? mt.chainAgc[k] : mt.agc) + ' dB';
+      rc.kv.kind.textContent = !loud ? '-' : ch.speech ? 'Speech' : 'Music';
+      if (c.id === 'fm') {
+        rc.kv.mpx.textContent = mt.mpx.toFixed(0) + ' %'; rc.kv.mpx.className = 'n' + (mt.mpx > 102 ? ' over' : '');
+        rc.kv.clip.textContent = mt.clip.toFixed(1) + ' %';
+        rc.kv.pow.textContent = mt.mpxPower > -90 ? sgn(mt.mpxPower) + ' dBr' : '-';
+      } else {
+        rc.kv.tp.textContent = ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-';
+        rc.kv.trim.textContent = hold ? sgn(ch.trim) + ' dB' : 'Off';
+        rc.kv.dens.textContent = dens.toFixed(1) + ' dB';
+      }
+      var t = T.loud[c.id];
+      t.v.textContent = loud || 'Silent';
+      if (loud) t.v.appendChild(el('small', null, 'LUFS'));
+      t.d.textContent = c.id === 'fm' ? 'As a receiver hears it' : hold ? 'Target ' + P[c.id + '.target'] + ', trim ' + sgn(ch.trim) + ' dB' : 'Not held to a target';
+    });
   }
   function drawWires(m) {
     var box = $('flow'), svg = R && R.wires; if (!svg) return;
@@ -1175,8 +1547,11 @@ main { padding: 22px 24px 48px; }
     list.textContent = '';
     ['Factory default'].concat(state.presets).forEach(function (name) {
       var it = el('div', 'item'), b = el('button', 'btn ghost', 'Load');
-      it.appendChild(el('span', null, name));
+      var nmEl = el('span', null, name);
+      if (state.preset && state.preset.name === name) { nmEl.appendChild(document.createTextNode('  ')); nmEl.appendChild(el('span', 'chip ' + (state.preset.modified ? 'mod' : 'okc'), state.preset.modified ? '\u270E In use, changed' : '\u2713 In use')); }
+      it.appendChild(nmEl);
       b.addEventListener('click', function () {
+        undo.push(copyOf(state.params)); undoOpen = null;
         post('/api/preset/load?name=' + encodeURIComponent(name)).then(function (r) {
           $('msg').textContent = r.ok ? 'Loaded "' + name + '".' : 'Could not load that preset.';
           refresh();
@@ -1200,6 +1575,7 @@ main { padding: 22px 24px 48px; }
     var n = $('nowp');
     if (n) n.textContent = state.rds.nowPlaying ? 'On air now: "' + state.rds.nowPlaying + '"' : 'Nothing has been sent, so the station radiotext is on air.';
     drawPresets();
+    drawTop();
   }
   function refresh() {
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
@@ -1212,8 +1588,12 @@ main { padding: 22px 24px 48px; }
   function build() {
     tabs.forEach(function (t, idx) {
       var b = el('button', idx ? '' : 'on', t[0]), p = el('div', 'panel' + (idx ? '' : ' on'));
+      b.dataset.tab = t[0];
       t[1](p);
       b.addEventListener('click', function () {
+        curTab = t[0];
+        if (t[0] === 'Monitor') { pollHistory(true); pollSpectrum(); }
+        if (t[0] === 'Events') { evSeen = evNewest; try { localStorage.setItem('airproc.evSeen', String(evSeen)); } catch (e) {} drawEvents(); }
         Array.prototype.forEach.call($('tabs').children, function (c) { c.className = ''; });
         Array.prototype.forEach.call($('panels').children, function (c) { c.className = 'panel'; });
         b.className = 'on'; p.className = 'panel on';
@@ -1252,6 +1632,7 @@ main { padding: 22px 24px 48px; }
     playing = !playing;
     $('play').textContent = playing ? 'Stop' : 'Listen';
     $('play').className = playing ? 'btn live' : 'btn';
+    $('cmp').disabled = !playing;
     if (playing) {
       if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
       ctx.resume(); nextBlock = -1; nextTime = 0; pump();
@@ -1262,6 +1643,13 @@ main { padding: 22px 24px 48px; }
     Array.prototype.forEach.call($('srcSeg').children, function (c) { c.className = ''; });
     b.className = 'on'; src = b.dataset.src;    // block numbers are shared, so the switch is in step
   });
+  (function () {                                // held down: the unprocessed input; let go: back to what was chosen
+    var was = null, c = $('cmp');
+    var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = 'in'; c.classList.add('held'); c.textContent = 'Unprocessed'; };
+    var up = function () { if (was === null) return; src = was; was = null; c.classList.remove('held'); c.textContent = 'Hold to compare'; };
+    c.addEventListener('pointerdown', down); c.addEventListener('keydown', down);
+    ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(function (n) { c.addEventListener(n, up); });
+  })();
 
   // The meters follow the page: each chain's page shows that chain, the others hide them.
   function setMeterChain(c, note) {
@@ -1274,12 +1662,282 @@ main { padding: 22px 24px 48px; }
     G.dab.style.display = c === 'dab' ? '' : 'none';
     G.stream.style.display = c === 'stream' ? '' : 'none';
   }
-  function goTab(name) { var b = Array.prototype.filter.call($('tabs').children, function (t) { return t.textContent === name; })[0]; if (b) b.click(); }
+  function goTab(name) { var b = Array.prototype.filter.call($('tabs').children, function (t) { return t.dataset.tab === name; })[0]; if (b) b.click(); }
+  function segOn(seg, b) { Array.prototype.forEach.call(seg.children, function (c) { c.className = ''; }); b.className = 'on'; }
+
+  // ------------------------------------------------- preset bar and strip
+  var PB = null, ab = { cur: 'A', A: null, B: null }, ST = null;
+  function buildTop() {
+    var pb = $('pbar');
+    PB = { name: el('span', 'pname', ''), chip: el('span', 'chip', '') };
+    pb.appendChild(el('span', 'pk', 'Preset')); pb.appendChild(PB.name); pb.appendChild(PB.chip);
+    pb.appendChild(el('span', 'sp'));
+    if (viewer()) { pb.appendChild(el('span', 'chip', 'View only: you can look and listen')); }
+    else {
+      PB.undo = el('button', 'btn ghost sm', 'Undo');
+      PB.undo.title = 'Put back the last thing you changed on this page. Up to 50 steps; loading a preset counts as one.';
+      PB.undo.addEventListener('click', function () {
+        var g = undo.pop(); undoOpen = null; if (!g) return;
+        var lines = Object.keys(g).map(function (k) { return k + '=' + g[k]; });
+        Object.keys(g).forEach(function (k) { state.params[k] = g[k]; });
+        post('/api/set', lines.join('\n')).then(refresh);
+      });
+      PB.revert = el('button', 'btn ghost sm', 'Revert');
+      PB.revert.title = 'Throw away the changes and load the preset again as it was saved.';
+      PB.revert.addEventListener('click', function () {
+        undo.push(copyOf(state.params)); undoOpen = null;
+        post('/api/preset/load?name=' + encodeURIComponent(state.preset.name)).then(refresh);
+      });
+      PB.save = el('button', 'btn sm', 'Save');
+      PB.save.title = 'Save the settings as they are now over this preset.';
+      PB.save.addEventListener('click', function () { post('/api/preset/save?name=' + encodeURIComponent(state.preset.name)).then(refresh); });
+      PB.saveAs = el('button', 'btn ghost sm', 'Save as\u2026');
+      PB.saveAs.addEventListener('click', function () { goTab('Presets'); });
+      var abx = el('span', 'abseg'), seg = el('div', 'seg');
+      ['A', 'B'].forEach(function (n) {
+        var b = el('button', n === 'A' ? 'on' : '', n);
+        b.addEventListener('click', function () {
+          if (n === ab.cur) return;
+          ab[ab.cur] = copyOf(state.params);
+          var to = ab[n]; ab.cur = n; segOn(seg, b);
+          if (to) { Object.keys(to).forEach(function (k) { state.params[k] = to[k]; }); post('/api/set', allLines(to)).then(refresh); }
+        });
+        seg.appendChild(b);
+      });
+      abx.appendChild(el('span', 'pk', 'Compare')); abx.appendChild(seg);
+      abx.appendChild(tipButton('Two sets of settings to switch between while you listen. B starts as a copy of A. Change something, then press A and B in turn to hear the difference; whichever is lit is on air. They are kept in this browser tab only, so save a preset to keep the one you like.', 'Compare A and B'));
+      [abx, PB.undo, PB.revert, PB.save, PB.saveAs].forEach(function (n) { pb.appendChild(n); });
+    }
+    var st = $('strip');
+    var item = function (label, bar, tab) {
+      var w = el(tab ? 'button' : 'span', 'si'), v = el('b', null, '-'), i = null;
+      w.appendChild(document.createTextNode(label + ' '));
+      if (bar) { var sb = el('span', 'sb' + (bar === 'gr' ? ' gr' : '')); i = el('i'); sb.appendChild(i); w.appendChild(sb); }
+      w.appendChild(v);
+      if (tab) { w.title = tab + ' output: loudness over the last 3 seconds, and the most any band is being turned down. Click to open the ' + tab + ' page.'; w.addEventListener('click', function () { goTab(tab); }); }
+      st.appendChild(w);
+      return { v: v, i: i };
+    };
+    ST = { inp: item('Input', 'lv'), agc: item('AGC'), ch: {} };
+    [['fm', 'FM'], ['dab', 'DAB'], ['stream', 'Streaming']].forEach(function (d) { ST.ch[d[0]] = item(d[1], 'gr', d[1]); });
+    ST.mpx = item('MPX');
+  }
+  function drawTop() {
+    if (!PB || !state) return;
+    var p = state.preset || { name: '', modified: false };
+    PB.name.textContent = p.name || 'None loaded';
+    PB.chip.textContent = !p.name ? 'Settings not saved as a preset' : p.modified ? '\u270E Changed since it was loaded' : '\u2713 As saved';
+    PB.chip.className = 'chip' + (p.modified ? ' mod' : p.name ? ' okc' : '');
+    if (!PB.undo) return;
+    PB.undo.disabled = !undo.length;
+    PB.revert.disabled = !p.name || !p.modified;
+    PB.save.disabled = !p.name || !p.modified || p.name === 'Factory default';
+  }
+  var stripN = 0;
+  function drawStrip(m) {
+    if (!ST || stripN++ % 2) return;
+    var pk = Math.max(m.in[0], m.in[1]);
+    ST.inp.v.textContent = pk <= -100 ? 'silent' : Math.round(pk) + ' dB'; ST.inp.i.style.width = lvPct(pk) + '%';
+    ST.agc.v.textContent = (m.agc >= 0 ? '+' : '') + m.agc.toFixed(1) + ' dB';
+    ['fm', 'dab', 'stream'].forEach(function (c) {
+      var ch = m.chains[c], gr = 0;
+      for (var b = 0; b < 5; b++) gr = Math.max(gr, ch.comp[b] + ch.limit[b]);
+      ST.ch[c].v.textContent = (ch.loudS > -69 ? ch.loudS.toFixed(1) + ' LUFS' : 'silent') + '  \u2212' + gr.toFixed(0) + ' dB';
+      ST.ch[c].i.style.width = Math.min(100, gr / 20 * 100) + '%';
+    });
+    ST.mpx.v.textContent = hold.mpx.toFixed(0) + ' %' + (hold.mpx > 102 ? ' !' : '');
+  }
+
+  // ---------------------------------------------------------------- graphs
+  var mon = { chain: 'fm', span: 600, hist: null, last: 0, spec: null, mpx: null, busy: false, sbusy: false };
+  var COL = null;
+  function colours() {
+    if (COL) return COL;
+    var cs = getComputedStyle(document.documentElement), g = function (n) { return cs.getPropertyValue(n).trim(); };
+    COL = { acc: g('--acc'), mu: g('--mu'), tx: g('--tx'), bor: g('--bor'), bor2: g('--bor2'), wn: g('--wn') };
+    return COL;
+  }
+  function canvasOf(id) {
+    var c = $(id); if (!c) return null;
+    var r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    if (r.width < 10) return null;
+    var w = Math.round(r.width * d), h = Math.round(r.height * d);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    var g = c.getContext('2d');
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    g.font = '11px Inter, system-ui, sans-serif'; g.textBaseline = 'middle';
+    return { g: g, w: r.width, h: r.height, l: 40, r: r.width - 40, t: 10, b: r.height - 22 };
+  }
+  // Horizontal lines with numbers; `right` puts a second scale on the other side.
+  function yGrid(k, lo, hi, step, unit, right) {
+    var g = k.g, C = colours();
+    g.lineWidth = 1;
+    for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+      var y = k.b - (v - lo) / (hi - lo) * (k.b - k.t);
+      if (!right) { g.strokeStyle = C.bor; g.beginPath(); g.moveTo(k.l, y); g.lineTo(k.r, y); g.stroke(); }
+      g.fillStyle = C.mu; g.textAlign = right ? 'left' : 'right';
+      g.fillText((right && v > 0 ? '+' : '') + v + (unit || ''), right ? k.r + 5 : k.l - 5, y);
+    }
+  }
+  function line(k, pts, colour, width, dash) {       // pts: [x, y] pairs, null = a gap
+    var g = k.g, open = false;
+    g.strokeStyle = colour; g.lineWidth = width; g.setLineDash(dash || []); g.lineJoin = 'round';
+    g.beginPath();
+    pts.forEach(function (p) { if (!p) { open = false; return; } if (open) g.lineTo(p[0], p[1]); else { g.moveTo(p[0], p[1]); open = true; } });
+    g.stroke(); g.setLineDash([]);
+  }
+  function timeAxis(k, t0, t1) {
+    var g = k.g, C = colours(), step = (t1 - t0) / 5;
+    g.fillStyle = C.mu; g.textAlign = 'center';
+    for (var i = 0; i <= 5; i++) {
+      var t = t0 + i * step, d = new Date(t * 1000), x = k.l + (t - t0) / (t1 - t0) * (k.r - k.l);
+      g.fillText(('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2), Math.max(k.l + 14, Math.min(k.r - 14, x)), k.h - 9);
+    }
+  }
+  function drawHistory() {
+    var H = mon.hist; if (!H || curTab !== 'Monitor') return;
+    var C = colours(), t1 = H.t.length ? H.t[H.t.length - 1] : Date.now() / 1000, t0 = t1 - mon.span;
+    var k = canvasOf('gLoud');
+    if (k) {
+      var lo = -42, hi = 0, X = function (t) { return k.l + (t - t0) / (t1 - t0) * (k.r - k.l); }, Y = function (v) { return k.b - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (k.b - k.t); };
+      yGrid(k, lo, hi, 6); timeAxis(k, t0, t1);
+      var a = [], b = [];
+      H.t.forEach(function (t, i) { if (t < t0) return; a.push(H.loud[i] > -69 ? [X(t), Y(H.loud[i])] : null); b.push(H['in'][i] > -100 ? [X(t), Y(H['in'][i])] : null); });
+      line(k, b, C.mu, 1.2, [5, 4]);
+      var c = mon.chain;
+      if (c !== 'fm' && state.params[c + '.loudness'] >= 0.5 && state.params[c + '.target'] != null) { var ty = Y(state.params[c + '.target']); line(k, [[k.l, ty], [k.r, ty]], C.tx, 1.2, [2, 4]); }
+      line(k, a, C.acc, 2.2);
+      if (!a.length) { k.g.fillStyle = C.mu; k.g.textAlign = 'center'; k.g.fillText('Collecting readings\u2026', k.w / 2, k.h / 2); }
+    }
+    k = canvasOf('gGr');
+    if (k) {
+      var X2 = function (t) { return k.l + (t - t0) / (t1 - t0) * (k.r - k.l); };
+      var Yg = function (v) { return k.t + Math.min(24, Math.max(0, v)) / 24 * (k.b - k.t); }, Ya = function (v) { return k.b - (Math.max(-18, Math.min(18, v)) + 18) / 36 * (k.b - k.t); };
+      var g = k.g; g.lineWidth = 1;
+      [0, 6, 12, 18, 24].forEach(function (v) { var y = Yg(v); g.strokeStyle = C.bor; g.beginPath(); g.moveTo(k.l, y); g.lineTo(k.r, y); g.stroke(); g.fillStyle = C.mu; g.textAlign = 'right'; g.fillText(v ? '\u2212' + v : '0', k.l - 5, y); });
+      yGrid(k, -18, 18, 6, '', true); timeAxis(k, t0, t1);
+      var gr = [], ag = [];
+      H.t.forEach(function (t, i) { if (t < t0) return; gr.push([X2(t), Yg(H.gr[i])]); ag.push([X2(t), Ya(H.agc[i])]); });
+      if (gr.length) {                                 // filled from the top: the deeper it reaches, the more is taken off
+        g.fillStyle = 'rgba(255,122,69,.22)'; g.beginPath(); g.moveTo(gr[0][0], k.t);
+        gr.forEach(function (p) { g.lineTo(p[0], p[1]); });
+        g.lineTo(gr[gr.length - 1][0], k.t); g.closePath(); g.fill();
+      }
+      line(k, gr, C.acc, 1.8); line(k, ag, C.mu, 1.4, [5, 4]);
+    }
+  }
+  function pollHistory(fresh) {
+    if (curTab !== 'Monitor' || (mon.busy && !fresh)) return;
+    if (fresh) { mon.hist = { t: [], 'in': [], loud: [], gr: [], agc: [] }; mon.last = 0; }
+    var chain = mon.chain; mon.busy = true;
+    fetch('/api/history?chain=' + chain + '&since=' + mon.last).then(function (r) { return r.json(); }).then(function (d) {
+      if (chain !== mon.chain || !mon.hist) return;
+      ['t', 'in', 'loud', 'gr', 'agc'].forEach(function (f) { mon.hist[f] = mon.hist[f].concat(d[f]); if (mon.hist[f].length > 3600) mon.hist[f] = mon.hist[f].slice(-3600); });
+      if (d.t.length) mon.last = d.t[d.t.length - 1];
+      drawHistory();
+    }).catch(function () {}).then(function () { mon.busy = false; });
+  }
+  function smooth(old, db) { return old && old.length === db.length ? db.map(function (v, i) { return v > old[i] ? v : old[i] + 0.3 * (v - old[i]); }) : db; }   // up at once, down gently
+  function drawSpectrum() {
+    var C = colours(), S = mon.spec, k = canvasOf('gSpec');
+    if (k && S) {
+      var lo = -90, hi = 0, f0 = Math.log(25), f1 = Math.log(20000);
+      var X = function (hz) { return k.l + (Math.log(hz) - f0) / (f1 - f0) * (k.r - k.l); }, Y = function (v) { return k.b - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (k.b - k.t); };
+      yGrid(k, lo, hi, 15);
+      var g = k.g;
+      [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(function (hz) {
+        var x = X(hz); g.strokeStyle = C.bor; g.beginPath(); g.moveTo(x, k.t); g.lineTo(x, k.b); g.stroke();
+        g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText(hz >= 1000 ? hz / 1000 + 'k' : String(hz), Math.min(k.r - 10, x), k.h - 9);
+      });
+      var o = S.hz.map(function (hz, i) { return [X(hz), Y(S.out[i])]; });
+      g.fillStyle = 'rgba(255,122,69,.16)'; g.beginPath(); g.moveTo(o[0][0], k.b); o.forEach(function (p) { g.lineTo(p[0], p[1]); }); g.lineTo(o[o.length - 1][0], k.b); g.closePath(); g.fill();
+      line(k, S.hz.map(function (hz, i) { return [X(hz), Y(S['in'][i])]; }), C.mu, 1.4, [5, 4]);
+      line(k, o, C.acc, 2);
+    }
+    k = mon.chain === 'fm' ? canvasOf('gMpx') : null;
+    if (k && mon.mpx) {
+      var M2 = mon.mpx, top = M2.db.length * M2.stepHz, mlo = -110, mhi = 0;
+      var Xm = function (hz) { return k.l + hz / top * (k.r - k.l); }, Ym = function (v) { return k.b - (Math.max(mlo, Math.min(mhi, v)) - mlo) / (mhi - mlo) * (k.b - k.t); };
+      yGrid(k, mlo, mhi, 20);
+      var gm = k.g;
+      [[19000, 'Pilot 19k'], [38000, 'Stereo 38k'], [57000, 'RDS 57k']].forEach(function (d) {
+        var x = Xm(d[0]); gm.strokeStyle = C.bor2; gm.setLineDash([2, 4]); gm.beginPath(); gm.moveTo(x, k.t); gm.lineTo(x, k.b); gm.stroke(); gm.setLineDash([]);
+        gm.fillStyle = C.mu; gm.textAlign = 'center'; gm.fillText(d[1], x, k.t + 7);
+      });
+      gm.fillStyle = C.mu; gm.textAlign = 'center';
+      [0, 10, 20, 30, 40, 50, 60, 70, 80].forEach(function (kh) { gm.fillText(kh + (kh === 80 ? ' kHz' : ''), Math.max(k.l + 6, Math.min(k.r - 18, Xm(kh * 1000))), k.h - 9); });
+      line(k, M2.db.map(function (v, i) { return [Xm((i + 0.5) * M2.stepHz), Ym(v)]; }), C.acc, 1.6);
+    }
+  }
+  function pollSpectrum() {
+    if (curTab !== 'Monitor' || mon.sbusy || document.hidden) return;
+    mon.sbusy = true;
+    var chain = mon.chain, jobs = [fetch('/api/spectrum?src=' + chain).then(function (r) { return r.json(); })];
+    if (chain === 'fm') jobs.push(fetch('/api/spectrum?src=mpx').then(function (r) { return r.json(); }));
+    Promise.all(jobs).then(function (a) {
+      if (chain !== mon.chain) return;
+      var old = mon.spec;
+      mon.spec = { hz: a[0]['in'].hz, 'in': smooth(old && old['in'], a[0]['in'].db), out: smooth(old && old.out, a[0].out.db) };
+      if (a[1]) mon.mpx = { stepHz: a[1].stepHz, db: smooth(mon.mpx && mon.mpx.db, a[1].db) };
+      drawSpectrum();
+    }).catch(function () {}).then(function () { mon.sbusy = false; });
+  }
+  window.addEventListener('resize', function () { drawHistory(); drawSpectrum(); });
+
+  // ---------------------------------------------------------------- events
+  var EV = [], evNewest = 0, evSeen = 0;
+  try { evSeen = parseInt(localStorage.getItem('airproc.evSeen'), 10) || 0; } catch (e) {}
+  var LEVEL = [['', '\u2022 Note'], ['l1', '! Warning'], ['l2', '\u2715 Alarm']];
+  function drawEvents() {
+    var fresh = EV.filter(function (e) { return e.level >= 1 && e.t > evSeen; }).length;
+    var tb = Array.prototype.filter.call($('tabs').children, function (t) { return t.dataset.tab === 'Events'; })[0];
+    if (tb) { tb.textContent = 'Events'; if (fresh && curTab !== 'Events') { var c = el('span', 'cnt', String(fresh)); c.title = fresh + ' new warning' + (fresh > 1 ? 's' : '') + ' or alarm' + (fresh > 1 ? 's' : ''); tb.appendChild(c); } }
+    var log = $('evLog'); if (!log || curTab !== 'Events') return;
+    log.textContent = '';
+    if (!EV.length) { var n = el('div', 'evrow'); n.appendChild(el('span', 'when', 'Nothing yet')); log.appendChild(n); return; }
+    EV.forEach(function (e) {
+      var r = el('div', 'evrow'), d = new Date(e.t * 1000), L = LEVEL[e.level] || LEVEL[0];
+      r.appendChild(el('span', 'when', d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '  ' + d.toLocaleTimeString()));
+      var cw = el('span'); cw.appendChild(el('span', 'chip ' + L[0], L[1])); r.appendChild(cw);
+      r.appendChild(el('span', 'txt', e.text));
+      log.appendChild(r);
+    });
+  }
+  function pollEvents() {
+    fetch('/api/events').then(function (r) { return r.json(); }).then(function (d) {
+      var newest = d.events.length ? d.events[0].t : 0, same = d.events.length === EV.length && newest === evNewest;
+      EV = d.events; evNewest = newest;
+      if (curTab === 'Events') { evSeen = evNewest; try { localStorage.setItem('airproc.evSeen', String(evSeen)); } catch (e) {} }
+      if (!same || !$('evLog').children.length) drawEvents();
+    }).catch(function () {});
+  }
+
+  // View only: everything that would change something is switched off.  The
+  // server refuses those requests anyway; this stops the page offering them.
+  function lockForViewer() {
+    if (!viewer()) return;
+    var lock = function () {
+      Array.prototype.forEach.call($('panels').querySelectorAll('input, select, button, a.btn'), function (n) {
+        if (n.classList.contains('tip') || n.closest('[data-view]')) return;
+        if (n.tagName === 'A') n.style.display = 'none'; else if (!n.disabled) n.disabled = true;
+      });
+    };
+    lock();
+    new MutationObserver(lock).observe($('panels'), { childList: true, subtree: true });
+  }
 
   // ------------------------------------------------------------------ start
   buildBridge();
-  Promise.all([fetch('/api/schema').then(function (r) { return r.json(); }), fetch('/api/state').then(function (r) { return r.json(); })])
-    .then(function (a) { schema = a[0]; state = a[1]; build(); pollMeters(); pollInputs(); setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000); })
+  Promise.all([fetch('/api/schema').then(function (r) { return r.json(); }), fetch('/api/state').then(function (r) { return r.json(); }),
+               fetch('/api/access').then(function (r) { return r.json(); }).catch(function () { return {}; })])
+    .then(function (a) {
+      schema = a[0]; state = a[1];
+      if (a[2].role === 'viewer' || /[?&]viewonly\b/.test(location.search)) { role = 'viewer'; document.body.classList.add('viewer'); }   // ?viewonly shows an engineer what a view-only login sees
+      buildTop(); build(); lockForViewer(); drawTop();
+      pollMeters(); pollInputs(); pollEvents();
+      setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000);
+      setInterval(pollEvents, 5000); setInterval(pollHistory, 2000); setInterval(pollSpectrum, 200);
+    })
     .catch(function () { $('conn').textContent = 'Not connected'; });
 })();
 </script>

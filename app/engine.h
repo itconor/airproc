@@ -72,6 +72,24 @@ public:
         return to;
     }
 
+    // The newest audio of one monitor point, for the spectrum display.
+    std::vector<int16_t> recent(int src, int blocks) {
+        std::vector<int16_t> out;
+        std::lock_guard<std::mutex> g(mu_);
+        const size_t per = size_t(kBlockFrames) * 2;
+        for (long long b = std::max<long long>(0, blocks_ - blocks); b < blocks_; ++b) {
+            const int16_t* p = &ring_[src][size_t(b % kKeepBlocks) * per];
+            out.insert(out.end(), p, p + per);
+        }
+        return out;
+    }
+    std::vector<float> recentMpx() {
+        std::lock_guard<std::mutex> g(mu_);
+        std::vector<float> out(mpx_.size());
+        for (size_t i = 0; i < mpx_.size(); ++i) out[i] = mpx_[(mpxPos_ + i) % mpx_.size()];
+        return out;
+    }
+
     // ---- audio side ----
     // out is cleared and refilled: n frames of stream/monitor, 4n of MPX.
     void process(const float* l, const float* r, size_t n, airproc::Output& out) {
@@ -98,6 +116,7 @@ public:
         }
         double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::lock_guard<std::mutex> g(mu_);
+        for (float v : out.mpx) { mpx_[mpxPos_] = v; mpxPos_ = mpxPos_ + 1 == mpx_.size() ? 0 : mpxPos_ + 1; }
         hist_[histPos_] = proc_.blockMeters();
         histPos_ = (histPos_ + 1) % kHist;
         cpu_ += 0.05 * (100.0 * took / (double(n) / 48000.0) - cpu_);
@@ -128,4 +147,6 @@ private:
     double cpu_ = 0;
     std::vector<int16_t> ring_[kSources], partial_[kSources];
     long long blocks_ = 0;
+    std::vector<float> mpx_ = std::vector<float>(16384, 0.0f);
+    size_t mpxPos_ = 0;
 };

@@ -120,6 +120,12 @@ public:
         return n;
     }
     struct OutInfo { std::string device, source; long long xruns; double peak; unsigned nativeRate; bool open; };
+    // Names of the outputs that are not open.  Unlike outputs(), leaves the level readings alone.
+    std::vector<std::string> closedOutputs() const {
+        std::vector<std::string> v;
+        for (auto& p : outs_) if (!p->open) v.push_back(p->name);
+        return v;
+    }
     std::vector<OutInfo> outputs() const {
         std::vector<OutInfo> v;
         for (auto& p : outs_) v.push_back({p->name, sourceName(p->source), p->xruns.load(), double(p->peak.exchange(0)), p->nativeRate, p->open});
