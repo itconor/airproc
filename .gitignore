@@ -1,0 +1,5 @@
+listen/
+build/
+dist/
+.DS_Store
+.claude/

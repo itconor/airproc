@@ -1,0 +1,257 @@
+// Network audio test: sends tones as RTP and receives them back on this
+// computer.  Exit code 0 only if every check passes.
+#include "net_audio.h"
+#include <cmath>
+#include <cstring>
+#include <cstdio>
+
+static int failures = 0;
+static void check(const char* name, bool ok, const std::string& detail) {
+    std::printf("%-4s %-44s %s\n", ok ? "ok" : "FAIL", name, detail.c_str());
+    if (!ok) ++failures;
+}
+static double toneAmp(const std::vector<float>& x, double f) {
+    double re = 0, im = 0;
+    for (size_t i = 0; i < x.size(); ++i) { double a = 2 * 3.14159265358979323846 * f * double(i) / 48000.0; re += x[i] * std::cos(a); im += x[i] * std::sin(a); }
+    return 2 * std::sqrt(re * re + im * im) / double(x.size());
+}
+
+// Amplitude of a steady tone from its RMS (does not mind a few ppm of pitch change).
+static double rmsAmp(const std::vector<float>& x) {
+    double s = 0;
+    for (float v : x) s += double(v) * v;
+    return std::sqrt(2 * s / double(x.size()));
+}
+
+// Sends 1 kHz left / 400 Hz right for three seconds and checks what arrives.
+static void loopback(const char* name, const std::string& outSpec, const std::string& inSpec, const std::string& iface) {
+    NetSpec so, si;
+    std::string err;
+    if (!NetSpec::parse(outSpec, so, err) || !NetSpec::parse(inSpec, si, err)) { check(name, false, err); return; }
+    RtpReceiver rx(si, iface);
+    RtpSender tx(so, iface, 0, "test", 48000, 2, 1);
+    if (!rx.start(err) || !tx.start(err)) { check(name, false, err); return; }
+    std::vector<float> blk(960), l(480), r(480), gotL, gotR;
+    size_t pos = 0;
+    auto next = std::chrono::steady_clock::now();
+    for (int b = 0; b < 300; ++b) {
+        for (size_t i = 0; i < 480; ++i, ++pos) {
+            blk[2 * i] = float(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * double(pos) / 48000.0));
+            blk[2 * i + 1] = float(0.25 * std::sin(2 * 3.14159265358979323846 * 400.0 * double(pos) / 48000.0));
+        }
+        tx.write(blk.data(), blk.size());
+        if (rx.pull(l.data(), r.data(), 480)) { gotL.insert(gotL.end(), l.begin(), l.end()); gotR.insert(gotR.end(), r.begin(), r.end()); }
+        next += std::chrono::milliseconds(10);
+        std::this_thread::sleep_until(next);
+    }
+    RtpReceiver::Info in = rx.info();
+    char d[200];
+    if (gotL.size() < 48000) {
+        std::snprintf(d, sizeof d, "only %zu frames arrived (%lld packets)", gotL.size(), in.packets);
+        check(name, false, d);
+        return;
+    }
+    // the last second, away from start-up
+    std::vector<float> tl(gotL.end() - 48000, gotL.end()), tr(gotR.end() - 48000, gotR.end());
+    double al = rmsAmp(tl), ar = rmsAmp(tr), leak = toneAmp(tr, 1000), jump = 0;
+    for (size_t i = 1; i < tl.size(); ++i) jump = std::max(jump, double(std::fabs(tl[i] - tl[i - 1])));
+    bool ok = std::fabs(al - 0.5) < 1e-3 && std::fabs(ar - 0.25) < 1e-3 && leak < 2e-3 && jump < 0.0665 && in.lost == 0;
+    std::snprintf(d, sizeof d, "L %.5f R %.5f, biggest step %.4f, %lld packets, %lld lost, %lld slips, %s", al, ar, jump, in.packets, in.lost, in.slips, in.format.c_str());
+    check(name, ok, d);
+}
+
+// A stand-in grandmaster on a private group and ports: two-step Sync eight
+// times a second, Announce every second, and answers to Delay_Req.  Its clock
+// is this computer's clock made 80 ppm fast and moved to a date in 2023.
+class TestMaster {
+public:
+    static constexpr double kPpm = 80.0;
+    TestMaster(const std::string& group, int port) : group_(group), port_(port), l0_(PtpClock::localNs()) {
+        netInit();
+        tx_ = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        rx_ = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        netaudio::setOpt(rx_, SOL_SOCKET, SO_REUSEADDR, 1);
+#ifdef SO_REUSEPORT
+        netaudio::setOpt(rx_, SOL_SOCKET, SO_REUSEPORT, 1);
+#endif
+        sockaddr_in a{};
+        a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port));
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+#ifndef _WIN32
+        a.sin_addr = netaudio::addrOf(group);
+#endif
+        ::bind(rx_, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        ip_mreq m{};
+        m.imr_multiaddr = netaudio::addrOf(group); m.imr_interface.s_addr = htonl(INADDR_ANY);
+        ::setsockopt(rx_, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&m), sizeof m);
+#ifdef _WIN32
+        DWORD tv = 20;
+#else
+        timeval tv{0, 20000};
+#endif
+        ::setsockopt(rx_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);
+        thread_ = std::thread([this] { run(); });
+    }
+    ~TestMaster() { stop_ = true; thread_.join(); closeSock(tx_); closeSock(rx_); }
+    int64_t timeAt(int64_t local) const { return 1700000037000000000LL + (local - l0_) + int64_t(double(local - l0_) * kPpm * 1e-6); }
+    int answered() const { return answered_.load(); }
+
+private:
+    static void put(unsigned char* p, int64_t ns) {
+        int64_t s = ns / 1000000000LL; uint32_t n = uint32_t(ns % 1000000000LL);
+        for (int i = 5; i >= 0; --i) { p[i] = static_cast<unsigned char>(s); s >>= 8; }
+        p[6] = static_cast<unsigned char>(n >> 24); p[7] = static_cast<unsigned char>(n >> 16); p[8] = static_cast<unsigned char>(n >> 8); p[9] = static_cast<unsigned char>(n);
+    }
+    void send(const unsigned char* p, size_t n, int port) {
+        sockaddr_in to{};
+        to.sin_family = AF_INET; to.sin_port = htons(uint16_t(port)); to.sin_addr = netaudio::addrOf(group_);
+        ::sendto(tx_, reinterpret_cast<const char*>(p), int(n), 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+    }
+    void header(unsigned char* p, int type, int len, uint16_t seq, int flags0) {
+        static const unsigned char id[8] = {0x00, 0x11, 0x22, 0xFF, 0xFE, 0x33, 0x44, 0x55};
+        std::memset(p, 0, size_t(len));
+        p[0] = static_cast<unsigned char>(type); p[1] = 2; p[3] = static_cast<unsigned char>(len); p[6] = static_cast<unsigned char>(flags0);
+        std::memcpy(p + 20, id, 8); p[29] = 1;
+        p[30] = static_cast<unsigned char>(seq >> 8); p[31] = static_cast<unsigned char>(seq);
+    }
+    void run() {
+        unsigned char b[128], in[256];
+        uint16_t seq = 0;
+        int64_t next = PtpClock::localNs();
+        int tick = 0;
+        while (!stop_) {
+            io_t got = ::recv(rx_, reinterpret_cast<char*>(in), sizeof in, 0);
+            int64_t now = PtpClock::localNs();
+            if (got >= 44 && (in[0] & 0x0F) == 1) {                 // Delay_Req
+                header(b, 9, 54, uint16_t((in[30] << 8) | in[31]), 0);
+                put(b + 34, timeAt(now));
+                std::memcpy(b + 44, in + 20, 10);
+                send(b, 54, port_ + 1);
+                ++answered_;
+            }
+            if (now < next) continue;
+            next += 125000000LL;
+            ++seq;
+            header(b, 0, 44, seq, 0x02);                            // Sync, time to follow
+            int64_t t1 = timeAt(PtpClock::localNs());
+            send(b, 44, port_);
+            header(b, 8, 44, seq, 0);                               // Follow_Up
+            put(b + 34, t1);
+            send(b, 44, port_ + 1);
+            if (tick++ % 8 == 0) {
+                header(b, 0x0B, 64, seq, 0);                        // Announce
+                static const unsigned char gm[8] = {0x00, 0x11, 0x22, 0xFF, 0xFE, 0x33, 0x44, 0x55};
+                std::memcpy(b + 53, gm, 8);
+                send(b, 64, port_ + 1);
+            }
+        }
+    }
+    std::string group_;
+    int port_;
+    int64_t l0_;
+    sock_t tx_, rx_;
+    std::thread thread_;
+    std::atomic<bool> stop_{false};
+    std::atomic<int> answered_{0};
+};
+
+static void ptpTests() {
+    char d[240];
+    std::string err;
+    TestMaster gm("239.69.83.170", 31319);
+    PtpClock ptp("", 0, "239.69.83.170", 31319);
+    if (!ptp.start(err)) { check("PTP follower starts", false, err); return; }
+    for (int i = 0; i < 120 && !ptp.status().locked; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::this_thread::sleep_for(std::chrono::seconds(14));          // let the fit settle
+    PtpClock::Status st = ptp.status();
+    int64_t now = PtpClock::localNs(), m = 0;
+    ptp.toMaster(now, m);
+    double errUs = double(m - gm.timeAt(now)) / 1000.0;
+    std::snprintf(d, sizeof d, "off by %.1f us, rate %+.1f ppm (true %+.0f), jitter %.1f us, path %.1f us, GM %s, %d delay answers",
+                  errUs, st.ratePpm, TestMaster::kPpm, st.jitterUs, st.delayUs, st.grandmaster.c_str(), gm.answered());
+    check("PTP follower locks to a grandmaster", st.locked && std::fabs(errUs) < 300 && std::fabs(st.ratePpm - TestMaster::kPpm) < 10 &&
+          st.grandmaster == "00-11-22-FF-FE-33-44-55" && st.delayMeasured, d);
+
+    // A sender locked to it: packet timestamps must be the grandmaster's time in samples.
+    NetSpec spec;
+    NetSpec::parse("aes67:127.0.0.1:35008", spec, err);
+    RtpReceiver rx(spec, "");
+    RtpSender tx(spec, "", 0, "test", 48000, 2, 1, &ptp);
+    if (!rx.start(err) || !tx.start(err)) { check("PTP-locked AES67 output", false, err); return; }
+    std::vector<float> blk(960), l(480), r(480), got;
+    size_t pos = 0;
+    double worst = 0;
+    auto next = std::chrono::steady_clock::now();
+    for (int b = 0; b < 400; ++b) {
+        for (size_t i = 0; i < 480; ++i, ++pos) blk[2 * i] = blk[2 * i + 1] = float(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * double(pos) / 48000.0));
+        tx.write(blk.data(), blk.size());
+        if (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
+        if (b > 100) {
+            uint32_t ts; int64_t at;
+            rx.lastPacket(ts, at);
+            int64_t mt = gm.timeAt(at);
+            uint32_t want = uint32_t(uint64_t((mt / 1000000000LL) * 48000 + (mt % 1000000000LL) * 48000 / 1000000000LL));
+            worst = std::max(worst, std::fabs(double(int32_t(want - ts))));
+        }
+        next += std::chrono::milliseconds(10);
+        std::this_thread::sleep_until(next);
+    }
+    RtpSender::Info ti = tx.info();
+    RtpReceiver::Info ri = rx.info();
+    std::string sdp = tx.sdp();
+    bool sdpOk = sdp.find("a=ts-refclk:ptp=IEEE1588-2008:00-11-22-FF-FE-33-44-55:0") != std::string::npos && sdp.find("a=mediaclk:direct=0") != std::string::npos;
+    double amp = got.size() >= 48000 ? rmsAmp(std::vector<float>(got.end() - 48000, got.end())) : 0;
+    std::snprintf(d, sizeof d, "timestamps within %.0f samples (%.2f ms) of the grandmaster, tone %.4f, %lld lost, %lld sender slips, resampling %+.0f ppm",
+                  worst, worst / 48.0, amp, ri.lost, ti.xruns, ti.ppm);
+    check("PTP-locked AES67 output", ti.ptp && worst < 144 && std::fabs(amp - 0.5) < 2e-3 && ri.lost == 0 && ti.xruns == 0, d);
+    check("stream description names the grandmaster", sdpOk, sdpOk ? "ts-refclk and mediaclk present" : sdp);
+}
+
+// The processing loop's clock 150 ppm fast against the stream's: the sender
+// must absorb it by resampling, with no dropped or repeated audio.
+static void driftTest() {
+    NetSpec spec;
+    std::string err;
+    NetSpec::parse("aes67:127.0.0.1:35012", spec, err);
+    RtpReceiver rx(spec, "");
+    RtpSender tx(spec, "", 0, "test", 48000, 2, 1);
+    if (!rx.start(err) || !tx.start(err)) { check("drift correction", false, err); return; }
+    std::vector<float> blk(960), l(480), r(480), got;
+    size_t pos = 0;
+    auto t0 = std::chrono::steady_clock::now();
+    for (int b = 0; b < 2500; ++b) {
+        for (size_t i = 0; i < 480; ++i, ++pos) blk[2 * i] = blk[2 * i + 1] = float(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * double(pos) / 48000.0));
+        tx.write(blk.data(), blk.size());
+        while (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
+        std::this_thread::sleep_until(t0 + std::chrono::nanoseconds(int64_t(double(b + 1) * 1e7 * (1 - 150e-6))));
+    }
+    RtpSender::Info ti = tx.info();
+    double jump = 0;
+    for (size_t i = got.size() > 240000 ? got.size() - 240000 : 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
+    char d[200];
+    std::snprintf(d, sizeof d, "resampling %+.0f ppm (clock is +150), %lld sender slips, biggest step in the last 5 s %.4f", ti.ppm, ti.xruns, jump);
+    check("drift correction by resampling", ti.xruns == 0 && ti.ppm > 10 && ti.ppm < 300 && jump < 0.0665, d);
+}
+
+int main(int argc, char** argv) {
+    std::string iface = argc > 1 ? argv[1] : "";
+    {
+        NetSpec s;
+        std::string err;
+        bool ok = NetSpec::parse("livewire:1234", s, err) && s.ip == "239.192.4.210" && s.port == 5004 && s.multicast();
+        NetSpec a;
+        ok = ok && NetSpec::parse("aes67:239.69.83.1:5006/l16/ch4", a, err) && a.ip == "239.69.83.1" && a.port == 5006 && a.forceBytes == 2 && a.forceCh == 4;
+        NetSpec bad;
+        ok = ok && !NetSpec::parse("aes67:nonsense", bad, err) && !NetSpec::parse("livewire:99999", bad, err);
+        check("address parsing", ok, s.ip);
+        netaudio::Format f1 = netaudio::detect(288, 96), f5 = netaudio::detect(1440, 96), f16 = netaudio::detect(192, 10);
+        check("packet format detection", f1.bytes == 3 && f1.ch == 2 && f5.bytes == 3 && f16.bytes == 2 && f16.ch == 2, f1.name + " / " + f5.name + " / " + f16.name);
+    }
+    loopback("AES67 to this computer (unicast)", "aes67:127.0.0.1:35004", "aes67:127.0.0.1:35004", iface);
+    loopback("AES67 multicast, 1 ms packets", "aes67:239.69.83.171:35006", "aes67:239.69.83.171:35006", iface);
+    loopback("Livewire channel, 5 ms packets", "livewire:32171", "livewire:32171", iface);
+    ptpTests();
+    driftTest();
+    std::printf("\n%s\n", failures ? "NETWORK TEST FAILED" : "all checks passed");
+    return failures ? 1 : 0;
+}

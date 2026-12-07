@@ -1,0 +1,280 @@
+# AirProc
+
+Open broadcast audio processor: AGC, five-band compressor and limiter, final
+clipper, stereo encoder, RDS, composite clipper. The DSP core is a C++17
+library with no dependencies and no UI.
+
+Status: milestone 9. The processor (`airproc`) runs in real time with a web
+tuning interface. It takes any number of inputs with silence
+failover to a folder of backup audio files, and drives any number of outputs,
+each carrying the FM monitor, the DAB audio, the streaming audio or the
+192 kHz MPX. Inputs and outputs can be sound cards or AES67 / Livewire streams
+on the network, PTP-locked when a grandmaster is present, and an output can go
+straight to an Icecast server. The device code has only been run on a silent test backend so
+far, not on real hardware. The defaults were
+set by measurement, not by listening.
+
+## Build and run
+
+    cmake -S . -B /path/outside/icloud/build && cmake --build /path/outside/icloud/build -j
+    build/airproc_selftest
+    build/airproc_nettest                   # AES67, Livewire, PTP lock, drift correction; no sound
+    build/airproc --list-devices
+    build/airproc --input device:"Studio" --input device:"Satellite" --backup-dir /srv/backup \
+        --output mpx:"MPX card" --output dab:"DAB feed" --output stream:"Encoder"
+    build/airproc --input loop.mp3          # file loop, listen from the web page
+    build/airproc-offline in.wav --mpx mpx.wav --monitor monitor.wav --dab dab.wav --stream stream.wav   # offline, with measurements
+
+Then open http://127.0.0.1:8740/.
+
+**Inputs** are given in priority order with `--input`: `device:<name>` for a
+sound card, or a WAV/MP3/FLAC file to loop (20 minutes at most). The first
+input that has audio is on air. An input below `--silence-db` (-50) for
+`--silence-secs` (10) is passed over; it comes back after `--return-secs` (5)
+of audio. When every input is silent the files in `--backup-dir` play in name
+order, for ever; the folder is read again after each track. Switches are a
+10 ms crossfade, are printed with the time and shown on the Inputs & outputs
+tab, where an engineer can also hold any input on air and change the three
+silence settings.
+
+**Outputs** are given with `--output <fm|dab|stream|mpx>:<device>`, as many as
+needed. Devices are picked by name, part of a name, index or `default`. The
+MPX device must really run at 192 kHz: if the system resamples it the stereo
+subcarrier and RDS are lost, and the program warns. The first output sets the
+pace; other devices are on their own clocks and slip against it, which is
+counted as a dropout and shown in the page. The old `--in-device`,
+`--out-device`, `--out-source` and `--mpx-device` options still work.
+
+**Network audio.** An input can be `aes67:<address>[:port]` (port 5004 unless
+given) or `livewire:<channel>`, and an output can name the same in place of a
+sound card:
+
+    build/airproc --input livewire:1234 --input aes67:239.69.83.1 --backup-dir /srv/backup \
+        --output dab:aes67:239.69.83.2:5004 --output fm:livewire:1235 --net-interface 10.0.0.20
+
+Both are RTP carrying uncompressed PCM at 48 kHz. The receiver works out the
+packet format from the packet size (Livewire live and standard streams, AES67
+1 ms, 16 or 24 bit); `/l16`, `/l24` or `/ch<n>` on the end of the address
+force it, and only the first two channels of a wider stream are used. It
+follows one sender at a time, drops duplicate packets and counts lost ones.
+Outputs are 24-bit stereo, 1 ms packets for AES67 and 5 ms for Livewire, and
+multicast outputs are announced by SAP; `GET /api/sdp?n=0` gives the session
+description of the first network output. `mpx:aes67:…` sends the composite as
+192 kHz mono. `--net-interface` is this computer's address on the audio
+network, needed when it has more than one; `--net-ttl` (16) limits how far a
+multicast output travels.
+
+**PTP.** With `--ptp` (and `--ptp-domain <n>`, default 0) the program follows
+the PTP grandmaster on the network, as AES67 requires. Network outputs then
+stamp each packet with the grandmaster's time in samples, send at the
+grandmaster's rate, and the session description names it
+(`a=ts-refclk:ptp=IEEE1588-2008:<id>:<domain>`, `a=mediaclk:direct=0`). It is
+a follower only and adjusts nothing on the computer. Timestamps are taken in
+software: against a simulated grandmaster the clock was followed to within
+about 0.1 ms and packet timestamps to within 0.4 ms. If the grandmaster goes
+away the last known rate is held. PTP uses UDP ports 319 and 320, which on
+Linux need root or `setcap cap_net_bind_service+ep airproc`. Without `--ptp`
+outputs run from this computer's clock, which only suits receivers that lock
+to the stream.
+
+Every network output resamples by a few parts per million (never more than
+600) so that the clock of the processing loop, usually a sound card, and the
+clock of the stream stay together without dropped or repeated audio. The page
+shows the correction in ppm. Network inputs are not resampled yet: they slip a
+few milliseconds when the clocks have drifted that far.
+
+Not tested against hardware: only against the simulated grandmaster in
+`airproc_nettest` and between copies of this program. Livewire equipment that
+is not in AES67 mode uses Axia's own clock and channel advertisements, which
+are not implemented.
+
+**Icecast.** An output can be a streaming server:
+
+    build/airproc --input device:"Studio" --output stream:icecast://source:password@stream.example.com:8000/live
+
+The user is `source` and the port 8000 unless given. Options go on the end:
+`?codec=mp3|aac|opus&bitrate=128&rate=44100&name=My%20Station&genre=Pop&legacy=1`
+(MP3 at 128 kbps and 48 kHz by default; `legacy=1` for servers older than
+Icecast 2.4). Any of the fm, dab or stream signals can be sent, and several
+mounts at once. Encoding and the connection are done by **ffmpeg**, which must
+be installed or sit beside the program (`--ffmpeg <path>` otherwise); it is
+started again every 5 seconds after a failure, so a server restart heals by
+itself. Now-playing text (`/api/nowplaying`, `--nowplaying-file`) is sent to
+the server's metadata page for MP3 and AAC mounts. While an output is sending, its
+password can be seen in the process list by other users of the same
+computer. Tested against a stand-in server only, not a real Icecast.
+
+`airproc` options: `--port`, `--bind` (default 127.0.0.1; there is
+no login, so only bind it to a network you trust), `--data` (settings and
+presets, default `~/.airproc`), `--web`, `--nowplaying-file`.
+
+## Inputs, outputs and routing from the page
+
+The page is laid out in signal order: **Overview** (signal flow and set-up),
+**Input & AGC**, one page each for **FM**, **DAB** and **Streaming** (source,
+five bands, output stage, outputs, with that chain's meters on top),
+**Station** (RDS and now playing) and **Presets**.
+
+Everything about inputs and outputs is set on the **Overview** page and
+saved in `io.txt` in the data folder; command-line `--input` / `--output`
+options, when given, replace it for that run. The tab draws the signal flow:
+inputs in priority order, the programme switch (first input with audio, then
+the backup folder), the three processing chains and each chain's outputs.
+
+- Each chain (FM, DAB, Streaming) takes the on-air programme, or an input of
+  its own chosen in its *Takes* box (`POST /api/route?chain=fm|dab|stream&input=<n>`,
+  `-1` for the programme). A chain's own input that falls silent is replaced by
+  the on-air programme until it returns. Chains with the same source share one
+  high-pass and AGC; a chain with its own source gets its own.
+- *Change set-up* edits a draft; *Apply changes* posts it (`POST /api/io`) and
+  the inputs and outputs are reopened (about a second of silence). The
+  processing itself keeps running.
+- Inputs: sound card, AES67, Livewire, web stream (`http://` / `https://`,
+  decoded by ffmpeg), looped file. Outputs: sound card, AES67, Livewire,
+  Icecast (`icecast://`, or `icecasts://` for TLS).
+- ffmpeg is looked for beside the program first, then on the PATH (`--ffmpeg`
+  overrides; the page cannot set it, because the page has no login). The
+  packages carry a 3 MB audio-only LGPL build; `tools/ffmpeg-build` makes it.
+- Icecast passwords are never written to `io.txt` (it holds `****`) and are
+  never sent back to the page. They are kept in the macOS login keychain, or
+  on Windows in `secrets.txt` encrypted with the account's own key (DPAPI).
+  On Linux `secrets.txt` is readable by its owner only but not encrypted.
+  An `io.txt` from an older version is converted the first time it is read.
+  If the store refuses (Windows does when the program is started over SSH
+  with a key), the password stays in `io.txt` and the page says so.
+- https connections (web-stream inputs, `icecasts://` outputs, their
+  now-playing updates) check the server's certificate against the system's
+  trusted roots. `insecure=1` on an Icecast address, or *Do not check* on its
+  form, turns the check off for a self-signed server. With an ffmpeg built on
+  OpenSSL the name on the certificate is not checked when the address is a
+  bare IP number.
+- With no arguments (a double-click) the program opens the page in the
+  browser; if a copy is already running it opens that copy's page and exits.
+- The page answers on this computer only until *Access* > *Allow access from
+  the network* is switched on, which needs a password first. A browser on the
+  computer itself is never asked to log in; everything else is, including a
+  request passed on by a reverse proxy on the same computer. The password is
+  kept as a salted PBKDF2-SHA256 hash in `access.txt`; a login gets a
+  session cookie for a week; five wrong passwords from one address lock that
+  address out for a minute. Programs (a playout system sending now-playing
+  text) give the password as HTTP Basic with each request. `--bind` fixes
+  the listening address for a run; the login rule is the same.
+- The page is plain http: on a network you do not control, use a VPN or an
+  https reverse proxy in front of it. `docs/https.md` has Caddy and nginx
+  set-ups. A request counts as local only when it comes from loopback, has no
+  forwarding header and asks for `localhost` or `127.x`; behind a proxy that
+  sends `X-Forwarded-Proto: https` the session cookie is marked Secure.
+
+## Windows build
+
+Builds with Visual Studio 2022 (MSVC) and CMake; the .exe uses the static
+runtime, so it needs nothing installed.
+
+    cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+    cmake --build build --config Release --parallel
+    build\Release\airproc_selftest.exe
+
+A shareable folder is `airproc.exe` + the `web` folder + the files in
+`windows/` (launcher .bat files and a README for testers). The program uses a
+`web` folder beside itself when there is one. Settings go in
+`%APPDATA%\AirProc`. On x86 the FIR loops use SSE and denormals are
+flushed to zero; without those two the MSVC build could not keep real time.
+
+## Control API
+
+| Request | Purpose |
+|---|---|
+| `GET /api/schema` | every setting with its range |
+| `GET /api/state` | current settings, station identity, preset names |
+| `GET /api/meters` | levels, and gain reduction per band for each of FM, DAB and streaming |
+| `POST /api/set` | body of `key=value` lines; needs header `X-AirProc: 1` |
+| `POST /api/preset/save?name=` / `load?name=` | preset files (`key=value` text) |
+| `GET /api/sdp?n=` | session description of network output n |
+| `GET /api/preset/export?name=` | download a saved preset; no name gives the settings in use |
+| `POST /api/preset/import?name=&apply=1` | body is one of our preset files: saved under the name, optionally put on air. Missing settings take the defaults; station identity lines are ignored |
+| `POST /api/import/sts?apply=1&station=1` | body is a Stereo Tool `.sts` file. Returns what maps onto our settings; without `apply=1` nothing changes |
+| `GET /api/nowplaying?artist=&title=` or `?text=` | set the radiotext from a playout system; empty clears it |
+| `GET /api/inputs` | each input's level and state, what is on air, outputs, recent switches |
+| `POST /api/inputs/set?force=N` | hold input N on air (`-1` = automatic); also `silenceDb`, `silenceSecs`, `returnSecs` |
+| `GET /api/audio?src=in|fm|dab|stream&from=N` | 0.1 s blocks of 48 kHz 16-bit stereo for the Listen button |
+
+## Signal chain
+
+    48 kHz in -> high-pass -> gated AGC
+      +-> FM:        5-band crossover -> per band compressor -> limiter -> sum
+      |              -> x4 to 192 kHz with 15 kHz low-pass -> pre-emphasis
+      |              -> final clipper -> stereo encoder -> composite clipper
+      |              -> + pilot + RDS -> MPX
+      +-> DAB:       its own 5-band stage -> drive -> look-ahead limiter -> DAB output
+      +-> Streaming: its own 5-band stage -> drive -> look-ahead limiter -> streaming output
+
+FM, DAB and streaming share only the high-pass and the AGC. Each has its own
+crossover frequencies, compressors, limiters and band mix, under the keys
+`fm.`, `dab.` and `stream.` (`dab.band.2.comp.ratio`, `stream.xover.1`). A key
+without an output name (`band.2.comp.ratio`) is the older form and sets all
+three, so older presets still load.
+
+## Where each technique comes from
+
+Clean-room rule: every stage is built from a published technique more than
+20 years old or from our own design. No commercial processor's code or
+binaries have been examined.
+
+| Stage | Basis |
+|---|---|
+| Biquads | R. Bristow-Johnson, Audio EQ Cookbook |
+| Crossover | Linkwitz-Riley 4th order (1976), with all-pass compensation |
+| FIR design | Kaiser window method (1974) |
+| Compressor / limiter | Standard feed-forward dB-domain gain computer |
+| Look-ahead limiter | Sliding minimum + box smoothing (textbook) |
+| Pre-emphasis | 50 / 75 us RC, sampled |
+| Final clipper, LF distortion cancel | Distortion-cancelled clipping, US 4,208,548 (1980) and US 5,168,526 (1992), both expired |
+| Final clipper, overshoot passes | Repeated clipping and filtering (Armstrong, 2002) |
+| Stereo multiplex | Pilot-tone system (1961) |
+| Composite clipper with pilot protection | US 4,441,199 (1984, expired) |
+| RDS | IEC 62106 / EN 50067 (open standard) |
+
+A search of patents filed since 2004 found nothing that claims what the
+final or composite clipper does. What was searched, what was read and the
+limits of the search are in `docs/patent-review.md`. It is a screen, not a
+legal opinion.
+
+## Importing Stereo Tool settings
+
+Presets tab, "Import a file". The importer (`src/sts_import.cpp`) reads the
+settings file as text and maps what has a clear meaning from its name and
+units: high-pass, wideband AGC times, the newer multiband compressor
+(thresholds as a shape across bands, ratio, attack, release, per-band limit
+and output level), pre-emphasis, stereo, pilot and RDS levels, and on request
+the station name, PI code and programme type. Everything else that is switched
+on in the file is listed as not available.
+
+It is an approximation and has not been checked against Stereo Tool's sound:
+the unit conversions are inferred from two public settings files and the key
+names. It never switches our AGC off and it skips times that are too short to
+be real. No Stereo Tool presets are shipped with this project.
+
+## Not built yet
+
+Drift correction between sound cards on different clocks; a network stream as an input; choosing inputs and outputs from the page instead of the command line; alerts when an input fails; a login for the interface; RDS clock time, RT+, AF lists, TA
+switching; now-playing from a polled URL; stereo enhancer, bass shaping,
+phase rotator, de-esser; true-peak limiting on the stream output.
+
+## Licence
+
+AirProc is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It comes with no warranty. The full text is in `LICENSE`.
+
+Copyright (C) 2026 the AirProc authors.
+
+Source: https://github.com/itconor/airproc
+
+## Third-party code
+
+`third_party/miniaudio` is miniaudio 0.11.22 (public domain or MIT-0), used
+for sound-card access only. `web/assets/inter-latin.woff2` is Inter (SIL OFL 1.1, text beside it). Both
+may be combined with GPL code. ffmpeg is not part of AirProc: it is started
+as a separate program, and a package that carries it must carry ffmpeg's own
+licence and say where its source is.

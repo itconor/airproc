@@ -1,0 +1,15 @@
+#!/bin/sh
+# Minimal stand-in: knows only opus, in $FFPREFIX.
+for a in "$@"; do case "$a" in opus) want=1;; esac; done
+case " $* " in
+  *" --version "*) echo 0.29; exit 0;;
+  *" --atleast-pkgconfig-version "*) exit 0;;
+esac
+[ -n "$want" ] || exit 1
+case " $* " in
+  *" --exists "*) exit 0;;
+  *" --modversion "*) echo 1.6.1;;
+  *" --cflags "*) echo "-I$FFPREFIX/include/opus";;
+  *" --libs "*) echo "-L$FFPREFIX/lib -lopus -lm";;
+esac
+exit 0

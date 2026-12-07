@@ -1,0 +1,191 @@
+#include "airproc/processor.h"
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_IX86)
+#include <immintrin.h>
+#define AIRPROC_X86 1
+#endif
+
+namespace airproc {
+
+Params::Params() {
+    for (int c = 0; c < kChains; ++c) {
+        ChainParams& k = chain[size_t(c)];
+        //                   thr    ratio knee  att   rel  makeup
+        k.comp[0]  = DynParams{-26,  3.0,  8,   40,  600,  10};
+        k.comp[1]  = DynParams{-26,  3.0,  8,   30,  500,  10};
+        k.comp[2]  = DynParams{-28,  3.0,  8,   20,  400,  10};
+        k.comp[3]  = DynParams{-30,  3.0,  8,   15,  300,  10};
+        k.comp[4]  = DynParams{-34,  3.0,  8,   10,  250,  10};
+        k.limit[0] = DynParams{-9,  20.0,  2,  4.0,  150,  0};
+        k.limit[1] = DynParams{-9,  20.0,  2,  2.0,  100,  0};
+        k.limit[2] = DynParams{-10, 20.0,  2,  1.0,   80,  0};
+        if (c == kChainFm) {
+            // On FM the top two limiters sit lower because pre-emphasis lifts
+            // those bands before the final clipper.
+            k.limit[3] = DynParams{-13, 20.0,  2,  0.5,   60,  0};
+            k.limit[4] = DynParams{-18, 20.0,  2,  0.3,   40,  0};
+        } else {
+            k.limit[3] = DynParams{-11, 20.0,  2,  0.5,   60,  0};
+            k.limit[4] = DynParams{-12, 20.0,  2,  0.3,   40,  0};
+        }
+    }
+}
+
+Processor::Processor(const Params& p) : p_(p) { apply(p, true); }
+
+void Processor::update(const Params& p) { apply(p, false); }
+
+void Processor::apply(const Params& p, bool first) {
+    const double fs = 48000.0;
+    for (int c = 0; c < 2; ++c) {
+        for (int k = 0; k < kChains; ++k) {
+            hpf_[k][c].setHighpass(fs, p.hpfHz, 0.7071067811865476);
+            ch_[k].xo[c].setup(fs, p.chain[size_t(k)].crossover);
+        }
+        pre_[c].setup(kMpxRate, p.preEmphasisUs);
+        de_[c].setup(kMpxRate, p.preEmphasisUs);
+        if (first) {
+            // interpolate x4 and band-limit to 15 kHz in one filter
+            up_[c].init(4, 1, audioLowpassTaps(4.0));
+            clip_[c].setup(p.clip);
+        } else {
+            clip_[c].update(p.clip);
+        }
+    }
+    for (int k = 0; k < kChains; ++k) agc_[k].setup(fs, p.agc);
+    for (int k = 0; k < kChains; ++k)
+        for (int b = 0; b < kBands; ++b) {
+            const ChainParams& cp = p.chain[size_t(k)];
+            ch_[k].comp[b].setup(fs, cp.comp[size_t(b)]);
+            ch_[k].limit[b].setup(fs, cp.limit[size_t(b)]);
+            ch_[k].mix[b] = dbToLin(cp.bandMixDb[size_t(b)]);
+        }
+    dabDrive_ = dbToLin(p.dabDriveDb);
+    streamDrive_ = dbToLin(p.streamDriveDb);
+    fmDrive_ = dbToLin(p.fmDriveDb);
+    if (first) { streamLim_.setup(fs, p.streamCeilingDb); dabLim_.setup(fs, p.dabCeilingDb); enc_.setup(p.mpx); }
+    else       { streamLim_.setCeiling(p.streamCeilingDb); dabLim_.setCeiling(p.dabCeilingDb); enc_.update(p.mpx); }
+    rds_.setPi(p.rdsPi);
+    rds_.setPty(p.rdsPty);
+    if (first || p.rdsPs != p_.rdsPs) rds_.setPs(p.rdsPs);
+    if (first || p.rdsRt != p_.rdsRt) rds_.setRt(p.rdsRt);
+    p_ = p;
+}
+
+void Processor::process(const float* inL, const float* inR, size_t n, Output& out) {
+    const float* l[kChains] = {inL, inL, inL};
+    const float* r[kChains] = {inR, inR, inR};
+    process(l, r, n, out);
+}
+
+void Processor::process(const float* const* inLs, const float* const* inRs, size_t n, Output& out) {
+    // lead[k] = the first chain that has the same input as chain k; only that one's front end runs.
+    int lead[kChains];
+    for (int k = 0; k < kChains; ++k) {
+        lead[k] = k;
+        for (int j = 0; j < k; ++j) if (inLs[j] == inLs[k] && inRs[j] == inRs[k]) { lead[k] = j; break; }
+    }
+    const float *inL = inLs[kChainFm], *inR = inRs[kChainFm];
+#ifdef AIRPROC_X86
+    // Envelope followers and filters decay towards zero through denormal
+    // numbers, which x86 processors handle many times slower.  Treat them as
+    // zero on this thread while processing.
+    const unsigned int mxcsr = _mm_getcsr();
+    _mm_setcsr(mxcsr | 0x8040);                 // flush-to-zero + denormals-are-zero
+    struct Restore { unsigned int v; ~Restore() { _mm_setcsr(v); } } restore{mxcsr};
+#endif
+    bm_ = BlockMeters{};
+    long long c0 = clip_[0].clippedCount() + clip_[1].clippedCount(), t0 = clip_[0].totalCount() + clip_[1].totalCount();
+    long long cc0 = enc_.clippedCount(), ct0 = enc_.totalCount();
+    auto pk = [](float& m, float v) { v = std::fabs(v); if (v > m) m = v; };
+
+    for (size_t i = 0; i < n; ++i) {
+        pk(bm_.inPeak[0], inL[i]);
+        pk(bm_.inPeak[1], inR[i]);
+        double fl_[kChains], fr_[kChains];
+        for (int k = 0; k < kChains; ++k) {
+            if (lead[k] != k) { fl_[k] = fl_[lead[k]]; fr_[k] = fr_[lead[k]]; continue; }
+            pk(bm_.chainInPeak[k], inLs[k][i]); pk(bm_.chainInPeak[k], inRs[k][i]);
+            fl_[k] = hpf_[k][0].process(inLs[k][i]);
+            fr_[k] = hpf_[k][1].process(inRs[k][i]);
+            agc_[k].process(fl_[k], fr_[k]);
+        }
+
+        double sumL[kChains], sumR[kChains];
+        for (int k = 0; k < kChains; ++k) {
+            ChainState& c = ch_[k];
+            double bl[kBands], br[kBands], accL = 0, accR = 0;
+            c.xo[0].process(fl_[k], bl);
+            c.xo[1].process(fr_[k], br);
+            for (int b = 0; b < kBands; ++b) {
+                c.comp[b].process(bl[b], br[b]);
+                float g = float(c.comp[b].reductionDb());
+                if (g > bm_.compGr[k][b]) bm_.compGr[k][b] = g;
+                c.limit[b].process(bl[b], br[b]);
+                g = float(c.limit[b].reductionDb());
+                if (g > bm_.limitGr[k][b]) bm_.limitGr[k][b] = g;
+                accL += bl[b] * c.mix[b];
+                accR += br[b] * c.mix[b];
+            }
+            sumL[k] = accL; sumR[k] = accR;
+        }
+        const double sl = sumL[kChainFm], sr = sumR[kChainFm], dl = sumL[kChainDab], dr = sumR[kChainDab];
+        const double stl = sumL[kChainStream], str = sumR[kChainStream];
+
+        // DAB output
+        float gl = float(dl * dabDrive_), gr = float(dr * dabDrive_);
+        dabLim_.process(gl, gr);
+        pk(bm_.dabPeak, gl); pk(bm_.dabPeak, gr);
+        out.dabL.push_back(gl);
+        out.dabR.push_back(gr);
+
+        // streaming output
+        float fl = float(stl * streamDrive_), fr = float(str * streamDrive_);
+        streamLim_.process(fl, fr);
+        pk(bm_.streamPeak, fl); pk(bm_.streamPeak, fr);
+        out.streamL.push_back(fl);
+        out.streamR.push_back(fr);
+
+        // FM path at 192 kHz
+        upL_.clear(); upR_.clear();
+        up_[0].push(float(sl * fmDrive_), upL_);
+        up_[1].push(float(sr * fmDrive_), upR_);
+        for (size_t k = 0; k < upL_.size(); ++k) {
+            float cl = clip_[0].process(pre_[0].pre(upL_[k]));
+            float cr = clip_[1].process(pre_[1].pre(upR_[k]));
+            float mpx = enc_.process(cl, cr, &rds_);
+            pk(bm_.mpxPeak, mpx);
+            out.mpx.push_back(mpx);
+            float ml = de_[0].de(cl), mr = de_[1].de(cr);
+            if (k == 0) {
+                pk(bm_.monPeak, ml); pk(bm_.monPeak, mr);
+                out.monL.push_back(ml); out.monR.push_back(mr);
+            }
+        }
+    }
+
+    for (int k = 0; k < kChains; ++k) {
+        if (lead[k] != k) {                              // keep the idle front ends in step, so a later split starts clean
+            hpf_[k][0] = hpf_[lead[k]][0]; hpf_[k][1] = hpf_[lead[k]][1]; agc_[k] = agc_[lead[k]];
+            bm_.chainInPeak[k] = bm_.chainInPeak[lead[k]];
+        }
+        bm_.chainAgcDb[k] = float(agc_[k].gainDb());
+    }
+    bm_.agcGainDb = float(agc_[kChainFm].gainDb());
+    for (int b = 0; b < kBands; ++b) {
+        if (bm_.compGr[kChainFm][b] > m_.compMaxDb[b]) m_.compMaxDb[b] = bm_.compGr[kChainFm][b];
+        if (bm_.limitGr[kChainFm][b] > m_.limitMaxDb[b]) m_.limitMaxDb[b] = bm_.limitGr[kChainFm][b];
+    }
+    m_.agcGainDb = agc_[kChainFm].gainDb();
+    long long t1 = clip_[0].totalCount() + clip_[1].totalCount(), ct1 = enc_.totalCount();
+    if (t1 > t0) bm_.clipFraction = float(double(clip_[0].clippedCount() + clip_[1].clippedCount() - c0) / double(t1 - t0));
+    if (ct1 > ct0) bm_.compositeClipFraction = float(double(enc_.clippedCount() - cc0) / double(ct1 - ct0));
+}
+
+Meters Processor::meters() const {
+    Meters m = m_;
+    m.clipFraction = 0.5 * (clip_[0].clippedFraction() + clip_[1].clippedFraction());
+    m.compositeClipFraction = enc_.clippedFraction();
+    return m;
+}
+
+} // namespace airproc

@@ -1,0 +1,140 @@
+#include "airproc/params.h"
+#include <cstdio>
+#include <cstdlib>
+#include <sstream>
+
+namespace airproc {
+
+static std::vector<ParamDef> build() {
+    std::vector<ParamDef> d;
+    auto num = [&](std::string key, std::string label, std::string group, std::string unit,
+                   double mn, double mx, double step,
+                   std::function<double&(Params&)> ref, double scale = 1.0) {
+        d.push_back({key, label, group, unit, mn, mx, step, false,
+                     [ref, scale](const Params& p) { return ref(const_cast<Params&>(p)) * scale; },
+                     [ref, scale](Params& p, double v) { ref(p) = v / scale; }});
+    };
+    auto flag = [&](std::string key, std::string label, std::string group, std::function<bool&(Params&)> ref) {
+        d.push_back({key, label, group, "", 0, 1, 1, true,
+                     [ref](const Params& p) { return ref(const_cast<Params&>(p)) ? 1.0 : 0.0; },
+                     [ref](Params& p, double v) { ref(p) = v >= 0.5; }});
+    };
+
+    num("input.hpf", "High-pass", "Input", "Hz", 10, 80, 1, [](Params& p) -> double& { return p.hpfHz; });
+
+    flag("agc.enabled", "AGC on", "AGC", [](Params& p) -> bool& { return p.agc.enabled; });
+    num("agc.target", "Target level", "AGC", "dB", -30, -10, 0.5, [](Params& p) -> double& { return p.agc.targetDb; });
+    num("agc.gate", "Gate", "AGC", "dB", -70, -25, 1, [](Params& p) -> double& { return p.agc.gateDb; });
+    num("agc.maxGain", "Maximum gain", "AGC", "dB", 0, 24, 0.5, [](Params& p) -> double& { return p.agc.maxGainDb; });
+    num("agc.minGain", "Maximum cut", "AGC", "dB", -24, 0, 0.5, [](Params& p) -> double& { return p.agc.minGainDb; });
+    num("agc.rise", "Rise time", "AGC", "s", 0.5, 30, 0.5, [](Params& p) -> double& { return p.agc.riseSec; });
+    num("agc.fall", "Fall time", "AGC", "s", 0.2, 15, 0.1, [](Params& p) -> double& { return p.agc.fallSec; });
+
+    static const char* ckey[kChains] = {"fm", "dab", "stream"};
+    static const char* cname[kChains] = {"FM", "DAB", "Streaming"};
+    for (int c = 0; c < kChains; ++c) {
+        size_t ci = size_t(c);
+        std::string pre = std::string(ckey[c]) + ".", gp = std::string(cname[c]) + " ";
+        for (int i = 0; i < kBands - 1; ++i) {
+            static const double lo[4] = {60, 250, 1000, 3500}, hi[4] = {250, 1000, 3500, 10000};
+            num(pre + "xover." + std::to_string(i + 1), "Crossover " + std::to_string(i + 1), gp + "Crossover", "Hz", lo[i], hi[i], i < 2 ? 5 : 50,
+                [ci, i](Params& p) -> double& { return p.chain[ci].crossover[size_t(i)]; });
+        }
+        for (int b = 0; b < kBands; ++b) {
+            std::string g = gp + "Band " + std::to_string(b + 1), k = pre + "band." + std::to_string(b + 1) + ".";
+            size_t i = size_t(b);
+            num(k + "comp.threshold", "Comp threshold", g, "dB", -50, 0, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].comp[i].thresholdDb; });
+            num(k + "comp.ratio", "Comp ratio", g, ":1", 1, 10, 0.1, [ci, i](Params& p) -> double& { return p.chain[ci].comp[i].ratio; });
+            num(k + "comp.attack", "Comp attack", g, "ms", 1, 200, 1, [ci, i](Params& p) -> double& { return p.chain[ci].comp[i].attackMs; });
+            num(k + "comp.release", "Comp release", g, "ms", 50, 2000, 10, [ci, i](Params& p) -> double& { return p.chain[ci].comp[i].releaseMs; });
+            num(k + "comp.makeup", "Comp makeup", g, "dB", 0, 20, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].comp[i].makeupDb; });
+            num(k + "limit.threshold", "Limit threshold", g, "dB", -30, 0, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].limit[i].thresholdDb; });
+            num(k + "limit.attack", "Limit attack", g, "ms", 0.1, 20, 0.1, [ci, i](Params& p) -> double& { return p.chain[ci].limit[i].attackMs; });
+            num(k + "limit.release", "Limit release", g, "ms", 10, 500, 5, [ci, i](Params& p) -> double& { return p.chain[ci].limit[i].releaseMs; });
+            num(k + "mix", "Band mix", g, "dB", -12, 12, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].bandMixDb[i]; });
+        }
+    }
+
+    num("fm.preemphasis", "Pre-emphasis (0, 50 or 75)", "FM", "us", 0, 75, 25, [](Params& p) -> double& { return p.preEmphasisUs; });
+    num("fm.drive", "Clipper drive", "FM", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.fmDriveDb; });
+    num("fm.lfCancel", "LF distortion cancel", "FM", "", 0, 1, 0.05, [](Params& p) -> double& { return p.clip.lfCancel; });
+    d.push_back({"fm.iterations", "Overshoot passes", "FM", "", 0, 6, 1, false,
+                 [](const Params& p) { return double(p.clip.iterations); },
+                 [](Params& p, double v) { p.clip.iterations = int(v + 0.5); }});
+
+    flag("mpx.stereo", "Stereo", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.stereo; });
+    num("mpx.pilot", "Pilot level", "Stereo & RDS", "%", 6, 12, 0.1, [](Params& p) -> double& { return p.mpx.pilotLevel; }, 100.0);
+    flag("mpx.rds", "RDS on", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.rdsEnabled; });
+    num("mpx.rdsLevel", "RDS level", "Stereo & RDS", "%", 1, 10, 0.1, [](Params& p) -> double& { return p.mpx.rdsLevel; }, 100.0);
+    flag("mpx.compositeClip", "Composite clipper", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.compositeClip; });
+    num("mpx.compositeDrive", "Composite drive", "Stereo & RDS", "dB", 0, 3, 0.1, [](Params& p) -> double& { return p.mpx.compositeDriveDb; });
+
+    num("stream.drive", "Limiter drive", "Streaming", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.streamDriveDb; });
+    num("stream.ceiling", "Ceiling", "Streaming", "dBFS", -6, 0, 0.1, [](Params& p) -> double& { return p.streamCeilingDb; });
+    num("dab.drive", "Limiter drive", "DAB", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.dabDriveDb; });
+    num("dab.ceiling", "Ceiling", "DAB", "dBFS", -6, 0, 0.1, [](Params& p) -> double& { return p.dabCeilingDb; });
+    return d;
+}
+
+const std::vector<ParamDef>& paramDefs() {
+    static const std::vector<ParamDef> d = build();
+    return d;
+}
+
+bool setParam(Params& p, const std::string& key, const std::string& value) {
+    if (key == "rds.ps") { p.rdsPs = value.substr(0, 8); return true; }
+    if (key == "rds.rt") { p.rdsRt = value.substr(0, 64); return true; }
+    if (key == "rds.pi") { p.rdsPi = uint16_t(std::strtoul(value.c_str(), nullptr, 16)); return true; }
+    if (key == "rds.pty") { int v = std::atoi(value.c_str()); p.rdsPty = v < 0 ? 0 : (v > 31 ? 31 : v); return true; }
+    // A key without an output name ("band.2.comp.ratio", "xover.1") is the
+    // older single-chain form and sets FM, DAB and streaming together.
+    if (key.compare(0, 5, "band.") == 0 || key.compare(0, 6, "xover.") == 0) {
+        bool any = false;
+        for (const char* c : {"fm.", "dab.", "stream."}) any = setParam(p, c + key, value) || any;
+        return any;
+    }
+    for (const ParamDef& d : paramDefs())
+        if (d.key == key) {
+            char* end = nullptr;
+            double v = std::strtod(value.c_str(), &end);
+            if (end == value.c_str()) return false;
+            if (!(v == v)) return false;
+            if (v < d.min) v = d.min;
+            if (v > d.max) v = d.max;
+            d.set(p, v);
+            return true;
+        }
+    return false;
+}
+
+std::string dumpPreset(const Params& p) {
+    std::string s;
+    char buf[64];
+    for (const ParamDef& d : paramDefs()) {
+        std::snprintf(buf, sizeof buf, "%.6g", d.get(p));
+        s += d.key + "=" + buf + "\n";
+    }
+    return s;
+}
+
+std::string dumpStation(const Params& p) {
+    char pi[8];
+    std::snprintf(pi, sizeof pi, "%04X", p.rdsPi);
+    return "rds.pi=" + std::string(pi) + "\nrds.pty=" + std::to_string(p.rdsPty) + "\nrds.ps=" + p.rdsPs + "\nrds.rt=" + p.rdsRt + "\n";
+}
+
+int loadText(Params& p, const std::string& text) {
+    std::istringstream in(text);
+    std::string line;
+    int n = 0;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        if (setParam(p, line.substr(0, eq), line.substr(eq + 1))) ++n;
+    }
+    return n;
+}
+
+} // namespace airproc

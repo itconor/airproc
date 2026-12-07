@@ -1,0 +1,173 @@
+// Crossover, AGC, band compressor/limiter and look-ahead peak limiter.
+#pragma once
+#include "filters.h"
+#include <algorithm>
+#include <array>
+#include <deque>
+
+namespace airproc {
+
+constexpr int kBands = 5;
+
+// ---------------------------------------------------------------------------
+// Five-band Linkwitz-Riley (4th order) crossover.  Each lower band is passed
+// through the all-pass equivalents of the crossovers above it, so the five
+// bands sum to an all-pass (flat magnitude) version of the input.
+// One instance per channel.
+// ---------------------------------------------------------------------------
+class Crossover5 {
+public:
+    void setup(double fs, const std::array<double, kBands - 1>& freqs) {
+        const double q = 0.7071067811865476;
+        for (int i = 0; i < kBands - 1; ++i) {
+            for (int s = 0; s < 2; ++s) {
+                lp_[i][s].setLowpass(fs, freqs[i], q);
+                hp_[i][s].setHighpass(fs, freqs[i], q);
+            }
+            for (int b = 0; b < kBands; ++b) ap_[b][i].setAllpass(fs, freqs[i], q);
+        }
+    }
+    inline void process(double x, double* bands) {
+        double rest = x;
+        for (int i = 0; i < kBands - 1; ++i) {
+            double lo = lp_[i][1].process(lp_[i][0].process(rest));
+            rest = hp_[i][1].process(hp_[i][0].process(rest));
+            for (int j = i + 1; j < kBands - 1; ++j) lo = ap_[i][j].process(lo);
+            bands[i] = lo;
+        }
+        bands[kBands - 1] = rest;
+    }
+
+private:
+    Biquad lp_[kBands - 1][2], hp_[kBands - 1][2], ap_[kBands][kBands - 1];
+};
+
+// ---------------------------------------------------------------------------
+// Slow gated wideband AGC (stereo linked, feed-forward on RMS level).
+// ---------------------------------------------------------------------------
+struct AgcParams {
+    bool   enabled   = true;
+    double targetDb  = -20.0;  // RMS level the AGC steers towards
+    double gateDb    = -45.0;  // below this the gain is frozen
+    double maxGainDb = 15.0;
+    double minGainDb = -15.0;
+    double riseSec   = 6.0;    // time constant when gain is increasing
+    double fallSec   = 2.0;    // time constant when gain is decreasing
+    double windowSec = 0.4;    // level measurement window
+};
+
+class Agc {
+public:
+    void setup(double fs, const AgcParams& p) {
+        p_ = p;
+        cLvl_ = 1 - std::exp(-1 / (fs * p.windowSec));
+        cUp_  = 1 - std::exp(-1 / (fs * p.riseSec));
+        cDn_  = 1 - std::exp(-1 / (fs * p.fallSec));
+    }
+    inline void process(double& l, double& r) {
+        if (!p_.enabled) return;
+        ms_ += cLvl_ * (0.5 * (l * l + r * r) - ms_);
+        double lvl = 10 * std::log10(ms_ + 1e-12);
+        if (lvl > p_.gateDb) {
+            double want = std::clamp(p_.targetDb - lvl, p_.minGainDb, p_.maxGainDb);
+            gDb_ += (want > gDb_ ? cUp_ : cDn_) * (want - gDb_);
+            g_ = dbToLin(gDb_);
+        }
+        l *= g_; r *= g_;
+    }
+    double gainDb() const { return gDb_; }
+
+private:
+    AgcParams p_;
+    double ms_ = 0, gDb_ = 0, g_ = 1, cLvl_ = 0, cUp_ = 0, cDn_ = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Feed-forward compressor / limiter stage (stereo linked, dB-domain gain
+// smoothing).  Used twice per band: slow compressor, then fast limiter.
+// ---------------------------------------------------------------------------
+struct DynParams {
+    double thresholdDb = -20.0;
+    double ratio       = 3.0;    // >= 1; large values act as a limiter
+    double kneeDb      = 6.0;
+    double attackMs    = 20.0;
+    double releaseMs   = 400.0;
+    double makeupDb    = 0.0;
+};
+
+class DynStage {
+public:
+    void setup(double fs, const DynParams& p) {
+        p_ = p;
+        cAtt_ = 1 - std::exp(-1000.0 / (fs * p.attackMs));
+        cRel_ = 1 - std::exp(-1000.0 / (fs * p.releaseMs));
+        slope_ = 1.0 - 1.0 / p.ratio;
+        makeup_ = dbToLin(p.makeupDb);
+    }
+    inline void process(double& l, double& r) {
+        double pk = std::max(std::fabs(l), std::fabs(r));
+        double over = 20 * std::log10(pk + 1e-9) - p_.thresholdDb;
+        double want;                                  // wanted gain reduction, dB >= 0
+        if (over <= -p_.kneeDb / 2) want = 0;
+        else if (over >= p_.kneeDb / 2) want = slope_ * over;
+        else { double t = over + p_.kneeDb / 2; want = slope_ * t * t / (2 * p_.kneeDb); }
+        gr_ += (want > gr_ ? cAtt_ : cRel_) * (want - gr_);
+        double g = std::pow(10.0, -gr_ / 20.0) * makeup_;
+        l *= g; r *= g;
+    }
+    double reductionDb() const { return gr_; }
+
+private:
+    DynParams p_;
+    double cAtt_ = 0, cRel_ = 0, slope_ = 0, makeup_ = 1, gr_ = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Look-ahead brick-wall peak limiter (stereo linked), for the non-FM output.
+// Gain = sliding minimum of the needed gain over the look-ahead window,
+// released exponentially, then box-averaged over the same window.  The
+// averaged gain is never above what the delayed sample needs, so sample
+// peaks never exceed the ceiling.
+// ---------------------------------------------------------------------------
+class LookaheadLimiter {
+public:
+    void setCeiling(double ceilingDb) { ceil_ = dbToLin(ceilingDb); }
+    void setup(double fs, double ceilingDb, double lookaheadMs = 3.0, double releaseMs = 120.0) {
+        ceil_ = dbToLin(ceilingDb);
+        n_ = std::max(2, int(fs * lookaheadMs / 1000.0));
+        cRel_ = 1 - std::exp(-1000.0 / (fs * releaseMs));
+        dl_.set(n_ - 1); dr_.set(n_ - 1);
+        box_.assign(n_, 1.0); boxSum_ = n_; boxPos_ = 0;
+        minq_.clear(); idx_ = 0; rel_ = 1.0;
+    }
+    inline void process(float& l, float& r) {
+        double pk = std::max(std::fabs(l), std::fabs(r));
+        double need = pk > ceil_ ? ceil_ / pk : 1.0;
+        while (!minq_.empty() && minq_.back().second >= need) minq_.pop_back();
+        minq_.emplace_back(idx_, need);
+        if (minq_.front().first <= idx_ - n_) minq_.pop_front();
+        ++idx_;
+        double m = minq_.front().second;
+        rel_ = std::min(m, rel_ + cRel_ * (1.0 - rel_));
+        boxSum_ += rel_ - box_[boxPos_];
+        box_[boxPos_] = rel_;
+        boxPos_ = boxPos_ + 1 == n_ ? 0 : boxPos_ + 1;
+        if (boxPos_ == 0) {                       // re-sum now and then to stop drift
+            boxSum_ = 0;
+            for (double v : box_) boxSum_ += v;
+        }
+        float g = float(boxSum_ / n_);
+        l = dl_.process(l) * g;
+        r = dr_.process(r) * g;
+    }
+
+private:
+    double ceil_ = 1, cRel_ = 0, rel_ = 1, boxSum_ = 0;
+    int n_ = 2, boxPos_ = 0;
+    long long idx_ = 0;
+    Delay dl_, dr_;
+    std::vector<double> box_;
+    std::deque<std::pair<long long, double>> minq_;
+};
+
+} // namespace airproc

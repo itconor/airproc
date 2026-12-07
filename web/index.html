@@ -1,0 +1,1081 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirProc</title>
+<style>
+@font-face { font-family: 'Inter'; font-weight: 400 800; font-display: swap; src: url('/assets/inter-latin.woff2') format('woff2'); }
+:root {
+  --bg: #0a1424; --sur: #101d33; --sur2: #16263f; --bor: #213552;
+  --tx: #e9eff8; --mu: #8b9bb5; --acc: #1f6fd6; --acc-hi: #5ba3f7;
+  --ok: #22c55e; --wn: #f59e0b; --al: #ef4444; --r: 12px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--tx); font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 1px solid var(--bor); background: #0c182b; flex-wrap: wrap; }
+.logo { height: 30px; filter: brightness(0) invert(1); }
+.product { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+.status { color: var(--mu); font-size: 12.5px; display: flex; gap: 14px; align-items: center; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--al); display: inline-block; margin-right: 6px; }
+.dot.on { background: var(--ok); }
+.listen { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--bor); border-radius: 8px; overflow: hidden; }
+.seg button { background: transparent; border: 0; padding: 6px 12px; cursor: pointer; color: var(--mu); font-weight: 600; font-size: 12.5px; }
+.seg button.on { background: var(--acc); color: #fff; }
+.btn { background: var(--acc); border: 0; border-radius: 8px; padding: 7px 14px; font-weight: 600; cursor: pointer; color: #fff; }
+.btn:hover { filter: brightness(1.12); }
+.btn.ghost { background: var(--sur2); border: 1px solid var(--bor); color: var(--tx); }
+.btn.live { background: var(--ok); color: #05210f; }
+main { max-width: 1440px; margin: 0 auto; padding: 18px 22px 40px; }
+.card { background: var(--sur); border: 1px solid var(--bor); border-radius: var(--r); margin-bottom: 16px; }
+.cardhead { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--bor); padding-right: 12px; flex-wrap: wrap; }
+.cardhead h2 { border-bottom: 0 !important; }
+.pick { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--mu); padding: 6px 0; }
+.chainbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.chainbar .sp { flex: 1; }
+.card h2 { margin: 0; padding: 10px 16px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--mu); border-bottom: 1px solid var(--bor); }
+.card .body { padding: 16px; }
+
+/* meter bridge */
+.bridge { display: flex; gap: 22px; align-items: stretch; overflow-x: auto; }
+.mgroup { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mgroup .cap { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); white-space: nowrap; }
+.mrow { display: flex; gap: 5px; }
+.meter { width: 16px; height: 150px; background: #07101e; border: 1px solid var(--bor); border-radius: 4px; position: relative; overflow: hidden; }
+.meter i { position: absolute; left: 0; right: 0; display: block; }
+.meter.up i { bottom: 0; background: linear-gradient(to top, var(--ok) 0 70%, var(--wn) 70% 90%, var(--al) 90%); background-size: 100% 150px; background-position: bottom; }
+.meter.down i { top: 0; background: var(--acc-hi); }
+.meter.down.lim i { background: var(--wn); }
+.meter.mid i { background: var(--acc-hi); }
+.meter .mark { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255,255,255,.55); }
+.mval { font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--tx); min-width: 46px; text-align: center; }
+.mval.over { color: var(--al); font-weight: 700; }
+.msub { font-size: 10px; color: var(--mu); }
+.sep { width: 1px; background: var(--bor); }
+
+/* tabs and controls */
+.tabs { display: flex; gap: 4px; padding: 8px 10px 0; border-bottom: 1px solid var(--bor); flex-wrap: wrap; }
+.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 9px 14px; cursor: pointer; color: var(--mu); font-weight: 600; }
+.tabs button.on { color: var(--tx); border-bottom-color: var(--acc-hi); }
+.panel { display: none; padding: 18px 16px; }
+.panel.on { display: block; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px 28px; }
+.bands { display: grid; grid-template-columns: repeat(5, minmax(190px, 1fr)); gap: 14px; overflow-x: auto; }
+.band { background: var(--sur2); border: 1px solid var(--bor); border-radius: 10px; padding: 12px; }
+.band h3 { margin: 0 0 2px; font-size: 13px; }
+.band .range { color: var(--mu); font-size: 11.5px; margin-bottom: 10px; }
+.band .ctl { margin-bottom: 9px; }
+.sub { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--acc-hi); margin: 12px 0 8px; }
+.ctl label { display: flex; justify-content: space-between; font-size: 12px; color: var(--mu); margin-bottom: 3px; }
+.ctl .row { display: flex; gap: 8px; align-items: center; }
+.ctl input[type=range] { flex: 1; accent-color: var(--acc-hi); min-width: 0; }
+.ctl input[type=number], .text input, .text select { width: 74px; background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctl input:focus, .text input:focus { outline: none; border-color: var(--acc-hi); }
+.ctl label.toggle { display: flex; justify-content: flex-start; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--tx); margin: 14px 0 0; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--acc-hi); }
+.text { display: flex; flex-direction: column; gap: 4px; }
+.text label { font-size: 12px; color: var(--mu); }
+.text input, .text select { width: 100%; text-align: left; padding: 7px 9px; color: inherit; font: inherit; }
+.note { color: var(--mu); font-size: 12.5px; margin: 0 0 14px; max-width: 760px; }
+code { background: #0a1526; border: 1px solid var(--bor); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+.plist { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+.plist .item { display: flex; justify-content: space-between; align-items: center; background: var(--sur2); border: 1px solid var(--bor); border-radius: 8px; padding: 8px 12px; }
+.report { max-width: 860px; margin-top: 16px; background: var(--sur2); border: 1px solid var(--bor); border-radius: 10px; padding: 14px 16px; }
+.report h3 { margin: 0 0 8px; font-size: 14px; }
+.report h4 { margin: 14px 0 6px; font-size: 11.5px; color: var(--mu); text-transform: uppercase; letter-spacing: .05em; }
+.report table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.report td, .report th { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--bor); vertical-align: top; }
+.report th { color: var(--mu); font-weight: 600; }
+.report ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.report .acts { display: flex; gap: 8px; margin-top: 14px; }
+.subhead { margin: 26px 0 8px; font-size: 13px; font-weight: 600; }
+.chk { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--mu); margin-top: 8px; }
+.plist .item .acts { display: flex; gap: 8px; }
+a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
+.iolist { display: flex; flex-direction: column; gap: 8px; max-width: 860px; }
+.iolist .item { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--sur2); border: 1px solid var(--bor); border-radius: 8px; padding: 8px 12px; }
+.iolist .item.air { border-color: var(--ok); }
+.iolist .pri { flex: none; white-space: nowrap; }
+#setup .grid { margin-top: 12px; }
+.iolist .who, .iolist .acts { display: flex; align-items: center; gap: 10px; }
+.iolist .pri { color: var(--mu); font-size: 11.5px; font-weight: 600; min-width: 22px; text-transform: uppercase; letter-spacing: .04em; }
+.iolist .lvl { color: var(--mu); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 70px; text-align: right; }
+.badge { border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.badge.ok { background: rgba(34,197,94,.16); color: var(--ok); }
+.badge.bad { background: rgba(239,68,68,.16); color: #f87171; }
+.badge.idle { background: rgba(138,164,200,.14); color: var(--mu); }
+.btn:disabled { opacity: .55; cursor: default; }
+.iolist .btn { white-space: nowrap; }
+.flowbar { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.flowbar .note { margin: 0 0 0 6px; }
+.note.warn { color: #f87171; }
+.flow { position: relative; display: grid; grid-template-columns: minmax(250px, 1fr) 190px minmax(540px, 2fr); gap: 0 60px; align-items: start; margin-bottom: 6px; }
+.flow .wires { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
+.flow .wires path { fill: none; stroke: #2a4a7a; stroke-width: 1.5; }
+.flow .wires path.live { stroke: var(--ok); stroke-width: 2.5; }
+.flow .wires path.own { stroke: var(--acc-hi); stroke-width: 2; }
+.flow .wires path.live.own { stroke: var(--ok); stroke-width: 2.5; }
+.flow .wires path.dash { stroke-dasharray: 5 5; stroke: #f59e0b; }
+.fcol.fmid { align-self: center; }
+.fhead { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--acc-hi); margin: 0 0 8px; }
+.frow { display: grid; grid-template-columns: 240px 1fr; gap: 0 60px; align-items: center; margin-bottom: 16px; }
+.frow.fheadrow { margin-bottom: 0; }
+.node { position: relative; z-index: 1; background: var(--sur2); border: 1px solid var(--bor); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; }
+.node.live { border-color: var(--ok); }
+.node.chain { border-left: 3px solid var(--acc-hi); margin-bottom: 0; }
+.node.chain.live { border-color: var(--ok); }
+.node .ntop { display: flex; align-items: center; gap: 9px; }
+.node .ntxt { flex: 1; min-width: 0; }
+.node .t { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.node .s { color: var(--mu); font-size: 11.5px; margin-top: 1px; overflow-wrap: anywhere; }
+.node .pri { color: var(--mu); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; flex: none; }
+.node .nacts { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
+.node .lv { height: 4px; background: #0a1526; border-radius: 2px; margin-top: 8px; overflow: hidden; }
+.node .lv i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 2px; transition: width .25s linear; }
+.node .takes { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--mu); margin-top: 8px; }
+.node .takes select { flex: 1; min-width: 0; background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; color: var(--tx); font: inherit; font-size: 12px; }
+.node.sw .btn { margin-top: 8px; }
+.fouts .note.none { margin: 0 0 8px; }
+.btn.sm { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
+.fform { max-width: 900px; background: var(--sur2); border: 1px solid var(--acc-hi); border-radius: 10px; padding: 14px 16px; margin: 6px 0 18px; }
+.fform h3 { margin: 0 0 12px; font-size: 14px; }
+.fform .saverow { max-width: none; }
+@media (max-width: 1100px) { .flow { grid-template-columns: 1fr; gap: 14px; } .frow { grid-template-columns: 1fr; gap: 8px; } .flow .wires { display: none; } .fcol.fmid { align-self: stretch; } }
+.step { font-size: 14px; font-weight: 700; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--bor); }
+.step.first { margin-top: 0; padding-top: 0; border-top: 0; }
+.srcrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.srcrow select { background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 6px 8px; color: var(--tx); font: inherit; min-width: 260px; }
+.srcrow .note { margin: 0; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chips .note { margin: 0; }
+.chip { background: var(--sur2); border: 1px solid var(--bor); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; }
+.note.start { color: var(--tx); background: rgba(23,168,255,.10); border: 1px solid var(--acc-hi); border-radius: 8px; padding: 10px 12px; }
+#meterWrap { border-bottom: 1px solid var(--bor); }
+#meterWrap .cardhead .note { margin: 0 0 0 12px; }
+.events { white-space: pre-wrap; font-size: 12.5px; color: var(--mu); font-variant-numeric: tabular-nums; max-width: 860px; }
+.saverow { display: flex; gap: 8px; max-width: 520px; margin-top: 16px; }
+.saverow input { flex: 1; background: #0a1526; border: 1px solid var(--bor); border-radius: 8px; padding: 7px 10px; }
+#msg { color: var(--mu); font-size: 12.5px; margin-top: 10px; min-height: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="product">AirProc</div>
+  <div class="status">
+    <span><span class="dot" id="dot"></span><span id="conn">Connecting</span></span>
+    <span id="input"></span>
+    <span id="cpu"></span>
+  </div>
+  <div class="listen">
+    <div class="seg" id="srcSeg">
+      <button data-src="in">Input</button>
+      <button data-src="fm" class="on">FM</button>
+      <button data-src="dab">DAB</button>
+      <button data-src="stream">Stream</button>
+    </div>
+    <button class="btn" id="play">Listen</button>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <div class="tabs" id="tabs"></div>
+    <div id="meterWrap">
+      <div class="cardhead"><h2 id="meterTitle">Meters</h2><span class="note" id="meterNote"></span></div>
+      <div class="body"><div class="bridge" id="bridge"></div></div>
+    </div>
+    <div id="panels"></div>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var schema = [], state = null, inputs = {};
+
+  // Logged out, or the password was changed elsewhere: the server answers 401 and the login page takes over.
+  (function () {
+    var plain = window.fetch.bind(window), leaving = false;
+    window.fetch = function () {
+      return plain.apply(null, arguments).then(function (r) {
+        if (r.status === 401 && !leaving) { leaving = true; location.reload(); }
+        return r;
+      });
+    };
+  })();
+
+  function post(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'X-AirProc': '1', 'Content-Type': 'text/plain' }, body: body || '' }).then(function (r) { return r.json(); });
+  }
+
+  // ---------------------------------------------------------------- meters
+  var M = {};
+  function meter(parent, id, kind, cap) {
+    var m = el('div', 'meter ' + kind), bar = el('i');
+    m.appendChild(bar);
+    parent.appendChild(m);
+    M[id] = { bar: bar, box: m };
+    if (cap) m.title = cap;
+    return m;
+  }
+  function group(title, sub) {
+    var g = el('div', 'mgroup');
+    g.appendChild(el('div', 'cap', title));
+    var row = el('div', 'mrow');
+    g.appendChild(row);
+    var v = el('div', 'mval', '');
+    g.appendChild(v);
+    if (sub) g.appendChild(el('div', 'msub', sub));
+    $('bridge').appendChild(g);
+    return { row: row, val: v, box: g };
+  }
+  function sep() { var e = el('div', 'sep'); $('bridge').appendChild(e); return e; }
+  var V = {}, G = {};
+  function buildBridge() {
+    var g = group('Input', 'dBFS');
+    meter(g.row, 'inL', 'up', 'Left'); meter(g.row, 'inR', 'up', 'Right'); V.inp = g.val;
+    sep();
+    g = group('AGC', 'dB gain');
+    var a = meter(g.row, 'agc', 'mid'); var mk = el('div', 'mark'); mk.style.top = '50%'; a.appendChild(mk); V.agc = g.val;
+    sep();
+    for (var b = 0; b < 5; b++) {
+      g = group('Band ' + (b + 1), 'dB reduction');
+      meter(g.row, 'c' + b, 'down', 'Compressor'); meter(g.row, 'l' + b, 'down lim', 'Limiter'); V['b' + b] = g.val;
+    }
+    G.sepClip = sep();
+    g = group('Clipper', '% clipped'); G.clip = g.box;
+    meter(g.row, 'clip', 'down lim', 'Final clipper'); meter(g.row, 'cclip', 'down lim', 'Composite clipper'); V.clip = g.val;
+    sep();
+    g = group('DAB output', 'dBFS'); G.dab = g.box;
+    meter(g.row, 'dab', 'up'); V.dab = g.val;
+    g = group('Stream output', 'dBFS'); G.stream = g.box;
+    meter(g.row, 'stream', 'up'); V.stream = g.val;
+    g = group('MPX', '% modulation'); G.mpx = g.box;
+    var x = meter(g.row, 'mpx', 'up'); mk = el('div', 'mark'); mk.style.bottom = (100 / 120 * 100) + '%'; x.appendChild(mk); V.mpx = g.val;
+  }
+  function setUp(id, frac) { M[id].bar.style.height = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
+  function dbFrac(db) { return (db + 60) / 60; }
+  var hold = { mpx: 0, t: 0 }, meterChain = 'fm';
+  var chainNames = { fm: 'FM', dab: 'DAB', stream: 'Streaming' };
+  function drawMeters(m) {
+    var k = meterChain === 'dab' ? 1 : meterChain === 'stream' ? 2 : 0, inl = m.in[0], inr = m.in[1], agc = m.agc;
+    if (k && m.chainIn) { inl = inr = m.chainIn[k]; agc = m.chainAgc[k]; }       // a chain with its own input has its own level and AGC
+    setUp('inL', dbFrac(inl)); setUp('inR', dbFrac(inr));
+    V.inp.textContent = Math.max(inl, inr).toFixed(1);
+    var a = Math.max(-15, Math.min(15, agc)), bar = M.agc.bar;
+    bar.style.top = (a >= 0 ? 50 - a / 15 * 50 : 50) + '%';
+    bar.style.height = Math.abs(a) / 15 * 50 + '%';
+    V.agc.textContent = (agc >= 0 ? '+' : '') + agc.toFixed(1);
+    var ch = m.chains[meterChain];
+    for (var b = 0; b < 5; b++) {
+      setUp('c' + b, ch.comp[b] / 20); setUp('l' + b, ch.limit[b] / 20);
+      V['b' + b].textContent = ch.comp[b].toFixed(1) + ' / ' + ch.limit[b].toFixed(1);
+    }
+    setUp('clip', m.clip / 20); setUp('cclip', m.cclip / 20);
+    V.clip.textContent = m.clip.toFixed(1) + ' / ' + m.cclip.toFixed(1);
+    setUp('stream', dbFrac(m.stream)); V.stream.textContent = m.stream.toFixed(1);
+    setUp('dab', dbFrac(m.dab)); V.dab.textContent = m.dab.toFixed(1);
+    var now = Date.now();
+    if (m.mpx >= hold.mpx || now - hold.t > 2000) { hold.mpx = m.mpx; hold.t = now; }
+    setUp('mpx', m.mpx / 120);
+    V.mpx.textContent = hold.mpx.toFixed(1);
+    V.mpx.className = 'mval' + (hold.mpx > 102 ? ' over' : '');
+    $('cpu').textContent = 'CPU ' + m.cpu.toFixed(0) + '%' + (m.xruns ? '   Audio dropouts: ' + m.xruns : '');
+  }
+  var fails = 0;
+  function pollMeters() {
+    fetch('/api/meters').then(function (r) { return r.json(); }).then(function (m) {
+      fails = 0; $('dot').className = 'dot on'; $('conn').textContent = 'Running'; drawMeters(m);
+    }).catch(function () {
+      if (++fails > 3) { $('dot').className = 'dot'; $('conn').textContent = 'Not connected'; }
+    }).then(function () { setTimeout(pollMeters, 80); });
+  }
+
+  // -------------------------------------------------------------- controls
+  var pending = {}, timer = null;
+  function send(key, value) {
+    pending[key] = value;
+    if (timer) return;
+    timer = setTimeout(function () {
+      var body = Object.keys(pending).map(function (k) { return k + '=' + pending[k]; }).join('\n');
+      pending = {}; timer = null;
+      post('/api/set', body);
+    }, 60);
+  }
+  function control(def) {
+    var v = state.params[def.key];
+    if (def.bool) {
+      var t = el('label', 'toggle'), cb = el('input');
+      cb.type = 'checkbox'; cb.checked = v >= 0.5;
+      cb.addEventListener('change', function () { send(def.key, cb.checked ? 1 : 0); });
+      t.appendChild(cb); t.appendChild(el('span', null, def.label));
+      inputs[def.key] = { set: function (x) { cb.checked = x >= 0.5; } };
+      var w = el('div', 'ctl'); w.appendChild(t); return w;
+    }
+    var c = el('div', 'ctl'), lab = el('label');
+    lab.appendChild(el('span', null, def.label)); lab.appendChild(el('span', null, def.unit));
+    var row = el('div', 'row'), rng = el('input'), nb = el('input');
+    rng.type = 'range'; nb.type = 'number';
+    [rng, nb].forEach(function (i) { i.min = def.min; i.max = def.max; i.step = def.step; i.value = v; });
+    rng.addEventListener('input', function () { nb.value = rng.value; send(def.key, rng.value); });
+    nb.addEventListener('change', function () {
+      var x = Math.max(def.min, Math.min(def.max, parseFloat(nb.value)));
+      if (isNaN(x)) x = v;
+      nb.value = x; rng.value = x; send(def.key, x);
+    });
+    row.appendChild(rng); row.appendChild(nb);
+    c.appendChild(lab); c.appendChild(row);
+    inputs[def.key] = { set: function (x) { rng.value = x; nb.value = x; } };
+    return c;
+  }
+  function textField(label, key, value, max, hint) {
+    var t = el('div', 'text'), l = el('label', null, label), i = el('input');
+    i.type = 'text'; i.value = value; if (max) i.maxLength = max; if (hint) i.placeholder = hint;
+    i.addEventListener('change', function () { send(key, i.value); });
+    t.appendChild(l); t.appendChild(i);
+    inputs[key] = { set: function (x) { i.value = x; } };
+    return t;
+  }
+  function byGroup(name) { return schema.filter(function (d) { return d.group === name; }); }
+  function gridOf(names) {
+    var g = el('div', 'grid');
+    names.forEach(function (n) { byGroup(n).forEach(function (d) { g.appendChild(control(d)); }); });
+    return g;
+  }
+  function fmtHz(v) { return v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + ' kHz' : v + ' Hz'; }
+
+  // One page per stage, in the order the audio goes through them.
+  var tabMeters = { 'Input & AGC': ['fm', 'One set of settings for all three chains. Shown here for the FM chain.'], 'FM': ['fm'], 'DAB': ['dab'], 'Streaming': ['stream'] };
+  function chainPage(c) {
+    return function (p) {
+      var nm = chainNames[c], others = ['fm', 'dab', 'stream'].filter(function (x) { return x !== c; });
+      p.appendChild(el('div', 'step first', '1  Source'));
+      var srow = el('div', 'srcrow'), sel = el('select'); sel.id = 'takes_' + c;
+      sel.addEventListener('change', function () { post('/api/route?chain=' + c + '&input=' + sel.value).then(function () { loadSetup(); pollInputs(); }); });
+      srow.appendChild(el('span', null, nm + ' processing takes')); srow.appendChild(sel);
+      var st = el('span', 'note'); st.id = 'takesNote_' + c; srow.appendChild(st);
+      p.appendChild(srow);
+      p.appendChild(el('p', 'note', 'It then goes through the high-pass filter and AGC, which have one set of settings for all three chains (Input & AGC page).'));
+
+      p.appendChild(el('div', 'step', '2  Five bands'));
+      p.appendChild(el('p', 'note', 'Each chain has its own crossovers, compressors, limiters and band mix.'));
+      var bar = el('div', 'chainbar');
+      others.forEach(function (to) {
+        var cp = el('button', 'btn ghost', 'Copy these band settings to ' + chainNames[to]);
+        cp.addEventListener('click', function () {
+          var lines = [];
+          Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
+          post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy these band settings to ' + chainNames[to]; }, 2500); });
+        });
+        bar.appendChild(cp);
+      });
+      p.appendChild(bar);
+      p.appendChild(el('div', 'sub', 'Crossover frequencies'));
+      p.appendChild(gridOf([nm + ' Crossover']));
+      p.appendChild(el('div', 'sub', 'Bands'));
+      var bands = el('div', 'bands');
+      for (var b = 1; b <= 5; b++) {
+        var box = el('div', 'band');
+        box.appendChild(el('h3', null, 'Band ' + b));
+        var r = el('div', 'range'); r.id = 'range_' + c + b; box.appendChild(r);
+        byGroup(nm + ' Band ' + b).forEach(function (d) { box.appendChild(control(d)); });
+        bands.appendChild(box);
+      }
+      p.appendChild(bands);
+
+      if (c === 'fm') {
+        p.appendChild(el('div', 'step', '3  Pre-emphasis and clipper'));
+        p.appendChild(el('p', 'note', 'Clipper drive sets how hard the final clipper works: more is louder and less clean. Watch the Clipper meter; a few percent is typical, well over ten is heavy.'));
+        p.appendChild(gridOf(['FM']));
+        p.appendChild(el('div', 'step', '4  Stereo encoder'));
+        p.appendChild(gridOf(['Stereo & RDS']));
+        p.appendChild(el('p', 'note', 'The station name and radiotext carried by RDS are on the Station page.'));
+      } else {
+        p.appendChild(el('div', 'step', '3  Drive and limiter'));
+        p.appendChild(el('p', 'note', c === 'dab' ? 'A drive into a look-ahead limiter with its own ceiling. No pre-emphasis and no clipping, which suits a DAB+ encoder.' : 'A drive into a look-ahead limiter with its own ceiling, ready for a streaming encoder or an Icecast output.'));
+        p.appendChild(gridOf([nm]));
+      }
+      p.appendChild(el('div', 'step', (c === 'fm' ? '5' : '4') + '  Outputs'));
+      var chips = el('div', 'chips'); chips.id = 'outs_' + c; p.appendChild(chips);
+      var ch = el('button', 'btn ghost', 'Add or change outputs'); ch.style.marginTop = '10px';
+      ch.addEventListener('click', function () { goTab('Overview'); });
+      p.appendChild(ch);
+    };
+  }
+  var tabs = [
+    ['Overview', function (p) {
+      p.appendChild(el('p', 'note', 'Audio runs left to right. Inputs are in priority order: the first one that has audio is the on-air programme, and the backup folder plays when all of them are silent. Each processing chain takes the on-air programme unless you give it an input of its own.'));
+      var bar = el('div', 'flowbar'); bar.id = 'flowBar'; p.appendChild(bar);
+      var pr = el('div'); pr.id = 'flowProblems'; p.appendChild(pr);
+      var f = el('div', 'flow'); f.id = 'flow'; p.appendChild(f);
+      var pt = el('p', 'note'); pt.id = 'flowPtp'; p.appendChild(pt);
+      var ff = el('div'); ff.id = 'flowForm'; p.appendChild(ff);
+      p.appendChild(el('div', 'sub', 'Silence switching'));
+      var g = el('div', 'grid');
+      [['silenceDb', 'Silent below', 'dBFS', -80, -20, 1], ['silenceSecs', 'Switch away after', 's', 2, 120, 1], ['returnSecs', 'Switch back after', 's', 1, 120, 1]].forEach(function (d) {
+        var c = el('div', 'ctl'), lab = el('label'), nb = el('input');
+        lab.appendChild(el('span', null, d[1])); lab.appendChild(el('span', 'unit', d[2]));
+        nb.type = 'number'; nb.min = d[3]; nb.max = d[4]; nb.step = d[5]; nb.id = 'rt_' + d[0];
+        nb.addEventListener('change', function () { post('/api/inputs/set?' + d[0] + '=' + encodeURIComponent(nb.value)).then(pollInputs); });
+        c.appendChild(lab); c.appendChild(nb); g.appendChild(c);
+      });
+      p.appendChild(g);
+      p.appendChild(el('div', 'sub', 'Recent switches'));
+      var ev = el('div', 'events'); ev.id = 'evList'; p.appendChild(ev);
+      loadSetup();
+    }],
+    ['Input & AGC', function (p) {
+      p.appendChild(el('p', 'note', 'The first stage of every chain: a high-pass filter, then a slow gated AGC that evens out level between sources. One set of settings; a chain that has an input of its own runs its own copy of them.'));
+      p.appendChild(gridOf(['Input', 'AGC']));
+    }],
+    ['FM', chainPage('fm')],
+    ['DAB', chainPage('dab')],
+    ['Streaming', chainPage('stream')],
+    ['Station', function (p) {
+      p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers.'));
+      p.appendChild(el('div', 'sub', 'Station identity'));
+      var g = el('div', 'grid');
+      g.appendChild(textField('PI code (hex)', 'rds.pi', state.rds.pi, 4));
+      g.appendChild(textField('Programme type (0-31)', 'rds.pty', state.rds.pty, 2));
+      g.appendChild(textField('Station name (PS, 8 characters)', 'rds.ps', state.rds.ps, 8));
+      g.appendChild(textField('Radiotext when nothing is playing', 'rds.rt', state.rds.rt, 64));
+      p.appendChild(g);
+      p.appendChild(el('div', 'sub', 'Now playing'));
+      var n = el('p', 'note'); n.id = 'nowp'; p.appendChild(n);
+      var how = el('p', 'note');
+      how.appendChild(document.createTextNode('Your playout system sends the current track with a request to '));
+      how.appendChild(el('code', null, '/api/nowplaying?artist=NAME&title=NAME'));
+      how.appendChild(document.createTextNode(' and the radiotext and the Icecast title change straight away. Send it with empty values to go back to the station text.'));
+      p.appendChild(how);
+      var row = el('div', 'saverow'), i = el('input'), bSend = el('button', 'btn', 'Send'), bClr = el('button', 'btn ghost', 'Clear');
+      i.placeholder = 'Test text, e.g. Artist - Title'; i.maxLength = 64;
+      bSend.addEventListener('click', function () { fetch('/api/nowplaying?text=' + encodeURIComponent(i.value)).then(refresh); });
+      bClr.addEventListener('click', function () { i.value = ''; fetch('/api/nowplaying?text=').then(refresh); });
+      row.appendChild(i); row.appendChild(bSend); row.appendChild(bClr);
+      p.appendChild(row);
+    }],
+    ['Presets', function (p) {
+      p.appendChild(el('p', 'note', 'A preset holds the processing settings only. Loading one never changes the station name, PI code or radiotext.'));
+      var list = el('div', 'plist'); list.id = 'plist'; p.appendChild(list);
+      var row = el('div', 'saverow'), i = el('input'), b = el('button', 'btn', 'Save current settings');
+      i.placeholder = 'Preset name'; i.maxLength = 40;
+      b.addEventListener('click', function () {
+        if (!i.value.trim()) { $('msg').textContent = 'Give the preset a name first.'; return; }
+        post('/api/preset/save?name=' + encodeURIComponent(i.value)).then(function (r) {
+          $('msg').textContent = r.ok ? 'Saved "' + r.name + '".' : 'Could not save that preset.';
+          refresh();
+        });
+      });
+      row.appendChild(i); row.appendChild(b); p.appendChild(row);
+
+      p.appendChild(el('div', 'subhead', 'Export and import'));
+      p.appendChild(el('p', 'note', 'Export gives you a small text file you can keep, edit or send to another processor. Import takes one of those files, or a Stereo Tool settings file (.sts). A Stereo Tool file is converted as closely as our chain allows and you see what would change before anything goes on air.'));
+      var xrow = el('div', 'saverow'), xa = el('a', 'btn ghost', 'Export current settings'), pick = el('button', 'btn ghost', 'Import a file'), file = el('input');
+      xa.href = '/api/preset/export'; xa.setAttribute('download', '');
+      file.type = 'file'; file.accept = '.preset,.sts,.txt,.ini'; file.style.display = 'none';
+      pick.addEventListener('click', function () { file.value = ''; file.click(); });
+      file.addEventListener('change', function () { if (file.files[0]) importFile(file.files[0]); });
+      xrow.appendChild(xa); xrow.appendChild(pick); xrow.appendChild(file); p.appendChild(xrow);
+      var chk = el('label', 'chk'), cb = el('input'); cb.type = 'checkbox'; cb.id = 'stsStation';
+      chk.appendChild(cb); chk.appendChild(document.createTextNode('From a Stereo Tool file, also take the station name, PI code and programme type'));
+      p.appendChild(chk);
+      var m = el('div'); m.id = 'msg'; p.appendChild(m);
+      var rep = el('div'); rep.id = 'report'; p.appendChild(rep);
+    }],
+    ['Access', function (p) {
+      var box = el('div'); p.appendChild(box);
+      var draw = function (msg, bad) {
+        fetch('/api/access').then(function (r) { return r.json(); }).then(function (a) {
+          box.textContent = '';
+          var where = a.network ? 'This page can be opened from other computers on the network' + (a.address ? ' at ' + a.address : '') + '. They have to log in with the password.'
+                                : 'This page can only be opened on the computer AirProc runs on.';
+          box.appendChild(el('p', 'note', where + ' A browser on this computer itself is never asked to log in.'));
+          if (msg) box.appendChild(el('p', 'note' + (bad ? ' warn' : ''), msg));
+
+          box.appendChild(el('div', 'sub', a.passwordSet ? 'Change the password' : 'Set a password'));
+          var cur = inputOf('', '', 'password'), pw = inputOf('', 'At least ' + a.minLength + ' characters', 'password'), pw2 = inputOf('', '', 'password');
+          cur.autocomplete = 'current-password'; pw.autocomplete = 'new-password'; pw2.autocomplete = 'new-password';
+          var grid = el('div', 'fform'), needCur = a.passwordSet && !a.local;
+          grid.style.maxWidth = '420px';
+          if (needCur) grid.appendChild(field('Current password', cur));
+          grid.appendChild(field('New password', pw)); grid.appendChild(field('New password again', pw2));
+          var row = el('div', 'saverow'), save = el('button', 'btn', a.passwordSet ? 'Change password' : 'Set password');
+          save.addEventListener('click', function () {
+            if (pw.value !== pw2.value) { draw('The two new passwords are not the same.', true); return; }
+            post('/api/access', 'password=' + pw.value + '\ncurrent=' + cur.value).then(function (r) {
+              draw(r.ok ? 'Password saved. Anyone who was logged in has to log in again.' : r.error, !r.ok);
+            });
+          });
+          row.appendChild(save); grid.appendChild(row); box.appendChild(grid);
+
+          box.appendChild(el('div', 'sub', 'Access from the network'));
+          if (a.fixedBind) box.appendChild(el('p', 'note', 'AirProc was started with --bind, so where it listens is fixed for this run. Other computers still have to log in.'));
+          else {
+            var row2 = el('div', 'saverow'), sw = el('button', a.network ? 'btn ghost' : 'btn', a.network ? 'Switch off network access' : 'Allow access from the network');
+            sw.disabled = !a.passwordSet && !a.network;
+            sw.addEventListener('click', function () {
+              post('/api/access', 'network=' + (a.network ? '0' : '1')).then(function (r) {
+                if (!r.ok) { draw(r.error, true); return; }
+                // The server moves to its new address about half a second later.
+                setTimeout(function () { draw(a.network ? 'Network access is off.' : 'Network access is on.'); }, 1500);
+              });
+            });
+            row2.appendChild(sw); box.appendChild(row2);
+            if (!a.passwordSet) box.appendChild(el('p', 'note', 'Set a password first.'));
+          }
+          box.appendChild(el('p', 'note', 'The connection is not encrypted: the password and everything on the page cross the network in the clear. That is acceptable on a station network you control or through a VPN. Do not open it to the internet directly; put an https reverse proxy in front instead (HTTPS.txt in the program folder says how). Programs that send now-playing text from another computer give the password with each request (HTTP Basic, any user name).'));
+          if (!a.local) {
+            var row3 = el('div', 'saverow'), out = el('button', 'btn ghost', 'Log out');
+            out.addEventListener('click', function () { post('/api/logout').then(function () { location.reload(); }); });
+            row3.appendChild(out); box.appendChild(row3);
+          }
+        });
+      };
+      draw();
+    }]
+  ];
+
+  function sendFile(path, buf) {
+    return fetch(path, { method: 'POST', headers: { 'X-AirProc': '1', 'Content-Type': 'application/octet-stream' }, body: buf }).then(function (r) { return r.json(); });
+  }
+  function importFile(f) {
+    $('report').textContent = '';
+    if (f.size > 4000000) { $('msg').textContent = 'That file is too large to be a preset.'; return; }
+    f.arrayBuffer().then(function (buf) {
+      var head = new TextDecoder('latin1').decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 4000)));
+      if (/^\s*\[[^\]\r\n]+\]\s*$/m.test(head)) { stsImport(f.name, buf, false); return; }
+      var name = f.name.replace(/\.[^.]*$/, '').slice(0, 40);
+      sendFile('/api/preset/import?apply=1&name=' + encodeURIComponent(name), buf).then(function (r) {
+        $('msg').textContent = r.ok ? 'Imported and loaded "' + r.name + '" (' + r.settings + ' settings).' : 'That file has no settings this processor recognises.';
+        refresh();
+      });
+    }).catch(function () { $('msg').textContent = 'Could not read that file.'; });
+  }
+  function stsImport(fname, buf, apply) {
+    var station = $('stsStation').checked ? '1' : '0';
+    sendFile('/api/import/sts?apply=' + (apply ? '1' : '0') + '&station=' + station, buf).then(function (r) {
+      var box = $('report'); box.textContent = '';
+      if (!r.ok) { $('msg').textContent = r.error || 'Could not read that file.'; return; }
+      $('msg').textContent = apply ? 'Applied ' + r.changes.length + ' settings from "' + fname + '". Save them as a preset to keep them.' : '';
+      var w = el('div', 'report');
+      w.appendChild(el('h3', null, (apply ? 'Imported from ' : 'Preview of ') + fname + (r.version ? ' (Stereo Tool ' + r.version + ')' : '')));
+      w.appendChild(el('p', 'note', 'This is an approximation. The two processors work differently, so treat the result as a starting point and tune it by ear.'));
+      if (r.changes.length) {
+        w.appendChild(el('h4', null, apply ? 'Settings changed' : 'Settings that would change'));
+        var t = el('table'), hr = el('tr');
+        ['Our setting', 'New value', 'Taken from', 'How'].forEach(function (h) { hr.appendChild(el('th', null, h)); });
+        t.appendChild(hr);
+        r.changes.forEach(function (c) {
+          var tr = el('tr');
+          [c.label, c.value, c.from, c.note].forEach(function (v) { tr.appendChild(el('td', null, v)); });
+          t.appendChild(tr);
+        });
+        w.appendChild(t);
+      } else w.appendChild(el('p', 'note', 'Nothing in this file maps onto our settings.'));
+      if (r.notes.length) {
+        w.appendChild(el('h4', null, 'Notes'));
+        var ul = el('ul'); r.notes.forEach(function (n) { ul.appendChild(el('li', null, n)); }); w.appendChild(ul);
+      }
+      if (r.unsupported.length) {
+        w.appendChild(el('h4', null, 'Switched on in the file, not available here'));
+        w.appendChild(el('p', 'note', r.unsupported.join(', ')));
+      }
+      if (!apply && r.changes.length) {
+        var acts = el('div', 'acts'), go = el('button', 'btn', 'Apply these settings'), no = el('button', 'btn ghost', 'Cancel');
+        go.addEventListener('click', function () { stsImport(fname, buf, true); refresh(); });
+        no.addEventListener('click', function () { box.textContent = ''; });
+        acts.appendChild(go); acts.appendChild(no); w.appendChild(acts);
+      }
+      box.appendChild(w);
+      if (apply) refresh();
+    });
+  }
+  // ------------------------------------------------- inputs & outputs
+  // One picture, left to right: inputs, the programme switch, the three
+  // processing chains and the outputs of each.  It shows what is running;
+  // "Change set-up" turns the same picture into an editable draft that is
+  // sent whole when Apply is pressed.
+  var SU = null, LIVE = null, editing = false, suMsg = '', form = null, flowSig = '', R = null;
+  var SIGNALS = [['fm', 'FM audio (as a receiver hears it)'], ['dab', 'DAB'], ['stream', 'Streaming'], ['mpx', 'FM composite (MPX, 192 kHz)']];
+  var CHAINS = [{ id: 'fm', name: 'FM processing', tab: 'FM', sigs: ['fm', 'mpx'], live: ['FM monitor', 'MPX'] },
+                { id: 'dab', name: 'DAB processing', tab: 'DAB', sigs: ['dab'], live: ['DAB'] },
+                { id: 'stream', name: 'Streaming processing', tab: 'Streaming', sigs: ['stream'], live: ['Streaming'] }];
+
+  function field(label, node) { var c = el('div', 'text'); c.appendChild(el('label', null, label)); c.appendChild(node); return c; }
+  function inputOf(value, ph, type) { var i = el('input'); i.type = type || 'text'; i.value = value == null ? '' : value; if (ph) i.placeholder = ph; return i; }
+  function selectOf(opts, value) {
+    var s = el('select');
+    opts.forEach(function (o) { var e = el('option', null, o[1]); e.value = o[0]; s.appendChild(e); });
+    if (value != null) s.value = value;
+    return s;
+  }
+  function inLabel(spec) {
+    if (spec.indexOf('device:') === 0) return 'Sound card: ' + spec.slice(7);
+    if (spec.indexOf('livewire:') === 0) return 'Livewire ' + spec.slice(9);
+    if (spec.indexOf('aes67:') === 0) return 'AES67 ' + spec.slice(6);
+    if (/^https?:/.test(spec)) return 'Web stream ' + spec.replace(/^https?:\/\/([^@\/]*@)?/, '').replace(/\?.*$/, '');
+    return 'File loop: ' + spec.replace(/^file:/, '').replace(/^.*[\/\\]/, '');
+  }
+  function parseIce(where) {
+    var m = /^icecast(s?):\/\/([^:@]*):([^@]*)@([^:\/]+):(\d+)(\/[^?]*)\??(.*)$/.exec(where);
+    if (!m) return null;
+    var o = { tls: !!m[1], user: decodeURIComponent(m[2]), password: m[3], host: m[4], port: m[5], mount: m[6], codec: 'mp3', bitrate: '128', rate: '48000', name: '', genre: '', legacy: false, insecure: false };
+    m[7].split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) { var k = kv.slice(0, i), v = decodeURIComponent(kv.slice(i + 1)); if (k === 'legacy') o.legacy = v === '1'; else if (k === 'insecure') o.insecure = v === '1'; else o[k] = v; } });
+    return o;
+  }
+  function outLabel(where) {
+    var ic = parseIce(where);
+    if (ic) return ['Icecast ' + ic.host + ':' + ic.port + ic.mount, (ic.tls ? 'Secure, ' : '') + ic.codec.toUpperCase() + ' ' + ic.bitrate + ' kbps'];
+    if (where.indexOf('livewire:') === 0) return ['Livewire ' + where.slice(9), 'Network audio'];
+    if (where.indexOf('aes67:') === 0) return ['AES67 ' + where.slice(6), 'Network audio'];
+    return ['Sound card: ' + where, ''];
+  }
+
+  function loadSetup() {
+    return fetch('/api/io').then(function (r) { return r.json(); }).then(function (d) {
+      if (editing && SU) { SU.problems = d.problems; SU.devices = d.devices; SU.ffmpeg = d.ffmpeg; drawProblems(); return; }
+      d.inputs = d.inputs.map(function (x) { return x.spec; });
+      d.outputs = d.outputs.map(function (x) { return x.spec; });
+      SU = d; drawProblems(); drawBar(); renderFlow();
+    }).catch(function () {});
+  }
+  function drawProblems() {
+    var box = $('flowProblems'); if (!box || !SU) return;
+    box.textContent = '';
+    if (!SU.ffmpeg) box.appendChild(el('p', 'note warn', 'ffmpeg was not found on this computer. Web-stream inputs and Icecast outputs need it: put ffmpeg beside the AirProc program, or install it, and start AirProc again.'));
+    (SU.problems || []).forEach(function (t) { box.appendChild(el('p', 'note warn', 'Problem: ' + t)); });
+    if (!SU.inputs.length && !editing) box.appendChild(el('p', 'note start', 'Start here: press + Add input and choose where the audio comes from, then + Add output beside FM, DAB or Streaming for where each processed signal goes, and Apply changes.'));
+  }
+  function startEdit() { if (!editing) { editing = true; suMsg = ''; drawBar(); } }
+  function changed(msg) { suMsg = msg || 'Changes not applied yet.'; drawBar(); renderFlow(true); drawForm(); }
+  function drawBar() {
+    var bar = $('flowBar'); if (!bar) return;
+    bar.textContent = '';
+    if (!editing) {
+      var b = el('button', 'btn ghost', 'Change set-up');
+      b.addEventListener('click', function () { startEdit(); renderFlow(true); });
+      bar.appendChild(b);
+      bar.appendChild(el('span', 'note', suMsg || 'Which input feeds each processing chain can be changed here at any time. Adding or removing inputs and outputs is done under Change set-up.'));
+      return;
+    }
+    var go = el('button', 'btn', 'Apply changes'), undo = el('button', 'btn ghost', 'Discard'), net = el('button', 'btn ghost', 'Backup folder and network');
+    go.addEventListener('click', applySetup);
+    undo.addEventListener('click', function () { editing = false; form = null; suMsg = ''; SU = null; drawForm(); loadSetup(); });
+    net.addEventListener('click', function () { form = { type: 'net' }; drawForm(); });
+    bar.appendChild(go); bar.appendChild(undo); bar.appendChild(net);
+    bar.appendChild(el('span', 'note', suMsg || 'Editing a draft. Nothing changes until you press Apply; the audio then stops for about a second.'));
+  }
+  function applySetup() {
+    var body = SU.inputs.map(function (x) { return 'input=' + x; }).concat(SU.outputs.map(function (x) { return 'output=' + x; }))
+      .concat(['routeFm=' + SU.route.fm, 'routeDab=' + SU.route.dab, 'routeStream=' + SU.route.stream, 'backup=' + SU.backup, 'netInterface=' + SU.netInterface,
+               'netTtl=' + SU.netTtl, 'ptp=' + (SU.ptp ? 1 : 0), 'ptpDomain=' + SU.ptpDomain]).join('\n') + '\n';
+    post('/api/io', body).then(function (r) {
+      if (!r.ok) { suMsg = 'Not applied: ' + r.error; drawBar(); return; }
+      editing = false; form = null; SU = null; suMsg = 'Applied. Inputs and outputs are restarting.'; drawForm(); drawBar();
+      setTimeout(function () { suMsg = ''; loadSetup(); }, 2500);
+    }).catch(function () { suMsg = 'Could not reach the processor.'; drawBar(); });
+  }
+
+  // What to draw: from the running processor, or from the draft while editing.
+  function flowModel() {
+    var m = { edit: editing, inputs: [], backup: null, chains: [], sw: { on: '', held: false }, ptp: null };
+    if (editing) {
+      SU.inputs.forEach(function (s) { m.inputs.push({ name: inLabel(s) }); });
+      if (SU.backup) m.backup = { name: 'Backup folder', sub: SU.backup };
+      CHAINS.forEach(function (c) {
+        var ch = { c: c, set: SU.inputs.indexOf(SU.route[c.id]), outs: [] };
+        ch.now = ch.set;
+        SU.outputs.forEach(function (o, i) {
+          var k = o.indexOf(':'), sig = o.slice(0, k), lab = outLabel(o.slice(k + 1));
+          if (c.sigs.indexOf(sig) >= 0) ch.outs.push({ idx: i, tag: c.id === 'fm' ? (sig === 'mpx' ? 'MPX' : 'Audio') : '', name: lab[0], sub: lab[1], ice: !!parseIce(o.slice(k + 1)) });
+        });
+        m.chains.push(ch);
+      });
+      return m;
+    }
+    var d = LIVE;
+    d.inputs.forEach(function (inp, i) {
+      var sub = '';
+      if (inp.kind === 'net') (d.net || []).forEach(function (n) { if (n.name === inp.name) sub = n.format + (n.lost ? ', ' + n.lost + ' packets lost' : '') + (n.slips ? ', ' + n.slips + ' clock slips' : '') + (n.restarts ? ', ' + n.restarts + ' reconnects' : ''); });
+      var row = { idx: i, name: inp.name, sub: sub, level: inp.level, air: inp.onAir, held: d.settings.force === i,
+                  badge: inp.onAir ? 'On air' : inp.failed ? 'Silent' : inp.silentFor > 1 ? 'Quiet ' + inp.silentFor.toFixed(0) + ' s' : 'Standby', cls: inp.onAir ? 'ok' : inp.failed ? 'bad' : 'idle' };
+      if (inp.kind === 'backup') {
+        row.name = 'Backup folder';
+        row.sub = d.backup.files > 0 ? d.backup.files + ' file' + (d.backup.files === 1 ? '' : 's') + (d.backup.track ? (inp.onAir ? ', playing ' : ', next up ') + d.backup.track : '') : 'No audio files in it';
+        if (!inp.onAir) { row.badge = 'Ready'; row.cls = 'idle'; row.level = -120; }
+        m.backup = row;
+      } else m.inputs.push(row);
+    });
+    m.sw.on = d.onAir; m.sw.held = d.settings.force >= 0;
+    if ((d.ptp || []).length) m.ptp = d.ptp[0];
+    CHAINS.forEach(function (c, k) {
+      var rt = (d.routes || [])[k] || { set: -1, now: -1, level: -120, agc: 0 }, ch = { c: c, set: rt.set, now: rt.now, level: rt.level, agc: rt.agc, outs: [] };
+      d.outputs.forEach(function (o) {
+        if (c.live.indexOf(o.source) < 0) return;
+        var x = { tag: c.id === 'fm' ? (o.source === 'MPX' ? 'MPX' : 'Audio') : '', name: o.device };
+        if (o.ice) { x.sub = o.detail + (o.xruns ? ', ' + o.xruns + ' reconnect' + (o.xruns === 1 ? '' : 's') : ''); x.badge = o.sending ? 'Sending' : o.state; x.cls = o.sending ? 'ok' : 'bad'; }
+        else if (o.net) { x.sub = (o.ptp ? 'PTP locked' : m.ptp ? 'Waiting for PTP' : 'No PTP') + ', ' + (o.ppm >= 0 ? '+' : '') + o.ppm.toFixed(0) + ' ppm'; x.badge = o.xruns ? o.xruns + ' clock slips' : 'Running'; x.cls = o.xruns ? 'bad' : 'ok'; }
+        else if (o.open === false) { x.sub = ''; x.badge = 'Not available'; x.cls = 'bad'; }
+        else { x.sub = o.rate + ' Hz'; x.badge = o.xruns ? o.xruns + ' dropouts' : 'Running'; x.cls = o.xruns ? 'bad' : 'ok'; }
+        x.level = o.peak;
+        ch.outs.push(x);
+      });
+      m.chains.push(ch);
+    });
+    return m;
+  }
+  function lvPct(db) { return db == null ? 0 : Math.max(0, Math.min(100, (db + 60) / 60 * 100)); }
+  function node(cls) {
+    var n = el('div', 'node ' + (cls || '')), top = el('div', 'ntop'), txt = el('div', 'ntxt'), acts = el('div', 'nacts');
+    var o = { box: n, tag: el('span', 'pri'), t: el('div', 't'), s: el('div', 's'), badge: el('span', 'badge'), acts: acts, lv: el('i') };
+    txt.appendChild(o.t); txt.appendChild(o.s);
+    top.appendChild(o.tag); top.appendChild(txt); top.appendChild(acts);
+    n.appendChild(top);
+    o.bar = el('div', 'lv'); o.bar.appendChild(o.lv); n.appendChild(o.bar);
+    return o;
+  }
+  function small(text, fn, off) { var b = el('button', 'btn ghost sm', text); b.disabled = !!off; b.addEventListener('click', fn); return b; }
+  function fill(o, x, tag) {
+    o.tag.textContent = tag || ''; o.tag.style.display = tag ? '' : 'none';
+    o.t.textContent = x.name; o.s.textContent = x.sub || ''; o.s.style.display = x.sub ? '' : 'none';
+    o.badge.textContent = x.badge || ''; o.badge.className = 'badge ' + (x.cls || 'idle'); o.badge.style.display = x.badge ? '' : 'none';
+    o.bar.style.display = x.level == null ? 'none' : ''; o.lv.style.width = lvPct(x.level) + '%';
+  }
+  function renderFlow(force) {
+    var box = $('flow'); if (!box || !SU || (!editing && !LIVE)) return;
+    var m = flowModel();
+    var sig = JSON.stringify([m.edit, m.inputs.map(function (x) { return x.name; }), !!m.backup, m.chains.map(function (c) { return c.outs.map(function (o) { return o.name + o.tag; }); })]);
+    if (force || sig !== flowSig) {                       // build the cards; otherwise only their contents change, so buttons stay clickable
+      flowSig = sig; box.textContent = '';
+      R = { ins: [], backup: null, chains: [], wires: null };
+      var NS = 'http://www.w3.org/2000/svg';
+      R.wires = document.createElementNS(NS, 'svg'); R.wires.setAttribute('class', 'wires'); box.appendChild(R.wires);
+      var cin = el('div', 'fcol'), cmid = el('div', 'fcol fmid'), rows = el('div', 'frows');
+      cin.appendChild(el('div', 'fhead', 'Inputs, highest priority first'));
+      if (!m.inputs.length && !m.backup) cin.appendChild(el('p', 'note', 'No inputs yet.'));
+      m.inputs.forEach(function (x, i) {
+        var o = node(); o.acts.appendChild(o.badge);
+        if (m.edit) {
+          o.acts.appendChild(small('Up', function () { SU.inputs.splice(i - 1, 0, SU.inputs.splice(i, 1)[0]); changed(); }, i === 0));
+          o.acts.appendChild(small('Down', function () { SU.inputs.splice(i + 1, 0, SU.inputs.splice(i, 1)[0]); changed(); }, i === m.inputs.length - 1));
+          o.acts.appendChild(small('Remove', function () { var s = SU.inputs.splice(i, 1)[0]; CHAINS.forEach(function (c) { if (SU.route[c.id] === s) SU.route[c.id] = ''; }); changed(); }));
+        } else { o.hold = small('Hold', function () { post('/api/inputs/set?force=' + x.idx).then(pollInputs); }); o.acts.appendChild(o.hold); }
+        cin.appendChild(o.box); R.ins.push(o);
+      });
+      if (m.backup) {
+        var bo = node(); bo.acts.appendChild(bo.badge);
+        if (m.edit) bo.acts.appendChild(small('Remove', function () { SU.backup = ''; changed(); }));
+        else { bo.hold = small('Hold', function () { post('/api/inputs/set?force=' + m.backup.idx).then(pollInputs); }); bo.acts.appendChild(bo.hold); }
+        cin.appendChild(bo.box); R.backup = bo;
+      }
+      cin.appendChild(small('+ Add input', function () { startEdit(); form = { type: 'in' }; renderFlow(true); drawForm(); }));
+      cmid.appendChild(el('div', 'fhead', 'Programme'));
+      R.sw = node('sw'); R.auto = small('Back to automatic', function () { post('/api/inputs/set?force=-1').then(pollInputs); });
+      R.sw.box.appendChild(R.auto); cmid.appendChild(R.sw.box);
+      var hd = el('div', 'frow fheadrow'); hd.appendChild(el('div', 'fhead', 'Processing')); hd.appendChild(el('div', 'fhead', 'Outputs')); rows.appendChild(hd);
+      m.chains.forEach(function (ch) {
+        var row = el('div', 'frow'), o = node('chain'), outs = el('div', 'fouts'), rc = { o: o, outs: [] };
+        var opts = [['-1', 'The on-air programme']].concat(m.inputs.map(function (x, i) { return [String(i), x.name]; }));
+        rc.sel = selectOf(opts, String(ch.set));
+        rc.sel.addEventListener('change', function () {
+          var v = parseInt(rc.sel.value, 10);
+          if (editing) { SU.route[ch.c.id] = v < 0 ? '' : SU.inputs[v]; changed(); }
+          else post('/api/route?chain=' + ch.c.id + '&input=' + v).then(function () { loadSetup(); pollInputs(); });
+        });
+        var takes = el('label', 'takes', 'Takes'); takes.appendChild(rc.sel); o.box.insertBefore(takes, o.bar);
+        o.acts.appendChild(small('Tune', function () { goTab(ch.c.tab); }));
+        row.appendChild(o.box);
+        if (!ch.outs.length) outs.appendChild(el('p', 'note none', 'No output yet.'));
+        ch.outs.forEach(function (x) {
+          var oo = node(); oo.acts.appendChild(oo.badge);
+          if (m.edit) {
+            if (x.ice) oo.acts.appendChild(small('Edit', function () { form = { type: 'out', chain: ch.c, edit: x.idx }; drawForm(); }));
+            oo.acts.appendChild(small('Remove', function () { SU.outputs.splice(x.idx, 1); form = null; changed(); }));
+          }
+          outs.appendChild(oo.box); rc.outs.push(oo);
+        });
+        outs.appendChild(small('+ Add output', function () { startEdit(); form = { type: 'out', chain: ch.c, edit: -1 }; renderFlow(true); drawForm(); }));
+        row.appendChild(outs); rows.appendChild(row); R.chains.push(rc);
+      });
+      box.appendChild(cin); box.appendChild(cmid); box.appendChild(rows);
+    }
+    // contents
+    m.inputs.forEach(function (x, i) {
+      var o = R.ins[i]; fill(o, x, String(i + 1)); o.box.className = 'node' + (x.air ? ' live' : '');
+      if (o.hold) { o.hold.textContent = x.held ? 'Held' : 'Hold'; o.hold.disabled = !!x.held; o.hold.title = 'Keep this input on air until you press Back to automatic'; }
+    });
+    if (m.backup && R.backup) { fill(R.backup, m.backup, 'Backup'); R.backup.box.className = 'node' + (m.backup.air ? ' live' : ''); if (R.backup.hold) { R.backup.hold.textContent = m.backup.held ? 'Held' : 'Hold'; R.backup.hold.disabled = !!m.backup.held; } }
+    fill(R.sw, { name: m.edit ? 'Priority switch' : (m.sw.on ? 'On air: ' + m.sw.on : 'Nothing on air'), sub: m.edit ? 'The first input that has audio' : m.sw.held ? 'Held by the engineer' : 'Automatic: the first input that has audio' });
+    R.sw.box.className = 'node sw' + (!m.edit && m.sw.on ? ' live' : '');
+    R.auto.style.display = !m.edit && m.sw.held ? '' : 'none';
+    m.chains.forEach(function (ch, k) {
+      var rc = R.chains[k], sub = '';
+      if (!m.edit) sub = (ch.set >= 0 && ch.now < 0 ? 'Its input is silent: taking the on-air programme. ' : '') + 'AGC ' + (ch.agc >= 0 ? '+' : '') + ch.agc.toFixed(1) + ' dB';
+      fill(rc.o, { name: ch.c.name, sub: sub, level: m.edit ? null : ch.level });
+      rc.o.box.className = 'node chain' + (!m.edit && ch.level > -60 ? ' live' : '');
+      if (document.activeElement !== rc.sel) rc.sel.value = String(ch.set);
+      ch.outs.forEach(function (x, i) { fill(rc.outs[i], x, x.tag); rc.outs[i].box.className = 'node' + (x.cls === 'ok' && x.level > -60 ? ' live' : ''); });
+    });
+    var pt = $('flowPtp');
+    if (pt) pt.textContent = m.ptp ? 'PTP clock: ' + (m.ptp.locked ? 'locked to grandmaster ' + m.ptp.grandmaster + ' (domain ' + m.ptp.domain + ', ' + (m.ptp.ppm >= 0 ? '+' : '') + m.ptp.ppm.toFixed(1) + ' ppm, jitter ' + m.ptp.jitterUs.toFixed(0) + ' µs)' : m.ptp.held ? 'grandmaster lost, holding the last rate' : 'waiting for a grandmaster in domain ' + m.ptp.domain) : '';
+    drawWires(m);
+  }
+  function drawWires(m) {
+    var box = $('flow'), svg = R && R.wires; if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (box.offsetWidth < 900) return;                    // stacked on a narrow screen: no lines
+    var base = box.getBoundingClientRect(), NS = 'http://www.w3.org/2000/svg';
+    svg.setAttribute('viewBox', '0 0 ' + base.width + ' ' + base.height); svg.setAttribute('width', base.width); svg.setAttribute('height', base.height);
+    function wire(a, b, cls) {
+      var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      var x1 = ra.right - base.left, y1 = ra.top + ra.height / 2 - base.top, x2 = rb.left - base.left, y2 = rb.top + rb.height / 2 - base.top, dx = Math.max(24, (x2 - x1) / 2);
+      var p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2);
+      p.setAttribute('class', cls || '');
+      if (cls && cls.indexOf('live') >= 0) svg.appendChild(p); else svg.insertBefore(p, svg.firstChild);
+    }
+    var any = false;
+    m.inputs.forEach(function (x, i) { any = any || x.air; wire(R.ins[i].box, R.sw.box, x.air ? 'live' : ''); });
+    if (m.backup && R.backup) { any = any || m.backup.air; wire(R.backup.box, R.sw.box, m.backup.air ? 'live' : ''); }
+    m.chains.forEach(function (ch, k) {
+      var rc = R.chains[k], on = !m.edit && ch.level > -60;
+      if (ch.now >= 0 && R.ins[ch.now]) wire(R.ins[ch.now].box, rc.o.box, m.edit ? 'own' : on ? 'live own' : 'own');
+      else {
+        wire(R.sw.box, rc.o.box, on && any ? 'live' : '');
+        if (ch.set >= 0 && R.ins[ch.set]) wire(R.ins[ch.set].box, rc.o.box, 'dash');
+      }
+      rc.outs.forEach(function (oo, i) { wire(rc.o.box, oo.box, !m.edit && ch.outs[i].cls === 'ok' && ch.outs[i].level > -60 ? 'live' : ''); });
+    });
+  }
+  window.addEventListener('resize', function () { if (R && SU && (editing || LIVE)) drawWires(flowModel()); });
+
+  // The form under the picture: add an input, add or edit an output, or the backup folder and network settings.
+  function drawForm() {
+    var box = $('flowForm'); if (!box) return;
+    box.textContent = '';
+    if (!form || !SU) return;
+    var card = el('div', 'fform'), g = el('div', 'grid'), acts = el('div', 'saverow');
+    var close = el('button', 'btn ghost', 'Close'); close.addEventListener('click', function () { form = null; drawForm(); });
+    function show(f, on) { f.style.display = on ? '' : 'none'; }
+    if (form.type === 'in') {
+      card.appendChild(el('h3', null, 'Add an input'));
+      var kind = selectOf([['device', 'Sound card'], ['aes67', 'AES67 stream'], ['livewire', 'Livewire channel'], ['web', 'Web stream (http or https)'], ['file', 'Audio file, looped']]);
+      var dev = selectOf([['default', 'System default']].concat((SU.devices.in || []).map(function (n) { return [n, n]; })));
+      var addr = inputOf('', '239.69.83.1:5004'), ch = inputOf('', '1 to 32767', 'number'), url = inputOf('', 'https://example.com/live.mp3'), path = inputOf('', 'Full path to a WAV, MP3 or FLAC file on the processor');
+      var fDev = field('Sound card', dev), fAddr = field('Multicast address and port', addr), fCh = field('Channel number', ch), fUrl = field('Stream address', url), fPath = field('File', path);
+      var showIn = function () { show(fDev, kind.value === 'device'); show(fAddr, kind.value === 'aes67'); show(fCh, kind.value === 'livewire'); show(fUrl, kind.value === 'web'); show(fPath, kind.value === 'file'); };
+      kind.addEventListener('change', showIn); showIn();
+      [field('Kind of input', kind), fDev, fAddr, fCh, fUrl, fPath].forEach(function (f) { g.appendChild(f); });
+      var add = el('button', 'btn', 'Add input');
+      add.addEventListener('click', function () {
+        var k = kind.value, spec = k === 'device' ? 'device:' + dev.value : k === 'aes67' ? 'aes67:' + addr.value.trim() : k === 'livewire' ? 'livewire:' + ch.value.trim() : k === 'web' ? url.value.trim() : 'file:' + path.value.trim();
+        if ((k === 'aes67' && !addr.value.trim()) || (k === 'livewire' && !ch.value.trim()) || (k === 'file' && !path.value.trim())) { suMsg = 'Fill in the box first.'; drawBar(); return; }
+        if (k === 'web' && !/^https?:\/\/./.test(spec)) { suMsg = 'A web stream address starts with http:// or https://'; drawBar(); return; }
+        SU.inputs.push(spec); form = null; changed();
+      });
+      acts.appendChild(add);
+    } else if (form.type === 'out') {
+      var ed = form.edit >= 0 ? SU.outputs[form.edit] : null, edIce = ed ? parseIce(ed.slice(ed.indexOf(':') + 1)) : null, c = form.chain;
+      card.appendChild(el('h3', null, (ed ? 'Edit an output of ' : 'Add an output to ') + c.name));
+      var sig = selectOf(SIGNALS.filter(function (s) { return c.sigs.indexOf(s[0]) >= 0; }), ed ? ed.slice(0, ed.indexOf(':')) : c.sigs[0]);
+      var okind = selectOf([['device', 'Sound card'], ['aes67', 'AES67 stream'], ['livewire', 'Livewire channel'], ['icecast', 'Icecast streaming server']], edIce ? 'icecast' : 'device');
+      var odev = selectOf([['default', 'System default']].concat((SU.devices.out || []).map(function (n) { return [n, n]; })));
+      var oaddr = inputOf('', '239.69.83.2:5004'), och = inputOf('', '1 to 32767', 'number');
+      var I = edIce || { tls: false, user: 'source', host: '', port: '8000', mount: '/live', codec: 'mp3', bitrate: '128', rate: '48000', name: '', genre: '', legacy: false, insecure: false };
+      var host = inputOf(I.host, 'stream.example.com'), port = inputOf(I.port, '', 'number'), mount = inputOf(I.mount, '/live'), user = inputOf(I.user), pw = inputOf('', edIce ? 'Leave empty to keep the saved password' : '', 'password');
+      var tls = selectOf([['0', 'No (plain connection)'], ['1', 'Yes (TLS, as https)']], I.tls ? '1' : '0'), codec = selectOf([['mp3', 'MP3'], ['aac', 'AAC'], ['opus', 'Opus']], I.codec);
+      var rate = selectOf([['64', '64 kbps'], ['96', '96 kbps'], ['128', '128 kbps'], ['192', '192 kbps'], ['256', '256 kbps'], ['320', '320 kbps']], I.bitrate), sr = selectOf([['48000', '48 kHz'], ['44100', '44.1 kHz'], ['32000', '32 kHz']], I.rate);
+      var sname = inputOf(I.name, 'Shown in players and directories'), genre = inputOf(I.genre), legacy = selectOf([['0', 'Icecast 2.4 or newer'], ['1', 'Older server (send with SOURCE)']], I.legacy ? '1' : '0');
+      var cert = selectOf([['1', 'Check it (normal)'], ['0', 'Do not check (self-signed server)']], I.insecure ? '0' : '1'), fCert = field('Server certificate', cert);
+      pw.autocomplete = 'new-password';
+      tls.addEventListener('change', function () { if (tls.value === '1' && port.value === '8000') port.value = '443'; else if (tls.value === '0' && port.value === '443') port.value = '8000'; showOut(); });
+      var fSig = field('Signal', sig), fOd = field('Sound card', odev), fOa = field('Multicast address and port', oaddr), fOc = field('Channel number', och);
+      var ice = [field('Server', host), field('Port', port), field('Mount point', mount), field('User', user), field('Password', pw), field('Secure connection', tls), fCert, field('Format', codec), field('Bitrate', rate), field('Sample rate', sr), field('Station name', sname), field('Genre', genre), field('Server type', legacy)];
+      var showOut = function () { show(fSig, c.sigs.length > 1); show(fOd, okind.value === 'device'); show(fOa, okind.value === 'aes67'); show(fOc, okind.value === 'livewire'); ice.forEach(function (f) { show(f, okind.value === 'icecast' && (f !== fCert || tls.value === '1')); }); };
+      okind.addEventListener('change', showOut); showOut();
+      [fSig, field('Goes to', okind), fOd, fOa, fOc].concat(ice).forEach(function (f) { g.appendChild(f); });
+      var save = el('button', 'btn', ed ? 'Save this output' : 'Add output');
+      save.addEventListener('click', function () {
+        var k = okind.value, where, bad = function (t) { suMsg = t; drawBar(); };
+        if (k === 'device') where = odev.value;
+        else if (k === 'aes67') { if (!oaddr.value.trim()) return bad('Give the multicast address first.'); where = 'aes67:' + oaddr.value.trim(); }
+        else if (k === 'livewire') { if (!och.value.trim()) return bad('Give the channel number first.'); where = 'livewire:' + och.value.trim(); }
+        else {
+          if (sig.value === 'mpx') return bad('The composite signal cannot go to a streaming server. Choose FM audio.');
+          if (!host.value.trim() || (!pw.value && !edIce)) return bad('The server and password are needed.');
+          var mt = mount.value.trim(); if (mt.charAt(0) !== '/') mt = '/' + mt;
+          where = (tls.value === '1' ? 'icecasts://' : 'icecast://') + encodeURIComponent(user.value || 'source') + ':' + (pw.value ? encodeURIComponent(pw.value) : '****') + '@' + host.value.trim() + ':' + (port.value || (tls.value === '1' ? '443' : '8000')) + mt +
+                  '?codec=' + codec.value + '&bitrate=' + rate.value + '&rate=' + sr.value + (sname.value ? '&name=' + encodeURIComponent(sname.value) : '') + (genre.value ? '&genre=' + encodeURIComponent(genre.value) : '') + (legacy.value === '1' ? '&legacy=1' : '') + (tls.value === '1' && cert.value === '0' ? '&insecure=1' : '');
+        }
+        if (ed) SU.outputs[form.edit] = sig.value + ':' + where; else SU.outputs.push(sig.value + ':' + where);
+        form = null; changed();
+      });
+      acts.appendChild(save);
+    } else {
+      card.appendChild(el('h3', null, 'Backup folder and audio network'));
+      var bk = inputOf(SU.backup, 'Full path to a folder of MP3, WAV or FLAC files (empty for none)'), nif = inputOf(SU.netInterface, 'Empty = chosen automatically'), ttl = inputOf(SU.netTtl, '', 'number');
+      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], SU.ptp ? '1' : '0'), dom = inputOf(SU.ptpDomain, '', 'number');
+      [field('Backup folder, played when every input is silent', bk), field("This computer's address on the audio network", nif), field('Multicast hops (TTL)', ttl), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
+      var ok = el('button', 'btn', 'Keep these');
+      ok.addEventListener('click', function () {
+        SU.backup = bk.value.trim(); SU.netInterface = nif.value.trim(); SU.netTtl = parseInt(ttl.value, 10) || 16; SU.ptp = ptp.value === '1'; SU.ptpDomain = parseInt(dom.value, 10) || 0;
+        form = null; changed();
+      });
+      acts.appendChild(ok);
+    }
+    acts.appendChild(close);
+    card.appendChild(g); card.appendChild(acts); box.appendChild(card);
+    card.scrollIntoView({ block: 'nearest' });
+  }
+
+  var takesSig = '';
+  function chainPagesLive(d) {                              // the Source box and output list on each chain's page
+    var ins = d.inputs.filter(function (x) { return x.kind !== 'backup'; }), sig = ins.map(function (x) { return x.name; }).join('|');
+    CHAINS.forEach(function (c, k) {
+      var sel = $('takes_' + c.id), rt = (d.routes || [])[k] || { set: -1, now: -1 }, note = $('takesNote_' + c.id), chips = $('outs_' + c.id);
+      if (!sel) return;
+      if (sig !== takesSig || !sel.options.length) {
+        sel.textContent = '';
+        [['-1', '']].concat(ins.map(function (x, i) { return [String(i), x.name]; })).forEach(function (o) { var e = el('option', null, o[1]); e.value = o[0]; sel.appendChild(e); });
+      }
+      sel.options[0].textContent = 'the on-air programme (' + (d.onAir || 'nothing on air') + ')';
+      if (document.activeElement !== sel) sel.value = String(rt.set);
+      note.textContent = rt.set >= 0 && rt.now < 0 ? 'That input is silent, so it has the on-air programme for now.' : '';
+      chips.textContent = '';
+      var outs = d.outputs.filter(function (o) { return c.live.indexOf(o.source) >= 0; });
+      if (!outs.length) chips.appendChild(el('span', 'note', 'No output yet.'));
+      outs.forEach(function (o) { chips.appendChild(el('span', 'chip', (c.id === 'fm' ? (o.source === 'MPX' ? 'MPX: ' : 'Audio: ') : '') + o.device)); });
+    });
+    takesSig = sig;
+  }
+  function pollInputs() {
+    return fetch('/api/inputs').then(function (r) { return r.json(); }).then(function (d) {
+      if (d.busy) { $('input').textContent = 'Inputs and outputs restarting'; return; }
+      $('input').textContent = d.onAir ? 'On air: ' + d.onAir : '';
+      LIVE = d;
+      if (!$('flow')) return;
+      if (!editing) renderFlow();
+      chainPagesLive(d);
+      ['silenceDb', 'silenceSecs', 'returnSecs'].forEach(function (k) { var n = $('rt_' + k); if (n && document.activeElement !== n) n.value = d.settings[k]; });
+      var ev = $('evList'); ev.textContent = d.events.length ? d.events.join('\n') : 'No switches since the processor started.';
+    }).catch(function () {});
+  }
+  function drawPresets() {
+    var list = $('plist'); if (!list) return;
+    list.textContent = '';
+    ['Factory default'].concat(state.presets).forEach(function (name) {
+      var it = el('div', 'item'), b = el('button', 'btn ghost', 'Load');
+      it.appendChild(el('span', null, name));
+      b.addEventListener('click', function () {
+        post('/api/preset/load?name=' + encodeURIComponent(name)).then(function (r) {
+          $('msg').textContent = r.ok ? 'Loaded "' + name + '".' : 'Could not load that preset.';
+          refresh();
+        });
+      });
+      var acts = el('div', 'acts');
+      if (name !== 'Factory default') {
+        var x = el('a', 'btn ghost', 'Export');
+        x.href = '/api/preset/export?name=' + encodeURIComponent(name); x.setAttribute('download', '');
+        acts.appendChild(x);
+      }
+      acts.appendChild(b); it.appendChild(acts); list.appendChild(it);
+    });
+  }
+  function drawDerived() {
+    ['fm', 'dab', 'stream'].forEach(function (c) {
+      var x = [1, 2, 3, 4].map(function (i) { return state.params[c + '.xover.' + i]; });
+      var txt = ['Below ' + fmtHz(x[0]), fmtHz(x[0]) + ' to ' + fmtHz(x[1]), fmtHz(x[1]) + ' to ' + fmtHz(x[2]), fmtHz(x[2]) + ' to ' + fmtHz(x[3]), 'Above ' + fmtHz(x[3])];
+      for (var b = 1; b <= 5; b++) { var r = $('range_' + c + b); if (r) r.textContent = txt[b - 1]; }
+    });
+    var n = $('nowp');
+    if (n) n.textContent = state.rds.nowPlaying ? 'On air now: "' + state.rds.nowPlaying + '"' : 'Nothing has been sent, so the station radiotext is on air.';
+    drawPresets();
+  }
+  function refresh() {
+    return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
+      state = s;
+      Object.keys(s.params).forEach(function (k) { if (inputs[k] && !pending.hasOwnProperty(k)) inputs[k].set(s.params[k]); });
+      ['pi', 'pty', 'ps', 'rt'].forEach(function (k) { var i = inputs['rds.' + k]; if (i && document.activeElement.tagName !== 'INPUT') i.set(s.rds[k]); });
+      drawDerived();
+    });
+  }
+  function build() {
+    tabs.forEach(function (t, idx) {
+      var b = el('button', idx ? '' : 'on', t[0]), p = el('div', 'panel' + (idx ? '' : ' on'));
+      t[1](p);
+      b.addEventListener('click', function () {
+        Array.prototype.forEach.call($('tabs').children, function (c) { c.className = ''; });
+        Array.prototype.forEach.call($('panels').children, function (c) { c.className = 'panel'; });
+        b.className = 'on'; p.className = 'panel on';
+        var mt = tabMeters[t[0]]; setMeterChain(mt ? mt[0] : null, mt && mt[1]);
+        if (t[0] === 'Overview' && R && SU && (editing || LIVE)) drawWires(flowModel());
+      });
+      $('tabs').appendChild(b); $('panels').appendChild(p);
+    });
+    setMeterChain(null);
+    drawDerived();
+  }
+
+  // ---------------------------------------------------------------- listen
+  var ctx = null, playing = false, src = 'fm', nextBlock = -1, nextTime = 0;
+  function pump() {
+    if (!playing) return;
+    if (nextTime - ctx.currentTime > 1.2) { setTimeout(pump, 150); return; }   // enough queued
+    fetch('/api/audio?src=' + src + '&from=' + nextBlock).then(function (r) {
+      nextBlock = parseInt(r.headers.get('X-Next'), 10);
+      return r.arrayBuffer();
+    }).then(function (ab) {
+      if (!playing) return;
+      var pcm = new Int16Array(ab), frames = pcm.length / 2;
+      if (frames) {
+        var buf = ctx.createBuffer(2, frames, 48000), l = buf.getChannelData(0), r = buf.getChannelData(1);
+        for (var i = 0; i < frames; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+        var node = ctx.createBufferSource();
+        node.buffer = buf; node.connect(ctx.destination);
+        if (nextTime < ctx.currentTime + 0.02) nextTime = ctx.currentTime + 0.3;   // (re)build a small buffer
+        node.start(nextTime); nextTime += frames / 48000;
+      }
+      pump();
+    }).catch(function () { setTimeout(pump, 500); });
+  }
+  $('play').addEventListener('click', function () {
+    playing = !playing;
+    $('play').textContent = playing ? 'Stop' : 'Listen';
+    $('play').className = playing ? 'btn live' : 'btn';
+    if (playing) {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+      ctx.resume(); nextBlock = -1; nextTime = 0; pump();
+    } else if (ctx) { ctx.close(); ctx = null; }
+  });
+  $('srcSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    Array.prototype.forEach.call($('srcSeg').children, function (c) { c.className = ''; });
+    b.className = 'on'; src = b.dataset.src;    // block numbers are shared, so the switch is in step
+  });
+
+  // The meters follow the page: each chain's page shows that chain, the others hide them.
+  function setMeterChain(c, note) {
+    $('meterWrap').style.display = c ? '' : 'none';
+    if (!c) return;
+    meterChain = c;
+    $('meterTitle').textContent = chainNames[c] + ' meters';
+    $('meterNote').textContent = note || '';
+    G.clip.style.display = G.sepClip.style.display = G.mpx.style.display = c === 'fm' ? '' : 'none';
+    G.dab.style.display = c === 'dab' ? '' : 'none';
+    G.stream.style.display = c === 'stream' ? '' : 'none';
+  }
+  function goTab(name) { var b = Array.prototype.filter.call($('tabs').children, function (t) { return t.textContent === name; })[0]; if (b) b.click(); }
+
+  // ------------------------------------------------------------------ start
+  buildBridge();
+  Promise.all([fetch('/api/schema').then(function (r) { return r.json(); }), fetch('/api/state').then(function (r) { return r.json(); })])
+    .then(function (a) { schema = a[0]; state = a[1]; build(); pollMeters(); pollInputs(); setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000); })
+    .catch(function () { $('conn').textContent = 'Not connected'; });
+})();
+</script>
+</body>
+</html>
