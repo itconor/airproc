@@ -48,7 +48,10 @@ endif()
 if(UNIX AND NOT APPLE)
   target_link_libraries(airproc_app m)
 endif()
-target_compile_definitions(airproc_app PRIVATE AIRPROC_WEB_DIR="${CMAKE_SOURCE_DIR}/web")
+# Where the page is looked for when there is no "web" folder beside the program.
+# Packages are built with -DAIRPROC_WEB_DIR=web so no build-machine path ends up in them.
+set(AIRPROC_WEB_DIR "${CMAKE_SOURCE_DIR}/web" CACHE STRING "Fallback folder for the web page")
+target_compile_definitions(airproc_app PRIVATE AIRPROC_WEB_DIR="${AIRPROC_WEB_DIR}")
 
 enable_testing()
 add_test(NAME selftest COMMAND airproc_selftest)

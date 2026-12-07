@@ -4,19 +4,24 @@ Open broadcast audio processor: AGC, five-band compressor and limiter, final
 clipper, stereo encoder, RDS, composite clipper. The DSP core is a C++17
 library with no dependencies and no UI.
 
-Status: milestone 9. The processor (`airproc`) runs in real time with a web
+Status: early test builds. The processor (`airproc`) runs in real time with a web
 tuning interface. It takes any number of inputs with silence
 failover to a folder of backup audio files, and drives any number of outputs,
 each carrying the FM monitor, the DAB audio, the streaming audio or the
 192 kHz MPX. Inputs and outputs can be sound cards or AES67 / Livewire streams
 on the network, PTP-locked when a grandmaster is present, and an output can go
-straight to an Icecast server. The device code has only been run on a silent test backend so
-far, not on real hardware. The defaults were
-set by measurement, not by listening.
+straight to an Icecast server.
+
+What has been run for real: a Linux server taking a web stream in, through
+the streaming chain, out to Icecast, around the clock, with the page behind
+an nginx https proxy. What has not: sound cards and AES67 / Livewire on real
+hardware (those have only been run against the test backend and the network
+tests), and the FM and DAB chains on air. The defaults were set by
+measurement, not by listening.
 
 ## Build and run
 
-    cmake -S . -B /path/outside/icloud/build && cmake --build /path/outside/icloud/build -j
+    cmake -S . -B build && cmake --build build -j
     build/airproc_selftest
     build/airproc_nettest                   # AES67, Livewire, PTP lock, drift correction; no sound
     build/airproc --list-devices

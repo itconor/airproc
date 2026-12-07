@@ -4,9 +4,10 @@ AirProc's own web server speaks plain http. For https, run a reverse proxy
 on the same computer: the proxy holds the certificate, visitors talk https
 to it, and it passes the requests to AirProc on 127.0.0.1.
 
-These set-ups have not been run against a real Caddy or nginx by the
-project yet. What has been tested is how AirProc treats the requests such a
-proxy sends.
+The nginx set-up is in use on a real server with a Let's Encrypt
+certificate. The Caddy set-ups have not been run against a real Caddy by the
+project yet; what has been tested for them is how AirProc treats the requests
+such a proxy sends.
 
 ## Before you start
 
