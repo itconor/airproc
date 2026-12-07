@@ -19,6 +19,15 @@ hardware (those have only been run against the test backend and the network
 tests), and the FM and DAB chains on air. The defaults were set by
 measurement, not by listening.
 
+![Overview page: inputs, the on-air programme, the three processing chains and their outputs](docs/images/overview.jpg)
+
+![Input and AGC page with the meters](docs/images/input-agc.jpg)
+
+![Streaming page](docs/images/streaming.jpg)
+
+Ready-made packages for macOS, Windows and Linux are on the
+[releases page](https://github.com/itconor/airproc/releases).
+
 ## Build and run
 
     cmake -S . -B build && cmake --build build -j
