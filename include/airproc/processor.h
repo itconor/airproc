@@ -57,6 +57,7 @@ struct Output {
     std::vector<float> dabL, dabR;
     std::vector<float> mpx;
     std::vector<float> monL, monR;
+    std::vector<float> mic[4], micMix;   // the microphone chain's outputs (mono); filled separately, not by Processor
     void clear() { streamL.clear(); streamR.clear(); dabL.clear(); dabR.clear(); mpx.clear(); monL.clear(); monR.clear(); }
 };
 

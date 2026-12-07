@@ -3,6 +3,7 @@
 #include "airproc/sts_import.h"
 #include "http.h"          // first: on Windows the socket headers must come before anything that pulls in windows.h
 #include "audio_io.h"
+#include "airproc/mic.h"
 #include "engine.h"
 #include "icecast.h"
 #include "net_audio.h"
@@ -10,6 +11,7 @@
 #include "router.h"
 #include "secrets.h"
 #include "auth.h"
+#include "cluster.h"
 #include "insight.h"
 #include <chrono>
 #include <algorithm>
@@ -79,6 +81,8 @@ static double toDb(float lin) { return lin < 1e-6f ? -120.0 : 20.0 * std::log10(
 struct IoConfig {
     std::vector<std::string> inputs, outputs;
     std::string backupDir, netIface;
+    bool micGiven[4] = {false, false, false, false};   // set by load(): the text had a line for that microphone
+    std::string mic[4];          // microphones 1 to 4: "<L|R|LR>;<input entry>", empty = not connected
     std::string route[3];        // per processing chain (FM, DAB, Streaming): the input entry it takes, empty = the on-air programme
     int netTtl = 16, ptpDomain = 0;
     bool ptp = false;
@@ -87,6 +91,7 @@ struct IoConfig {
         std::string o;
         for (const std::string& i : inputs) o += "input=" + i + "\n";
         for (const std::string& x : outputs) o += "output=" + x + "\n";
+        for (int i = 0; i < 4; ++i) if (!mic[i].empty()) o += "mic" + std::to_string(i + 1) + "=" + mic[i] + "\n";
         o += "routeFm=" + route[0] + "\nrouteDab=" + route[1] + "\nrouteStream=" + route[2] + "\n";
         o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
         return o;
@@ -102,6 +107,7 @@ struct IoConfig {
             std::string k = line.substr(0, eq), v = line.substr(eq + 1);
             if (k == "input" && !v.empty()) inputs.push_back(v);
             else if (k == "output" && !v.empty()) outputs.push_back(v);
+            else if (k.size() == 4 && k.compare(0, 3, "mic") == 0 && k[3] >= '1' && k[3] <= '4') { mic[k[3] - '1'] = v; micGiven[k[3] - '1'] = true; }
             else if (k == "backup") backupDir = v;
             else if (k == "routeFm") route[0] = v;
             else if (k == "routeDab") route[1] = v;
@@ -133,16 +139,26 @@ static bool checkInput(const std::string& spec, std::string& label, std::string&
     label = "File loop: " + fileName(path);
     return true;
 }
+// A microphone entry taken apart: which channel of the input it is (0 left,
+// 1 right, 2 both added), and the input entry itself.
+static bool micEntry(const std::string& v, int& pick, std::string& spec) {
+    size_t sc = v.find(';');
+    if (sc == std::string::npos) { pick = 0; spec = v; return !v.empty(); }
+    std::string c = v.substr(0, sc);
+    pick = c == "R" ? 1 : c == "LR" ? 2 : 0;
+    spec = v.substr(sc + 1);
+    return !spec.empty();
+}
 // Checks one output entry.  safe = the entry with any password hidden.
 static bool checkOutput(const std::string& spec, std::string& label, std::string& safe, std::string& err) {
     size_t c = spec.find(':');
     int source = 0;
-    if (c == std::string::npos || !AudioIo::parseSource(spec.substr(0, c), source) || c + 1 >= spec.size()) { err = "an output is <fm|dab|stream|mpx>:<where>, got " + spec; return false; }
+    if (c == std::string::npos || !AudioIo::parseSource(spec.substr(0, c), source) || c + 1 >= spec.size()) { err = "an output is <fm|dab|stream|mpx|mic1..mic4|micmix>:<where>, got " + spec; return false; }
     std::string where = spec.substr(c + 1), sig = spec.substr(0, c);
     safe = spec;
     if (IcecastSpec::isIcecast(where)) {
         IcecastSpec ic;
-        if (source == AudioIo::kMpx) { err = "the composite (MPX) signal cannot go to Icecast; use FM, DAB or Streaming"; return false; }
+        if (source == AudioIo::kMpx) { err = "the composite (MPX) signal cannot go to Icecast; use FM, DAB, Streaming or a microphone"; return false; }
         if (!IcecastSpec::parse(where, ic, err)) return false;
         label = ic.label() + ", " + ic.detail();
         safe = sig + ":" + ic.spec(true);
@@ -184,6 +200,16 @@ struct Session {
     std::vector<std::unique_ptr<IcecastOut>> iceOuts;
     std::vector<std::string> problems;
     std::vector<std::string> inSpecs;                    // the entry behind each router input, in router order
+    // Microphone inputs.  Two microphones on the two channels of one input share it.
+    struct MicSrc {
+        std::string spec, label;
+        std::function<bool(float*, float*, size_t)> pull;
+        std::vector<float> l, r;
+        bool ok = false;
+    };
+    std::vector<MicSrc> micSrcs;
+    int micSrc[4] = {-1, -1, -1, -1}, micPick[4] = {0, 0, 0, 0};
+    std::vector<float> micBuf[4];
     long long netXruns() const { long long n = 0; for (auto& o : netOuts) n += o->xruns(); return n; }
 };
 
@@ -205,6 +231,172 @@ struct App {
     std::string secretProblem;   // set when a password could not be put there
     IoConfig io;                 // what is, or is about to be, open
     Router::Settings routing;
+
+    // ---- more stations: each one is another copy of this program with a settings folder of its own ----
+    struct Station { int id = 0; std::string name; std::unique_ptr<PipedChild> proc; int starts = 0; };
+    std::mutex stMu;
+    std::vector<Station> stations;       // station 1 is this program and is not in the list
+    std::string firstName = "Station 1", selfPath;
+    bool child = false;                  // this copy is one of those stations
+    int stationPort(int id) const { return port + id - 1; }
+    std::string stationDir(int id) const { return dataDir + "/station-" + std::to_string(id); }
+    void saveStations() {
+        std::string o = "1|" + firstName + "\n";
+        for (const Station& st : stations) o += std::to_string(st.id) + "|" + st.name + "\n";
+        writeFileAtomic(dataDir + "/stations.txt", o);
+    }
+    void loadStations() {
+        std::string text;
+        if (!readFile(dataDir + "/stations.txt", text)) return;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            int id = std::atoi(line.substr(0, bar).c_str());
+            std::string name = stationName(line.substr(bar + 1));
+            if (id == 1) { if (!name.empty()) firstName = name; continue; }
+            if (id < 2 || id > 16 || name.empty()) continue;
+            Station st; st.id = id; st.name = name;
+            stations.push_back(std::move(st));
+        }
+    }
+    static std::string stationName(const std::string& s) {
+        std::string o;
+        for (char c : s) if (static_cast<unsigned char>(c) >= 32 && c != '|' && c != '"' && c != '\\' && c != '<' && c != '>') o += c;
+        while (!o.empty() && o.back() == ' ') o.pop_back();
+        while (!o.empty() && o[0] == ' ') o.erase(0, 1);
+        return o.substr(0, 40);
+    }
+    // Starts the copy for a station.  The caller holds stMu.
+    bool startCopy(std::unique_ptr<PipedChild>& proc, int onPort, const std::string& dir) {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(dir), ec);
+        std::vector<std::string> a = {selfPath, "--child", "--port", std::to_string(onPort), "--bind", "127.0.0.1", "--data", dir, "--web", webDir};
+        if (!backend.empty()) { a.push_back("--audio-backend"); a.push_back(backend); }
+        if (!ffmpeg.empty()) { a.push_back("--ffmpeg"); a.push_back(ffmpeg); }
+        proc.reset(new PipedChild);
+        return proc->start(a, PipedChild::kFeed);        // it stops when our end of this pipe closes, so it never outlives us
+    }
+    bool startStation(Station& st) { ++st.starts; return startCopy(st.proc, stationPort(st.id), stationDir(st.id)); }
+
+    // ---- a group of servers ----
+    // Each server runs its own stations.  The others' stations show on this
+    // page too, and when a server stops answering the rest start its stations
+    // from the copies of its settings they keep.
+    struct RemoteStation { int id = 0; std::string name, from; bool running = false; };
+    struct Peer {
+        std::string addr, host, name, error;
+        int port = 0, cores = 1;
+        bool alive = false, toldDown = false;
+        std::chrono::steady_clock::time_point lastOk = std::chrono::steady_clock::now(), aliveSince = lastOk, lastCopy{};
+        std::vector<RemoteStation> stations;             // the last list it gave; kept while it is down, as that is what gets taken over
+        std::map<int, std::string> copyHash;
+        std::map<int, bool> toldNoCopy;
+    };
+    // A station of another server that is running here while that server is away.
+    struct Guest { int slot = 0, homeId = 0, starts = 0; std::string homeAddr, homeName, name, dir; std::unique_ptr<PipedChild> proc; };
+    std::mutex clMu;                                     // take it before stMu, never after
+    std::mutex clMuTold;                                 // guards Peer::toldNoCopy, which is touched with stMu held
+    std::string clName, clKey, clWitness, clProblem;
+    std::vector<std::shared_ptr<Peer>> peers;
+    bool clFailover = true;
+    int clFailAfter = 10;
+    cluster::Verifier clVerify;
+    std::vector<Guest> guests;                           // guarded by stMu
+    static constexpr int kGuestBase = 100, kGuestMax = 16;
+    int guestPort(int slot) const { return port + 20 + slot; }
+    static int cores() { unsigned n = std::thread::hardware_concurrency(); return n ? int(n) : 1; }
+    static std::string addrDir(const std::string& addr) { std::string o; for (char c : addr) o += std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '-' ? c : '_'; return o; }
+    std::string standbyDir(const Peer& p) const { return dataDir + "/standby/" + addrDir(p.addr); }
+
+    // call with clMu held
+    void saveCluster() {
+        std::string o = "name=" + clName + "\nfailover=" + (clFailover ? "1" : "0") + "\nfailAfter=" + std::to_string(clFailAfter) + "\nwitness=" + clWitness + "\n";
+        for (const auto& p : peers) o += "peer=" + p->addr + "\n";
+        clProblem.clear();
+        if (!clKey.empty() && !secrets.put("cluster-key", clKey)) {
+            clProblem = "The group key could not be put in this computer's password store, so it is kept in the settings file (cluster.txt) unprotected.";
+            o += "key=" + clKey + "\n";
+        }
+        writeFileAtomic(dataDir + "/cluster.txt", o);
+    }
+    std::shared_ptr<Peer> makePeer(const std::string& addr) {
+        auto p = std::make_shared<Peer>();
+        if (!cluster::splitAddr(addr, p->host, p->port)) return nullptr;
+        p->addr = p->host + ":" + std::to_string(p->port);
+        // what we knew of it before a restart: it may be down right now
+        std::string text;
+        if (readFile(standbyDir(*p) + "/stations.txt", text)) {
+            std::istringstream in(text);
+            std::string line;
+            while (std::getline(in, line)) {
+                size_t bar = line.find('|');
+                if (bar == std::string::npos) continue;
+                if (line.compare(0, bar, "name") == 0) { p->name = stationName(line.substr(bar + 1)); continue; }
+                RemoteStation rs; rs.id = std::atoi(line.c_str()); rs.name = stationName(line.substr(bar + 1));
+                if (rs.id >= 1 && rs.id < kGuestBase) p->stations.push_back(rs);
+            }
+        }
+        return p;
+    }
+    void loadCluster() {
+        char hn[128] = "";
+        ::gethostname(hn, sizeof hn - 1);
+        clName = stationName(hn);
+        if (clName.empty()) clName = "Server";
+        secrets.get("cluster-key", clKey);
+        std::string text;
+        if (!readFile(dataDir + "/cluster.txt", text)) return;
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+            if (k == "name" && !stationName(v).empty()) clName = stationName(v);
+            else if (k == "failover") clFailover = v == "1";
+            else if (k == "failAfter") clFailAfter = std::max(5, std::min(600, std::atoi(v.c_str())));
+            else if (k == "witness") clWitness = v;
+            else if (k == "key" && clKey.empty()) clKey = v;
+            else if (k == "peer" && peers.size() < 15) { auto p = makePeer(v); if (p) peers.push_back(p); }
+        }
+    }
+    // The settings of one of this server's stations, for the others to keep: small text files only.
+    bool copyOf(int id, const std::string& server, cluster::Files& files) {
+        std::string dir = id == 1 ? dataDir : stationDir(id), text;
+        Secrets theirs;
+        theirs.open(dir, dir);                           // a station's copy keeps its passwords under its own folder's name
+        Secrets& sec = id == 1 ? secrets : theirs;
+        for (const char* n : {"state.txt", "io.txt", "routing.txt", "mics.txt", "schedule.txt", "current-preset.txt"}) {
+            if (!readFile(dir + "/" + n, text)) continue;
+            if (std::string(n) == "io.txt") {            // with the passwords in: the other server has no other way to get them
+                IoConfig c;
+                c.load(text);
+                for (std::string& spec : c.outputs) {
+                    std::string sig, pw;
+                    IcecastSpec ic;
+                    if (icecastOf(spec, sig, ic) && ic.password == "****" && sec.get(secretName(ic), pw)) { ic.password = pw; spec = sig + ":" + ic.spec(false); }
+                }
+                text = c.dump();
+            }
+            files.push_back({n, text});
+        }
+        size_t total = 0;
+        for (const char* sub : {"presets", "mic-presets", "mic-sessions"}) {
+            std::error_code ec;
+            for (std::filesystem::directory_iterator it(std::filesystem::path(dir + "/" + sub), ec), end; !ec && it != end; it.increment(ec)) {
+                std::string n = std::string(sub) + "/" + it->path().filename().string();
+                if (!it->is_regular_file(ec) || !cluster::safeName(n) || !readFile(dir + "/" + n, text) || text.size() > (256u << 10)) continue;
+                if ((total += text.size()) > (8u << 20)) break;
+                files.push_back({n, text});
+            }
+        }
+        files.push_back({"copied.txt", "A copy of station " + std::to_string(id) + " of server " + server + ".\n"});   // a station still on its defaults has nothing else
+        return true;
+    }
+    bool chainOff[3] = {false, false, false};   // processing chains the engineer has switched off
     Engine* engine = nullptr;
     insight::History history;    // one reading a second for the graphs
     insight::EventLog events;    // what happened, and where alerts go
@@ -229,12 +421,158 @@ struct App {
     }
 
     void saveRouting() const {
-        char b[160];
-        std::snprintf(b, sizeof b, "silenceDb=%g\nsilenceSecs=%g\nreturnSecs=%g\n", routing.silenceDb, routing.silenceSecs, routing.returnSecs);
+        char b[220];
+        std::snprintf(b, sizeof b, "silenceDb=%g\nsilenceSecs=%g\nreturnSecs=%g\noff.fm=%d\noff.dab=%d\noff.stream=%d\n", routing.silenceDb, routing.silenceSecs, routing.returnSecs, int(chainOff[0]), int(chainOff[1]), int(chainOff[2]));
         writeFileAtomic(dataDir + "/routing.txt", b);
     }
 
     std::string presetDir() const { return dataDir + "/presets"; }
+
+    // Puts a saved preset on air.  The caller holds mu.
+    bool loadPresetNamed(const std::string& name, const std::string& why) {
+        std::string text;
+        if (name == "Factory default") {
+            Params fresh;                                          // keep the station identity
+            fresh.rdsPi = base.rdsPi; fresh.rdsPty = base.rdsPty; fresh.rdsPs = base.rdsPs; fresh.rdsRt = base.rdsRt;
+            base = fresh;
+        } else if (!name.empty() && readFile(presetDir() + "/" + name + ".preset", text)) {
+            loadText(base, text);
+        } else return false;
+        pushAndSave(); markPreset(name); events.add(0, why + name);
+        return true;
+    }
+
+    // ---- presets by time of day ----
+    // One line each: "1111100 06:00 Breakfast" = Monday to Friday at 06:00 load "Breakfast".
+    // The seven digits are Monday to Sunday.  A preset stays until the next entry, or until someone loads another.
+    struct SchedEntry { int days = 0, minute = 0; std::string preset; };
+    bool schedOn = false;
+    std::vector<SchedEntry> sched;
+    int schedLast = -1;                                            // minute of the week last looked at
+    std::string schedText() const {
+        std::string o = std::string("on=") + (schedOn ? "1" : "0") + "\n";
+        for (const SchedEntry& e : sched) {
+            char b[32];
+            std::string d;
+            for (int i = 0; i < 7; ++i) d += (e.days >> i) & 1 ? '1' : '0';
+            std::snprintf(b, sizeof b, " %02d:%02d ", e.minute / 60, e.minute % 60);
+            o += d + b + e.preset + "\n";
+        }
+        return o;
+    }
+    void schedLoad(const std::string& text) {
+        sched.clear();
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.rfind("on=", 0) == 0) { schedOn = line == "on=1"; continue; }
+            if (line.size() < 15 || line[7] != ' ' || line[10] != ':' || line[13] != ' ') continue;
+            SchedEntry e;
+            for (int i = 0; i < 7; ++i) if (line[size_t(i)] == '1') e.days |= 1 << i;
+            int h = std::atoi(line.substr(8, 2).c_str()), m = std::atoi(line.substr(11, 2).c_str());
+            e.preset = cleanName(line.substr(14));
+            if (!e.days || h < 0 || h > 23 || m < 0 || m > 59 || e.preset.empty() || sched.size() >= 200) continue;
+            e.minute = h * 60 + m;
+            sched.push_back(e);
+        }
+    }
+    static int minuteOfWeek(std::string* shown = nullptr) {
+        std::time_t t = std::time(nullptr);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        int day = (tm.tm_wday + 6) % 7;                            // Monday = 0
+        if (shown) {
+            static const char* dn[7] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+            char b[40];
+            std::snprintf(b, sizeof b, "%s %02d:%02d", dn[day], tm.tm_hour, tm.tm_min);
+            *shown = b;
+        }
+        return day * 1440 + tm.tm_hour * 60 + tm.tm_min;
+    }
+    std::string schedJson() const {
+        std::string now, o = std::string("{\"ok\":true,\"on\":") + (schedOn ? "true" : "false") + ",\"entries\":[";
+        minuteOfWeek(&now);
+        for (size_t i = 0; i < sched.size(); ++i) {
+            const SchedEntry& e = sched[i];
+            std::string d;
+            for (int k = 0; k < 7; ++k) d += (e.days >> k) & 1 ? '1' : '0';
+            char t[16];
+            std::snprintf(t, sizeof t, "%02d:%02d", e.minute / 60, e.minute % 60);
+            o += std::string(i ? "," : "") + "{\"days\":\"" + d + "\",\"time\":\"" + t + "\",\"preset\":" + jsonStr(e.preset) + "}";
+        }
+        return o + "],\"now\":" + jsonStr(now) + "}";
+    }
+    // Once a second.  Loads the entry whose time has just come.  After a gap
+    // (the clock was set, the computer slept) nothing is caught up on.
+    void schedTick() {
+        int now = minuteOfWeek();
+        std::lock_guard<std::mutex> g(mu);
+        int was = schedLast;
+        schedLast = now;
+        if (!schedOn || was < 0 || was == now) return;
+        int gap = (now - was + 10080) % 10080;
+        if (gap > 5) return;
+        const SchedEntry* hit = nullptr;
+        for (int k = 1; k <= gap; ++k) {
+            int mw = (was + k) % 10080;
+            for (const SchedEntry& e : sched)
+                if (((e.days >> (mw / 1440)) & 1) && e.minute == mw % 1440) hit = &e;
+        }
+        if (!hit) return;
+        if (hit->preset == presetName && dumpPreset(base) == presetRef) return;    // already on air, untouched
+        if (!loadPresetNamed(hit->preset, "Schedule: preset loaded: ")) events.add(1, "Schedule: there is no preset called " + hit->preset);
+    }
+
+    // ---- microphones (guarded by mu) ----
+    MicBankParams mics;
+    std::string micPreset[kMics];                                  // the voice preset last loaded on each
+    std::string micPresetDir() const { return dataDir + "/mic-presets"; }
+    std::string micSessionDir() const { return dataDir + "/mic-sessions"; }
+    std::string micText() const {
+        std::string t = dumpMics(mics);
+        for (int i = 0; i < kMics; ++i) t += "mic" + std::to_string(i + 1) + ".preset=" + micPreset[i] + "\n";
+        return t;
+    }
+    int micLoad(const std::string& text) {
+        std::istringstream in(text);
+        std::string line;
+        int n = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            size_t eq = line.find('=');
+            if (eq == std::string::npos || line[0] == '#') continue;
+            std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+            if (k.size() == 11 && k.compare(0, 3, "mic") == 0 && k.compare(4, 7, ".preset") == 0 && k[3] >= '1' && k[3] < '1' + kMics) { micPreset[k[3] - '1'] = v.substr(0, 60); ++n; }
+            else if (setMicParam(mics, k, v)) {
+                ++n;
+                if (k.compare(0, 3, "mic") == 0 && k.size() > 5 && k[4] == '.')              // a sound setting changed by hand: no longer that preset as saved
+                    for (const MicDef& d : micDefs()) if (d.inPreset && d.key == k.substr(5)) micTouched[k[3] - '1'] = true;
+            }
+        }
+        return n;
+    }
+    bool micTouched[kMics] = {false, false, false, false};
+    void pushMics() {
+        engine->setMicParams(mics);
+        std::string t = micText();
+        for (int i = 0; i < kMics; ++i) t += "mic" + std::to_string(i + 1) + ".touched=" + (micTouched[i] ? "1" : "0") + "\n";
+        writeFileAtomic(dataDir + "/mics.txt", t);
+    }
+    static std::vector<std::string> listFiles(const std::string& dir, const std::string& ext) {
+        std::vector<std::string> v;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(std::filesystem::path(dir), ec), end; !ec && it != end; it.increment(ec)) {
+            std::string n = it->path().filename().string();
+            if (n.size() > ext.size() && n.compare(n.size() - ext.size(), ext.size(), ext) == 0) v.push_back(n.substr(0, n.size() - ext.size()));
+        }
+        std::sort(v.begin(), v.end());
+        return v;
+    }
     // Passwords go to the system's password store and the set-up file gets
     // **** in their place.
     void saveIo() {
@@ -365,7 +703,7 @@ static bool localHostName(const std::string& host) {
 // with passwords in them).
 static bool viewerMay(const std::string& p, bool isPost) {
     if (isPost) return false;
-    static const char* ok[] = {"/api/schema", "/api/state", "/api/meters", "/api/audio", "/api/inputs", "/api/history", "/api/spectrum", "/api/events", "/api/access"};
+    static const char* ok[] = {"/api/mic/schema", "/api/mic/state", "/api/mic/meters", "/api/schema", "/api/state", "/api/meters", "/api/audio", "/api/inputs", "/api/history", "/api/spectrum", "/api/events", "/api/access", "/api/stations", "/api/schedule", "/api/cluster"};
     for (const char* o : ok) if (p == o) return true;
     return false;
 }
@@ -381,7 +719,7 @@ static std::string audioExt(const std::string& name) {
 // things; everybody else stays within the usual limit, so a stranger cannot
 // fill the memory before the password is looked at.
 static size_t uploadLimit(App& app, const HttpRequest& req) {
-    if (req.path != "/api/inputs/upload" || req.method != "POST" || !req.headers.count("x-airproc")) return 0;
+    if ((req.path != "/api/inputs/upload" && !((req.path.compare(0, 3, "/s/") == 0 || req.path.compare(0, 3, "/n/") == 0) && req.path.find("/api/inputs/upload") != std::string::npos)) || req.method != "POST" || !req.headers.count("x-airproc")) return 0;
     bool local = req.local && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
     if (local || app.access.sessionRole(req.cookie(kSessionCookie)) >= auth::Access::kEngineer) return kUploadMax;
     std::string h = req.header("authorization");
@@ -511,11 +849,247 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
     return false;
 }
 
-static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
+// Sends a request on to another copy of the program and hands back its
+// answer: a station's copy on this computer, or (signed with the group key)
+// another server.
+static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, const std::string& path, HttpResponse& rs, const std::string& key = std::string()) {
+    std::string target = path + (rq.query.empty() ? "" : "?" + rq.query);
+    std::vector<std::pair<std::string, std::string>> h;
+    if (rq.headers.count("x-airproc")) h.push_back({"X-AirProc", "1"});
+    if (rq.headers.count("content-type")) h.push_back({"Content-Type", rq.header("content-type")});
+    if (!key.empty()) cluster::signHeaders(key, rq.method, target, rq.body, h);
+    cluster::Reply r;
+    if (!cluster::call(host, port, rq.method, target, h, rq.body, r, 40000)) return false;
+    rs.status = r.status;
+    if (!r.type.empty()) rs.type = r.type;
+    if (!r.disposition.empty()) rs.headers.push_back({"Content-Disposition", r.disposition});
+    rs.body = r.body;
+    return true;
+}
+static std::string urlEncode(const std::string& s) {
+    std::string o;
+    char b[4];
+    for (char c : s) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.') o += c;
+        else { std::snprintf(b, sizeof b, "%%%02X", static_cast<unsigned char>(c)); o += b; }
+    }
+    return o;
+}
+
+// The list of stations, and adding, naming and removing them.  True when the request was one of these.
+static bool handleStations(App& app, const HttpRequest& req, HttpResponse& res) {
+    const std::string& p = req.path;
+    if (p.compare(0, 13, "/api/stations") != 0) return false;
+    bool isPost = req.method == "POST", trusted = req.headers.count("x-airproc") > 0;
+    // "where=auto": the server in the group with the fewest stations for its size gets it.
+    if (p == "/api/stations/add" && isPost && trusted && !app.child && req.param("where") == "auto") {
+        std::shared_ptr<App::Peer> best;
+        std::string key;
+        int bestIdx = -1;
+        {
+            std::lock_guard<std::mutex> g(app.clMu);
+            size_t mine = 1;
+            { std::lock_guard<std::mutex> g2(app.stMu); mine += app.stations.size() + app.guests.size(); }
+            double load = double(mine) / App::cores();
+            key = app.clKey;
+            for (size_t i = 0; i < app.peers.size(); ++i) {
+                const auto& pr = app.peers[i];
+                double l = double(pr->stations.size()) / std::max(1, pr->cores);
+                if (pr->alive && l < load - 1e-9) { load = l; best = pr; bestIdx = int(i); }
+            }
+        }
+        if (best) {
+            HttpRequest fwd = req;
+            fwd.query = "name=" + urlEncode(req.param("name"));
+            if (!forwardTo(best->host, best->port, fwd, "/c/api/stations/add", res, key)) { res.status = 200; res.body = "{\"ok\":false,\"error\":" + jsonStr("The server \"" + best->name + "\" did not answer.") + "}"; }
+            else if (res.body.size() > 1 && res.body.back() == '}') res.body = res.body.substr(0, res.body.size() - 1) + ",\"server\":" + std::to_string(bestIdx) + "}";
+            return true;
+        }
+    }
+    std::lock_guard<std::mutex> g(app.stMu);
+    std::string err;
+    if (p != "/api/stations") {
+        if (app.child) err = "Stations are added on the first station's page.";
+        else if (!isPost || !trusted) { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; return true; }
+        else if (p == "/api/stations/add") {
+            std::string name = App::stationName(req.param("name"));
+            int id = 2;
+            for (bool taken = true; taken && id <= 16; ) { taken = false; for (const App::Station& st : app.stations) if (st.id == id) { taken = true; ++id; break; } }
+            std::error_code ec;
+            while (id <= 16 && std::filesystem::exists(std::filesystem::path(app.stationDir(id)), ec)) ++id;      // never pick up a removed station's settings
+            if (name.empty()) err = "Give the station a name.";
+            else if (id > 16) err = "That is as many stations as one computer can run here.";
+            else {
+                App::Station st; st.id = id; st.name = name;
+                app.stations.push_back(std::move(st));
+                app.startStation(app.stations.back());
+                app.saveStations();
+                app.events.add(0, "Station added: " + name);
+                res.body = "{\"ok\":true,\"id\":" + std::to_string(id) + "}";
+                return true;
+            }
+        } else if (p == "/api/stations/rename") {
+            int id = std::atoi(req.param("id").c_str());
+            std::string name = App::stationName(req.param("name"));
+            if (name.empty()) err = "Give the station a name.";
+            else if (id >= App::kGuestBase) err = "That station belongs to another server. Name it there.";
+            else if (id == 1) app.firstName = name;
+            else { bool hit = false; for (App::Station& st : app.stations) if (st.id == id) { st.name = name; hit = true; } if (!hit) err = "No such station."; }
+            if (err.empty()) app.saveStations();
+        } else if (p == "/api/stations/remove") {
+            int id = std::atoi(req.param("id").c_str());
+            bool hit = false;
+            for (size_t i = 0; i < app.stations.size(); ++i)
+                if (app.stations[i].id == id) {
+                    app.events.add(0, "Station removed: " + app.stations[i].name);
+                    app.stations.erase(app.stations.begin() + long(i));          // stops its copy; its settings folder is left where it is
+                    hit = true;
+                    break;
+                }
+            if (id >= App::kGuestBase) err = "That station belongs to another server and is only here while that server is away.";
+            else if (!hit) err = "No such station."; else app.saveStations();
+        } else err = "not found";
+        if (!err.empty()) { res.body = "{\"ok\":false,\"error\":" + jsonStr(err) + "}"; return true; }
+    }
+    std::string o = "{\"ok\":true,\"child\":" + std::string(app.child ? "true" : "false") + ",\"stations\":[{\"id\":1,\"name\":" + jsonStr(app.firstName) + ",\"running\":true}";
+    for (App::Station& st : app.stations)
+        o += ",{\"id\":" + std::to_string(st.id) + ",\"name\":" + jsonStr(st.name) + ",\"running\":" + (st.proc && st.proc->alive() ? "true" : "false") + "}";
+    for (App::Guest& gs : app.guests)
+        o += ",{\"id\":" + std::to_string(App::kGuestBase + 1 + gs.slot) + ",\"name\":" + jsonStr(gs.name) + ",\"running\":" + (gs.proc && gs.proc->alive() ? "true" : "false") + ",\"from\":" + jsonStr(gs.homeName) + "}";
+    res.body = o + "]}";
+    return true;
+}
+
+// Reads the stations out of one of our own lists.
+static std::vector<App::RemoteStation> parseStations(const std::string& j) {
+    std::vector<App::RemoteStation> v;
+    size_t at = j.find("\"stations\":[");
+    while (at != std::string::npos && (at = j.find("{\"id\":", at)) != std::string::npos && v.size() < 64) {
+        size_t next = j.find("{\"id\":", at + 1);
+        std::string one = j.substr(at, next == std::string::npos ? std::string::npos : next - at);
+        App::RemoteStation rs;
+        rs.id = std::atoi(cluster::jsonField(one, "id").c_str());
+        rs.name = App::stationName(cluster::jsonField(one, "name"));
+        rs.running = cluster::jsonField(one, "running") == "true";
+        rs.from = App::stationName(cluster::jsonField(one, "from"));
+        if (rs.id >= 1) v.push_back(rs);
+        at = next;
+    }
+    return v;
+}
+
+// What the servers of a group ask each other.  Only reached by a request signed with the group key.
+static void handlePeer(App& app, const HttpRequest& req, HttpResponse& res) {
+    if (req.path == "/cluster/hello") {
+        std::string name;
+        { std::lock_guard<std::mutex> g(app.clMu); name = app.clName; }
+        HttpRequest list = req;
+        list.path = "/api/stations";
+        list.method = "GET";
+        handleStations(app, list, res);
+        if (res.body.size() > 1) res.body = res.body.substr(0, res.body.size() - 1) + ",\"server\":" + jsonStr(name) + ",\"cores\":" + std::to_string(App::cores()) + "}";
+    } else if (req.path == "/cluster/copy") {
+        int id = std::atoi(req.param("id").c_str());
+        std::string key, name;
+        { std::lock_guard<std::mutex> g(app.clMu); key = app.clKey; name = app.clName; }
+        bool mine = id == 1;
+        { std::lock_guard<std::mutex> g(app.stMu); for (const App::Station& st : app.stations) if (st.id == id) mine = true; }
+        cluster::Files files;
+        if (!mine || !app.copyOf(id, name, files)) { res.status = 404; res.body = "{\"error\":\"no such station\"}"; return; }
+        res.type = "application/octet-stream";
+        res.body = cluster::seal(key, cluster::pack(files));
+    } else { res.status = 404; res.body = "{\"error\":\"not found\"}"; }
+}
+
+// The group: which servers are in it, and what happens when one stops answering.
+static bool handleCluster(App& app, const HttpRequest& req, HttpResponse& res) {
+    if (req.path != "/api/cluster") return false;
+    if (app.child) { res.body = "{\"ok\":false,\"error\":\"Servers are set up on the first station's page.\"}"; return true; }
+    bool isPost = req.method == "POST", trusted = req.headers.count("x-airproc") > 0;
+    std::string err, made;
+    size_t mine = 1;
+    { std::lock_guard<std::mutex> g(app.stMu); mine += app.stations.size() + app.guests.size(); }
+    std::lock_guard<std::mutex> g(app.clMu);
+    if (isPost) {
+        if (!trusted) { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; return true; }
+        std::map<std::string, std::string> f;
+        std::istringstream in(req.body);
+        std::string line;
+        while (std::getline(in, line)) {
+            while (!line.empty() && line.back() == '\r') line.pop_back();
+            size_t eq = line.find('=');
+            if (eq != std::string::npos) f[line.substr(0, eq)] = line.substr(eq + 1);
+        }
+        std::vector<std::shared_ptr<App::Peer>> next;
+        if (f.count("peers")) {
+            std::istringstream ps(f["peers"]);
+            std::string a;
+            while (std::getline(ps, a, ',')) {
+                while (!a.empty() && a[0] == ' ') a.erase(0, 1);
+                while (!a.empty() && a.back() == ' ') a.pop_back();
+                if (a.compare(0, 7, "http://") == 0) a.erase(0, 7);
+                while (!a.empty() && a.back() == '/') a.pop_back();
+                if (a.empty()) continue;
+                auto np = app.makePeer(a);
+                if (!np) { err = "\"" + a + "\" is not an address. Write it as 192.168.0.20:8740."; break; }
+                if (next.size() >= 15) { err = "That is more servers than one group can hold."; break; }
+                bool dup = false;
+                for (auto& o : next) if (o->addr == np->addr) dup = true;
+                if (dup) continue;
+                for (auto& o : app.peers) if (o->addr == np->addr) np = o;       // keep what is known of it
+                next.push_back(np);
+            }
+        }
+        if (err.empty() && f.count("key") && !f["key"].empty()) {
+            const std::string& k = f["key"];
+            bool plain = true;
+            for (char c : k) if (static_cast<unsigned char>(c) <= 32 || static_cast<unsigned char>(c) > 126) plain = false;
+            if (k.size() < 16 || k.size() > 128 || !plain) err = "The group key needs 16 to 128 characters, without spaces.";
+        }
+        if (err.empty() && f.count("name") && App::stationName(f["name"]).empty()) err = "Give this server a name.";
+        if (err.empty() && f.count("witness") && !f["witness"].empty()) { std::string h; int pt; if (!cluster::splitAddr(f["witness"], h, pt) || f["witness"].find(':') == std::string::npos) err = "Write the address to check as 192.168.0.1:80."; }
+        if (err.empty()) {
+            if (f.count("name")) app.clName = App::stationName(f["name"]);
+            if (f.count("key") && !f["key"].empty()) app.clKey = f["key"];
+            if (f["newkey"] == "1") { app.clKey = made = auth::hex(auth::randomBytes(20)); }
+            if (f.count("peers")) app.peers = next;
+            if (f.count("failover")) app.clFailover = f["failover"] == "1";
+            if (f.count("failAfter")) app.clFailAfter = std::max(5, std::min(600, std::atoi(f["failAfter"].c_str())));
+            if (f.count("witness")) app.clWitness = f["witness"];
+            app.saveCluster();
+        }
+    }
+    auto now = std::chrono::steady_clock::now();
+    std::string o = std::string("{\"ok\":") + (err.empty() ? "true" : "false") + (err.empty() ? "" : ",\"error\":" + jsonStr(err)) + (made.empty() ? "" : ",\"newKey\":" + jsonStr(made)) +
+                    ",\"name\":" + jsonStr(app.clName) + ",\"keySet\":" + (app.clKey.empty() ? "false" : "true") + ",\"network\":" + (app.fixedBind || app.access.network() ? "true" : "false") +
+                    ",\"failover\":" + (app.clFailover ? "true" : "false") + ",\"failAfter\":" + std::to_string(app.clFailAfter) + ",\"witness\":" + jsonStr(app.clWitness) +
+                    ",\"problem\":" + jsonStr(app.clProblem) + ",\"stations\":" + std::to_string(mine) + ",\"cores\":" + std::to_string(App::cores()) + ",\"peers\":[";
+    for (size_t i = 0; i < app.peers.size(); ++i) {
+        const App::Peer& pr = *app.peers[i];
+        o += std::string(i ? "," : "") + "{\"addr\":" + jsonStr(pr.addr) + ",\"name\":" + jsonStr(pr.name) + ",\"alive\":" + (pr.alive ? "true" : "false") + ",\"error\":" + jsonStr(pr.error) +
+             ",\"cores\":" + std::to_string(pr.cores) + ",\"quiet\":" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now - pr.lastOk).count()) + ",\"copies\":" + std::to_string(pr.copyHash.size()) + ",\"stations\":[";
+        for (size_t k = 0; k < pr.stations.size(); ++k) {
+            const App::RemoteStation& rs = pr.stations[k];
+            o += std::string(k ? "," : "") + "{\"id\":" + std::to_string(rs.id) + ",\"name\":" + jsonStr(rs.name) + ",\"running\":" + (rs.running && pr.alive ? "true" : "false") + (rs.from.empty() ? "" : ",\"from\":" + jsonStr(rs.from)) + "}";
+        }
+        o += "]}";
+    }
+    res.body = o + "]}";
+    return true;
+}
+
+// peer: the request came from another server of the group, signed; it is taken as an engineer's.
+static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool peer = false) {
     const std::string& p = req.path;
     bool local = false;
-    if (handleAccess(app, req, res, local)) return;
+    if (peer) {
+        res.headers.push_back({"Cache-Control", "no-store"});
+        if (p.compare(0, 9, "/cluster/") == 0) { handlePeer(app, req, res); return; }
+        if (p.compare(0, 5, "/api/") != 0 || p == "/api/access" || p == "/api/login" || p == "/api/logout" || p == "/api/cluster") { res.status = 404; res.body = "{\"error\":\"not found\"}"; return; }
+    } else if (handleAccess(app, req, res, local)) return;
     if (p.compare(0, 5, "/api/") != 0) { serveStatic(app, p, res); return; }
+    if (handleStations(app, req, res)) return;
+    if (handleCluster(app, req, res)) return;
 
     // Anything that changes settings must carry this header.  A page on
     // another site cannot add it without a cross-origin check we never grant.
@@ -563,7 +1137,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
             for (int b = 0; b < kBands; ++b) o += (b ? "," : "") + num(m.limitGr[k][b]);
             o += "],\"mb\":[";
             for (int b = 0; b < kBands; ++b) o += (b ? "," : "") + num(m.mbGainDb[k][b]);
-            o += "],\"loudM\":" + num(m.loudM[k]) + ",\"loudS\":" + num(m.loudS[k]) + ",\"tp\":" + num(toDb(m.truePeak[k])) + ",\"trim\":" + num(m.trimDb[k]) +
+            o += std::string("],\"off\":") + (app.chainOff[k] ? "true" : "false") + ",\"loudM\":" + num(m.loudM[k]) + ",\"loudS\":" + num(m.loudS[k]) + ",\"tp\":" + num(toDb(m.truePeak[k])) + ",\"trim\":" + num(m.trimDb[k]) +
                  ",\"speech\":" + (m.speech[k] ? "true" : "false") + ",\"speechProb\":" + num(m.speechProb[k]) + "}";
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
@@ -573,6 +1147,9 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
     } else if (p == "/api/audio") {
         std::string s = req.param("src");
         int src = s == "in" ? Engine::kInput : s == "stream" ? Engine::kStream : s == "dab" ? Engine::kDab : Engine::kFm;
+        if (s == "micmix") src = Engine::kMicMix;
+        else if (s.size() == 4 && s.compare(0, 3, "mic") == 0 && s[3] >= '1' && s[3] <= '4') src = Engine::kMic1 + (s[3] - '1');
+        else if (s.size() == 6 && s.compare(0, 5, "micin") == 0 && s[5] >= '1' && s[5] <= '4') src = Engine::kMicIn1 + (s[5] - '1');
         long long from = std::atoll(req.param("from").c_str());
         if (req.param("from").empty()) from = -1;
         std::vector<int16_t> pcm;
@@ -638,7 +1215,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
             static const char* ids[3] = {"fm", "dab", "stream"};
             for (int k = 0; k < 3; ++k)
                 o += std::string(k ? "," : "") + "{\"chain\":\"" + ids[k] + "\",\"set\":" + std::to_string(st.settings.chainSrc[k]) + ",\"now\":" + std::to_string(st.chainNow[k]) +
-                     ",\"level\":" + num(toDb(bm.chainInPeak[k])) + ",\"agc\":" + num(bm.chainAgcDb[k]) + "}";
+                     ",\"level\":" + num(toDb(bm.chainInPeak[k])) + ",\"agc\":" + num(bm.chainAgcDb[k]) + ",\"off\":" + (app.chainOff[k] ? "true" : "false") + "}";
         }
         o += "],\"events\":[";
         for (size_t i = 0; i < st.events.size(); ++i) o += (i ? "," : "") + jsonStr(st.events[i]);
@@ -668,6 +1245,9 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         app.nowPlaying = text.substr(0, 64);
         app.pushAndSave();
         res.body = "{\"ok\":true,\"radiotext\":" + jsonStr(app.nowPlaying.empty() ? app.base.rdsRt : app.nowPlaying) + "}";
+    } else if (p == "/api/schedule" && !isPost) {
+        std::lock_guard<std::mutex> g(app.mu);
+        res.body = app.schedJson();
     } else if (p == "/api/io" && !isPost) {
         // What is set up, with labels for the page and with passwords hidden.
         std::lock_guard<std::mutex> g(app.mu);
@@ -681,6 +1261,14 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
             safe = app.io.outputs[i];
             if (!checkOutput(app.io.outputs[i], label, safe, err)) label = "(not understood)";
             o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(safe) + ",\"label\":" + jsonStr(label) + "}";
+        }
+        o += "],\"mics\":[";
+        for (int i = 0; i < 4; ++i) {
+            int pick = 0;
+            std::string spec;
+            label.clear();
+            if (micEntry(app.io.mic[i], pick, spec) && !checkInput(spec, label, err)) label = spec;
+            o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(spec) + ",\"pick\":" + jsonStr(pick == 1 ? "R" : pick == 2 ? "LR" : "L") + ",\"label\":" + jsonStr(label) + "}";
         }
         o += "],\"route\":{\"fm\":" + jsonStr(app.io.route[0]) + ",\"dab\":" + jsonStr(app.io.route[1]) + ",\"stream\":" + jsonStr(app.io.route[2]) + "}";
         o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) +
@@ -711,6 +1299,78 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         res.type = "text/plain; charset=utf-8";
         res.headers.push_back({"Content-Disposition", "attachment; filename=\"" + file + ".preset\""});
         res.body = "# AirProc preset: " + name + "\n" + text;
+    } else if (p == "/api/mic/schema") {
+        static const MicParams fresh;
+        static const MicBankParams freshBank;
+        std::string o = "{\"count\":" + std::to_string(kMics) + ",\"latencyMs\":" + num(MicProcessor::kLatency / 48.0) + ",\"mic\":[";
+        bool first = true;
+        for (const MicDef& d : micDefs()) {
+            o += std::string(first ? "" : ",") + "{\"key\":" + jsonStr(d.key) + ",\"label\":" + jsonStr(d.label) + ",\"group\":" + jsonStr(d.group) + ",\"unit\":" + jsonStr(d.unit) +
+                 ",\"min\":" + num(d.min) + ",\"max\":" + num(d.max) + ",\"step\":" + num(d.step) + ",\"def\":" + num(d.get(fresh)) +
+                 ",\"bool\":" + (d.isBool ? "true" : "false") + ",\"sound\":" + (d.inPreset ? "true" : "false") + ",\"choices\":[";
+            for (size_t i = 0; i < d.choices.size(); ++i) o += (i ? "," : "") + jsonStr(d.choices[i]);
+            o += "]}";
+            first = false;
+        }
+        o += "],\"shared\":[";
+        first = true;
+        for (const MicSharedDef& d : micSharedDefs()) {
+            o += std::string(first ? "" : ",") + "{\"key\":" + jsonStr(d.key) + ",\"label\":" + jsonStr(d.label) + ",\"unit\":" + jsonStr(d.unit) + ",\"min\":" + num(d.min) +
+                 ",\"max\":" + num(d.max) + ",\"step\":" + num(d.step) + ",\"def\":" + num(d.get(freshBank)) + ",\"bool\":" + (d.isBool ? "true" : "false") + "}";
+            first = false;
+        }
+        res.body = o + "]}";
+    } else if (p == "/api/mic/state") {
+        std::lock_guard<std::mutex> g(app.mu);
+        std::string o = "{\"mics\":[";
+        for (int i = 0; i < kMics; ++i) {
+            o += std::string(i ? "," : "") + "{\"name\":" + jsonStr(app.mics.name[i]) + ",\"preset\":" + jsonStr(app.micPreset[i]) + ",\"modified\":" + (app.micTouched[i] ? "true" : "false");
+            std::string in;
+            bool ok = false, connected = false;
+            if (S && S->micSrc[i] >= 0) { const Session::MicSrc& ms = S->micSrcs[size_t(S->micSrc[i])]; in = ms.label; ok = ms.ok; connected = true; }
+            o += ",\"input\":" + jsonStr(in) + ",\"connected\":" + (connected ? "true" : "false") + ",\"inputOk\":" + (ok ? "true" : "false") + ",\"params\":{";
+            bool first = true;
+            for (const MicDef& d : micDefs()) { o += (first ? "" : ",") + jsonStr(d.key) + ":" + num(d.get(app.mics.mic[i])); first = false; }
+            o += "}}";
+        }
+        o += "],\"shared\":{";
+        bool first = true;
+        for (const MicSharedDef& d : micSharedDefs()) { o += (first ? "" : ",") + jsonStr(d.key) + ":" + num(d.get(app.mics)); first = false; }
+        o += "},\"factory\":[";
+        first = true;
+        for (const auto& f : micFactoryPresets()) { o += (first ? "" : ",") + jsonStr(f.first); first = false; }
+        o += "],\"presets\":[";
+        first = true;
+        for (const std::string& n : App::listFiles(app.micPresetDir(), ".voice")) { o += (first ? "" : ",") + jsonStr(n); first = false; }
+        o += "],\"sessions\":[";
+        first = true;
+        for (const std::string& n : App::listFiles(app.micSessionDir(), ".session")) { o += (first ? "" : ",") + jsonStr(n); first = false; }
+        res.body = o + "]}";
+    } else if (p == "/api/mic/meters") {
+        MicBankMeters m = app.engine->micMeters();
+        std::string o = "{\"mics\":[";
+        for (int i = 0; i < kMics; ++i) {
+            const MicMeters& a = m.mic[i];
+            o += std::string(i ? "," : "") + "{\"in\":" + num(toDb(a.inPeak)) + ",\"out\":" + num(toDb(a.outPeak)) + ",\"deess\":" + num(a.deessGr) + ",\"deessHz\":" + num(a.deessHz) +
+                 ",\"lev\":" + num(a.levGainDb) + ",\"lim\":" + num(a.limGr) + ",\"duck\":" + num(a.duckDb) + ",\"gate\":[";
+            for (int b = 0; b < kMicBands; ++b) o += (b ? "," : "") + num(a.gateGr[b]);
+            o += "],\"comp\":[";
+            for (int b = 0; b < kMicBands; ++b) o += (b ? "," : "") + num(a.compGr[b]);
+            o += "]}";
+        }
+        res.body = o + "],\"mix\":" + num(toDb(m.mixPeak)) + ",\"mixLim\":" + num(m.mixLimGr) + "}";
+    } else if (p == "/api/mic/preset/export") {
+        // Download a voice preset, or what microphone ?mic= is using now.
+        std::string name = cleanName(req.param("name")), text;
+        int mic = std::atoi(req.param("mic").c_str());
+        std::lock_guard<std::mutex> g(app.mu);
+        if (name.empty() && mic >= 1 && mic <= kMics) { name = app.mics.name[mic - 1].empty() ? "microphone " + std::to_string(mic) : cleanName(app.mics.name[mic - 1]); text = dumpMicPreset(app.mics.mic[mic - 1]); }
+        else if (name.empty() || !readFile(app.micPresetDir() + "/" + name + ".voice", text)) { res.status = 404; res.body = "{\"error\":\"no such preset\"}"; return; }
+        std::string file;
+        for (char ch : name) file += (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_') ? ch : '_';
+        res.type = "text/plain; charset=utf-8";
+        res.headers.push_back({"Content-Disposition", "attachment; filename=\"" + file + ".voice\""});
+        res.body = "# AirProc voice preset: " + name + "\n" + text;
     } else if (!isPost || !trusted) {
         res.status = 403;
         res.body = "{\"error\":\"not allowed\"}";
@@ -721,8 +1381,14 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         IoConfig next;
         next.load(req.body);
         std::string label, safe, err;
-        if (next.inputs.size() > 16 || next.outputs.size() > 16) err = "16 inputs and 16 outputs at most";
+        for (int i = 0; i < 4; ++i) if (!next.micGiven[i]) next.mic[i] = app.io.mic[i];      // an older page does not send them: they stay
+        if (next.inputs.size() > 16 || next.outputs.size() > 32) err = "16 inputs and 32 outputs at most";
         for (size_t i = 0; err.empty() && i < next.inputs.size(); ++i) checkInput(next.inputs[i], label, err);
+        for (int i = 0; err.empty() && i < 4; ++i) {
+            int pick = 0;
+            std::string spec;
+            if (!next.mic[i].empty() && (!micEntry(next.mic[i], pick, spec) || !checkInput(spec, label, err)) && err.empty()) err = "microphone " + std::to_string(i + 1) + ": no input given";
+        }
         for (size_t i = 0; err.empty() && i < next.outputs.size(); ++i) {
             std::string& spec = next.outputs[i];
             if (!checkOutput(spec, label, safe, err)) break;
@@ -834,11 +1500,70 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         if (!req.param("silenceSecs").empty()) s.silenceSecs = clampd(std::atof(req.param("silenceSecs").c_str()), 2, 120);
         if (!req.param("returnSecs").empty()) s.returnSecs = clampd(std::atof(req.param("returnSecs").c_str()), 1, 120);
         if (!req.param("force").empty()) s.force = std::atoi(req.param("force").c_str());
+        {   // off=fm|dab|stream with value=1|0: a chain nobody needs is not processed
+            std::string c = req.param("off");
+            int k = c == "fm" ? 0 : c == "dab" ? 1 : c == "stream" ? 2 : -1;
+            if (k >= 0) {
+                static const char* nm[3] = {"FM", "DAB", "Streaming"};
+                bool off = req.param("value") == "1";
+                if (off != app.chainOff[k]) app.events.add(0, std::string(nm[k]) + " processing switched " + (off ? "off" : "on"));
+                app.chainOff[k] = off;
+                app.engine->setChainOff(k, off);
+            }
+        }
         if (S) S->router.set(s);
         app.routing = s;
         app.routing.force = -1;                                // a hold does not outlive a restart
         app.saveRouting();
         res.body = "{\"ok\":true}";
+    } else if (p == "/api/mic/set") {
+        // Body: "mic2.gate.range=18" lines; also micN.name= and the shared mics.* settings.
+        std::lock_guard<std::mutex> g(app.mu);
+        int n = app.micLoad(req.body);
+        app.pushMics();
+        res.body = "{\"ok\":true,\"applied\":" + std::to_string(n) + "}";
+    } else if (p == "/api/mic/preset/save" || p == "/api/mic/preset/load" || p == "/api/mic/preset/import") {
+        std::string name = cleanName(req.param("name")), text;
+        int mic = std::atoi(req.param("mic").c_str());
+        std::lock_guard<std::mutex> g(app.mu);
+        bool factory = false;
+        for (const auto& f : micFactoryPresets()) if (f.first == name) { factory = true; text = f.second; }
+        bool ok = !name.empty();
+        if (p == "/api/mic/preset/import") {
+            MicParams probe;                                       // only a file with voice settings in it is taken
+            ok = ok && !factory && loadMicPreset(probe, req.body) >= 3 && writeFileAtomic(app.micPresetDir() + "/" + name + ".voice", dumpMicPreset(probe));
+            if (!ok) { res.body = "{\"ok\":false,\"error\":\"not a voice preset, or the name is taken by a built-in one\"}"; return; }
+        } else if (mic < 1 || mic > kMics) ok = false;
+        else if (p == "/api/mic/preset/save") {
+            ok = ok && !factory && writeFileAtomic(app.micPresetDir() + "/" + name + ".voice", dumpMicPreset(app.mics.mic[mic - 1]));
+            if (ok) { app.micPreset[mic - 1] = name; app.micTouched[mic - 1] = false; app.pushMics(); }
+        } else {
+            ok = ok && (factory || readFile(app.micPresetDir() + "/" + name + ".voice", text));
+            if (ok) {
+                loadMicPreset(app.mics.mic[mic - 1], text);
+                app.micPreset[mic - 1] = name; app.micTouched[mic - 1] = false;
+                app.pushMics();
+                app.events.add(0, "Microphone " + std::to_string(mic) + ": voice preset loaded: " + name);
+            }
+        }
+        res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"name\":" + jsonStr(name) + "}";
+    } else if (p == "/api/mic/session/save" || p == "/api/mic/session/load") {
+        // A session is all four microphones as they stand: names, voices, who leads, the mix.
+        std::string name = cleanName(req.param("name")), text;
+        std::lock_guard<std::mutex> g(app.mu);
+        bool ok = !name.empty();
+        if (p == "/api/mic/session/save") ok = ok && writeFileAtomic(app.micSessionDir() + "/" + name + ".session", app.micText());
+        else {
+            ok = ok && readFile(app.micSessionDir() + "/" + name + ".session", text);
+            if (ok) {
+                app.mics = MicBankParams();
+                app.micLoad(text);
+                for (bool& t : app.micTouched) t = false;
+                app.pushMics();
+                app.events.add(0, "Microphone session loaded: " + name);
+            }
+        }
+        res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"name\":" + jsonStr(name) + "}";
     } else if (p == "/api/set") {
         std::lock_guard<std::mutex> g(app.mu);
         int n = loadText(app.base, req.body);
@@ -853,16 +1578,16 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
     } else if (p == "/api/preset/load") {
         std::string name = cleanName(req.param("name")), text;
         std::lock_guard<std::mutex> g(app.mu);
-        bool ok = true;
-        if (name == "Factory default") {
-            Params fresh;                                          // keep the station identity
-            fresh.rdsPi = app.base.rdsPi; fresh.rdsPty = app.base.rdsPty; fresh.rdsPs = app.base.rdsPs; fresh.rdsRt = app.base.rdsRt;
-            app.base = fresh;
-        } else if (!name.empty() && readFile(app.presetDir() + "/" + name + ".preset", text)) {
-            loadText(app.base, text);
-        } else ok = false;
-        if (ok) { app.pushAndSave(); app.markPreset(name); app.events.add(0, "Preset loaded: " + name); }
+        bool ok = app.loadPresetNamed(name, "Preset loaded: ");
         res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+    } else if (p == "/api/schedule") {
+        std::lock_guard<std::mutex> g(app.mu);
+        if (isPost) {
+            app.schedLoad(req.body);
+            writeFileAtomic(app.dataDir + "/schedule.txt", app.schedText());
+            app.events.add(0, std::string("Preset schedule saved: ") + (app.schedOn ? "on, " : "off, ") + std::to_string(app.sched.size()) + (app.sched.size() == 1 ? " entry" : " entries"));
+        }
+        res.body = app.schedJson();
     } else if (p == "/api/preset/import") {
         // Body is one of our own preset files.  It is saved under the given
         // name and, with apply=1, put on air.  Station identity lines are ignored.
@@ -947,30 +1672,45 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
     AudioIo::Config ioCfg;
     ioCfg.backend = app.backend;
 
-    struct Planned { int kind; std::string name; LoopFile* loop; size_t idx; std::string spec; };       // kind: 0 file, 1 device, 2 network, 3 web
+    struct Planned { int kind; std::string name; LoopFile* loop; size_t idx; std::string spec; int mic = -1; };       // kind: 0 file, 1 device, 2 network, 3 web; mic = microphone source, -1 = a programme input
     std::vector<Planned> plan;
-    for (const std::string& spec : cfg.inputs) {
+    std::vector<std::pair<std::string, int>> wanted;
+    for (const std::string& spec : cfg.inputs) wanted.push_back({spec, -1});
+    for (int m = 0; m < 4; ++m) {
+        std::string spec;
+        if (cfg.mic[m].empty() || !micEntry(cfg.mic[m], s->micPick[m], spec)) continue;
+        for (size_t k = 0; k < s->micSrcs.size(); ++k) if (s->micSrcs[k].spec == spec) s->micSrc[m] = int(k);
+        if (s->micSrc[m] >= 0) continue;
+        s->micSrc[m] = int(s->micSrcs.size());
+        s->micSrcs.emplace_back();
+        s->micSrcs.back().spec = spec;
+        wanted.push_back({spec, s->micSrc[m]});
+    }
+    for (const auto& w : wanted) {
+        const std::string& spec = w.first;
+        size_t planned = plan.size();
+        struct Tag { std::vector<Planned>& plan; size_t from; int mic; ~Tag() { for (size_t i = from; i < plan.size(); ++i) plan[i].mic = mic; } } tag{plan, planned, w.second};
         if (!checkInput(spec, label, err)) { s->problems.push_back(err); continue; }
         if (spec.compare(0, 7, "device:") == 0) {
-            plan.push_back({1, "", nullptr, ioCfg.inDevices.size(), spec});
+            plan.push_back({1, "", nullptr, ioCfg.inDevices.size(), spec, -1});
             ioCfg.inDevices.push_back(spec.substr(7));
         } else if (NetSpec::isNet(spec)) {
             NetSpec ns;
             NetSpec::parse(spec, ns, err);
             std::unique_ptr<RtpReceiver> rx(new RtpReceiver(ns, cfg.netIface));
             if (!rx->start(err)) { s->problems.push_back(err); continue; }
-            plan.push_back({2, "", nullptr, s->netIns.size(), spec});
+            plan.push_back({2, "", nullptr, s->netIns.size(), spec, -1});
             s->netIns.push_back(std::move(rx));
         } else if (WebStreamIn::isWeb(spec)) {
             if (!app.ffmpegOk) s->problems.push_back(label + " needs ffmpeg, which was not found");
-            plan.push_back({3, "", nullptr, s->webIns.size(), spec});
+            plan.push_back({3, "", nullptr, s->webIns.size(), spec, -1});
             s->webIns.emplace_back(new WebStreamIn(spec, app.ffmpeg));
         } else {
             std::string path = spec.compare(0, 5, "file:") == 0 ? spec.substr(5) : spec;
             s->loops.emplace_back();
             if (!decodeFile(path, s->loops.back().l, s->loops.back().r, err, size_t(48000) * 60 * 20)) { s->problems.push_back(err); s->loops.pop_back(); continue; }
             if (!err.empty()) s->problems.push_back(err + " (20 minutes at most; use the backup folder for long audio)");
-            plan.push_back({0, label, &s->loops.back(), 0, spec});
+            plan.push_back({0, label, &s->loops.back(), 0, spec, -1});
         }
     }
 
@@ -1012,26 +1752,38 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
 
     for (const Planned& pl : plan) {
         Session* S = s.get();
-        s->inSpecs.push_back(pl.spec);
         size_t idx = pl.idx;
+        std::string name, kind = "net";
+        std::function<bool(float*, float*, size_t)> pull;
         if (pl.kind == 3) {
             WebStreamIn* w = S->webIns[idx].get();
             w->start();
-            s->router.add(w->label(), "net", [w](float* l, float* r, size_t n) { return w->pull(l, r, n); });
+            name = w->label();
+            pull = [w](float* l, float* r, size_t n) { return w->pull(l, r, n); };
         } else if (pl.kind == 2) {
             RtpReceiver* rx = S->netIns[idx].get();
-            s->router.add(rx->spec().label, "net", [rx](float* l, float* r, size_t n) { return rx->pull(l, r, n); });
+            name = rx->spec().label;
+            pull = [rx](float* l, float* r, size_t n) { return rx->pull(l, r, n); };
         } else if (pl.kind == 1) {
-            s->router.add(S->io.captureName(idx), "device", [S, idx](float* l, float* r, size_t n) { return S->io.readCapture(idx, l, r, n); });
+            name = S->io.captureName(idx); kind = "device";
+            pull = [S, idx](float* l, float* r, size_t n) { return S->io.readCapture(idx, l, r, n); };
         } else {
             LoopFile* f = pl.loop;
-            s->router.add(pl.name, "file", [f](float* l, float* r, size_t n) {
+            name = pl.name; kind = "file";
+            pull = [f](float* l, float* r, size_t n) {
                 for (size_t i = 0; i < n; ++i) {
                     l[i] = f->l[f->pos]; r[i] = f->r[f->pos];
                     if (++f->pos >= f->l.size()) f->pos = 0;
                 }
                 return true;
-            });
+            };
+        }
+        if (pl.mic >= 0) {
+            S->micSrcs[size_t(pl.mic)].label = name;
+            S->micSrcs[size_t(pl.mic)].pull = pull;
+        } else {
+            s->inSpecs.push_back(pl.spec);
+            s->router.add(name, kind, pull);
         }
     }
     if (!cfg.backupDir.empty()) {
@@ -1042,6 +1794,224 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
     for (const std::string& pr : s->problems) std::fprintf(stderr, "PROBLEM: %s\n", pr.c_str());
     std::fflush(stdout);
     return s;
+}
+
+// Where a request goes.
+//   /api/...           this station
+//   /s/3/api/...       station 3 on this server (a copy of the program on this computer)
+//   /n/0/s/3/api/...   the same, on the first of the other servers; sent on signed with the group key
+//   /c/...             what another server sends: any of the above, signed
+// Every request from a browser is checked here (login, view-only) before it goes anywhere.
+static void route(App& app, const HttpRequest& rq, HttpResponse& rs, bool peer) {
+    const std::string& p = rq.path;
+    if (p.compare(0, 3, "/c/") == 0) {
+        std::string key;
+        { std::lock_guard<std::mutex> g(app.clMu); key = app.clKey; }
+        std::string why = peer || app.child ? "not allowed" : app.clVerify.check(key, rq);
+        if (!why.empty()) { rs.status = 403; rs.body = "{\"ok\":false,\"error\":" + jsonStr(why) + "}"; return; }
+        HttpRequest inner = rq;
+        inner.path = p.substr(2);
+        inner.headers["x-airproc"] = "1";
+        route(app, inner, rs, true);
+        return;
+    }
+    size_t cut = 0;
+    if (p.compare(0, 3, "/n/") == 0 && (cut = p.find('/', 3)) != std::string::npos) {
+        if (peer || app.child) { rs.status = 404; rs.body = "{\"error\":\"not found\"}"; return; }       // never passed on twice
+        size_t idx = size_t(std::atoi(p.substr(3, cut - 3).c_str()));
+        std::string rest = p.substr(cut);
+        HttpRequest check = rq;
+        check.path = rest;
+        size_t c2 = 0;
+        if (rest.compare(0, 3, "/s/") == 0 && (c2 = rest.find('/', 3)) != std::string::npos) check.path = rest.substr(c2);
+        const std::string& ap = check.path;
+        if (ap.compare(0, 5, "/api/") != 0 || ap == "/api/access" || ap == "/api/login" || ap == "/api/logout" || ap == "/api/cluster") { rs.status = 404; rs.body = "{\"error\":\"not found\"}"; return; }
+        bool local = false;
+        if (handleAccess(app, check, rs, local)) return;
+        std::shared_ptr<App::Peer> to;
+        std::string key;
+        {
+            std::lock_guard<std::mutex> g(app.clMu);
+            if (idx < app.peers.size()) to = app.peers[idx];
+            key = app.clKey;
+        }
+        if (!to || key.empty()) { rs.status = 404; rs.body = "{\"error\":\"no such server\"}"; return; }
+        if (rq.body.size() > (4u << 20)) { rs.body = "{\"ok\":false,\"error\":\"A file this large is sent on that server's own page.\"}"; return; }
+        if (!forwardTo(to->host, to->port, rq, "/c" + rest, rs, key)) { rs.status = 503; rs.body = "{\"error\":\"that server is not answering\"}"; }
+        return;
+    }
+    int id = 0;
+    if (p.compare(0, 3, "/s/") == 0 && (cut = p.find('/', 3)) != std::string::npos) id = std::atoi(p.substr(3, cut - 3).c_str());
+    if (id < 1) { handle(app, rq, rs, peer); return; }
+    HttpRequest inner = rq;
+    inner.path = p.substr(cut);
+    const std::string& ip = inner.path;
+    if (id == 1 || ip.compare(0, 5, "/api/") != 0 || ip == "/api/access" || ip == "/api/login" || ip == "/api/logout" || ip == "/api/cluster" || ip.compare(0, 13, "/api/stations") == 0) { handle(app, inner, rs, peer); return; }
+    bool local = false;
+    if (!peer && handleAccess(app, inner, rs, local)) return;
+    int port = 0;
+    {
+        std::lock_guard<std::mutex> g(app.stMu);
+        for (const App::Station& st : app.stations) if (st.id == id) port = app.stationPort(id);
+        for (const App::Guest& gs : app.guests) if (App::kGuestBase + 1 + gs.slot == id) port = app.guestPort(gs.slot);
+    }
+    if (!port) { rs.status = 404; rs.body = "{\"error\":\"no such station\"}"; return; }
+    if (!forwardTo("127.0.0.1", port, inner, inner.path, rs)) { rs.status = 503; rs.body = "{\"error\":\"that station is not answering\"}"; }
+}
+
+// Once a second: asks every other server of the group how it is, keeps
+// copies of their stations' settings, and when one has been silent for long
+// enough starts its stations here.  They stop here again once it is back.
+static void clusterTick(App& app) {
+    std::vector<std::shared_ptr<App::Peer>> peers;
+    std::string key, me, witness;
+    bool failover;
+    int failAfter;
+    {
+        std::lock_guard<std::mutex> g(app.clMu);
+        peers = app.peers; key = app.clKey; me = app.clName; witness = app.clWitness; failover = app.clFailover; failAfter = app.clFailAfter;
+    }
+    if (key.empty() || peers.empty()) {
+        std::lock_guard<std::mutex> g(app.stMu);
+        if (!app.guests.empty()) app.guests.clear();
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    std::vector<std::thread> asks;
+    for (auto& pr : peers)
+        asks.emplace_back([&app, pr, key, failover, now] {
+            std::vector<std::pair<std::string, std::string>> h;
+            cluster::signHeaders(key, "GET", "/c/cluster/hello", "", h);
+            cluster::Reply r;
+            bool got = cluster::call(pr->host, pr->port, "GET", "/c/cluster/hello", h, "", r, 1500);
+            std::string err, name;
+            std::vector<App::RemoteStation> list;
+            int cores = 1;
+            if (!got) err = "It does not answer.";
+            else if (r.status != 200 || cluster::jsonField(r.body, "ok") != "true") {
+                std::string why = cluster::jsonField(r.body, "error");
+                if (why == "wrong key") err = "Its group key is not the same as this server's.";
+                else if (why.compare(0, 6, "clock ") == 0) err = "Its clock and this server's are " + std::to_string(std::abs(std::atoi(why.c_str() + 6))) + " seconds apart. They must be within " + std::to_string(cluster::Verifier::kWindow) + ".";
+                else if (why == "this server is not in a group") err = "It has no group key yet.";
+                else if (r.status == 401 || r.status == 404 || r.body.find("login") != std::string::npos) err = "It answers, but is not AirProc with groups (an older version?).";
+                else err = "It refused: " + (why.empty() ? "HTTP " + std::to_string(r.status) : why);
+            } else {
+                name = App::stationName(cluster::jsonField(r.body, "server"));
+                cores = std::max(1, std::atoi(cluster::jsonField(r.body, "cores").c_str()));
+                list = parseStations(r.body);
+            }
+            bool ok = err.empty(), wantCopies = false;
+            std::vector<int> ids;
+            {
+                std::lock_guard<std::mutex> g(app.clMu);
+                pr->error = err;
+                if (ok) {
+                    if (!pr->alive) pr->aliveSince = now;
+                    pr->alive = true; pr->lastOk = now; pr->name = name.empty() ? pr->addr : name; pr->cores = cores; pr->stations = list;
+                    if (failover && (pr->lastCopy == std::chrono::steady_clock::time_point() || now - pr->lastCopy > std::chrono::seconds(20))) {
+                        pr->lastCopy = now;
+                        wantCopies = true;
+                        for (const auto& st : list) if (st.from.empty()) ids.push_back(st.id);
+                    }
+                } else pr->alive = false;
+            }
+            if (!wantCopies) return;
+            // its stations' settings, sealed as they came: nothing is opened until it is needed
+            std::string dir = app.standbyDir(*pr), index = "name|" + name + "\n";
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::path(dir), ec);
+            for (const auto& st : list) if (st.from.empty()) index += std::to_string(st.id) + "|" + st.name + "\n";
+            std::string had;
+            if (!readFile(dir + "/stations.txt", had) || had != index) writeFileAtomic(dir + "/stations.txt", index);
+            for (int id : ids) {
+                std::string target = "/c/cluster/copy?id=" + std::to_string(id), plain;
+                std::vector<std::pair<std::string, std::string>> h2;
+                cluster::signHeaders(key, "GET", target, "", h2);
+                cluster::Reply c;
+                if (!cluster::call(pr->host, pr->port, "GET", target, h2, "", c, 8000) || c.status != 200 || !cluster::unseal(key, c.body, plain)) continue;
+                std::string hash = auth::hex(auth::sha256(plain));
+                std::lock_guard<std::mutex> g(app.clMu);
+                if (pr->copyHash[id] == hash) continue;
+                if (writeFileAtomic(dir + "/station-" + std::to_string(id) + ".copy", c.body)) pr->copyHash[id] = hash;
+            }
+        });
+    for (auto& t : asks) t.join();
+
+    // ---- who is away, and is it for this server to step in? ----
+    struct Start { std::shared_ptr<App::Peer> home; App::RemoteStation st; };
+    std::vector<Start> starts;
+    std::vector<std::string> back;                       // addresses of servers that are answering again
+    bool anyDown = false;
+    {
+        std::lock_guard<std::mutex> g(app.clMu);
+        std::vector<std::string> names = {me};
+        for (auto& pr : peers) if (pr->alive) names.push_back(pr->name);
+        std::sort(names.begin(), names.end());
+        for (auto& pr : peers) {
+            bool down = !pr->alive && now - pr->lastOk > std::chrono::seconds(failAfter);
+            if (down && !pr->toldDown) { pr->toldDown = true; app.events.add(2, "The server \"" + (pr->name.empty() ? pr->addr : pr->name) + "\" is not answering"); }
+            if (pr->alive && pr->toldDown && now - pr->aliveSince > std::chrono::seconds(5)) { pr->toldDown = false; app.events.add(0, "The server \"" + pr->name + "\" is answering again"); }
+            if (pr->alive && now - pr->aliveSince > std::chrono::seconds(5)) back.push_back(pr->addr);
+            if (!down || !failover) continue;
+            anyDown = true;
+            // Shared out in turn among the servers still up, in name order, so each of them works out the same answer.
+            std::vector<App::RemoteStation> own;
+            for (const auto& st : pr->stations) if (st.from.empty()) own.push_back(st);
+            std::sort(own.begin(), own.end(), [](const App::RemoteStation& a, const App::RemoteStation& b) { return a.id < b.id; });
+            for (size_t i = 0; i < own.size(); ++i) if (names[i % names.size()] == me) starts.push_back({pr, own[i]});
+        }
+        // More than half of the group must be in sight, or this server may be the one that is cut off.
+        size_t total = peers.size() + 1, up = names.size();
+        if (total > 2 && up * 2 <= total) starts.clear();
+    }
+    if (anyDown && !starts.empty() && peers.size() == 1 && !witness.empty()) {
+        // Two servers cannot tell "it has stopped" from "the cable between us is out".  A third address that
+        // answers shows this server is still on the network.
+        std::string h; int pt = 0;
+        sock_t c = cluster::splitAddr(witness, h, pt) ? cluster::connectTo(h, pt, 1000) : kBadSock;
+        if (c == kBadSock) starts.clear(); else closeSock(c);
+    }
+    std::lock_guard<std::mutex> g(app.stMu);
+    for (size_t i = 0; i < app.guests.size(); ) {
+        bool home = false, known = false;
+        for (const auto& a : back) if (a == app.guests[i].homeAddr) home = true;
+        for (const auto& pr : peers) if (pr->addr == app.guests[i].homeAddr) known = true;
+        if (home || !known || !failover) {
+            app.events.add(0, home ? "The server \"" + app.guests[i].homeName + "\" is back: its station \"" + app.guests[i].name + "\" has stopped here" : "Station \"" + app.guests[i].name + "\" of another server has stopped here");
+            app.guests.erase(app.guests.begin() + long(i));
+        } else ++i;
+    }
+    for (const Start& s : starts) {
+        bool have = false;
+        bool used[App::kGuestMax] = {};
+        for (const App::Guest& gs : app.guests) { used[gs.slot] = true; if (gs.homeAddr == s.home->addr && gs.homeId == s.st.id) have = true; }
+        if (have) continue;
+        int slot = 0;
+        while (slot < App::kGuestMax && used[slot]) ++slot;
+        std::string sealed, plain, who = s.home->name.empty() ? s.home->addr : s.home->name;
+        cluster::Files files;
+        bool told;
+        { std::lock_guard<std::mutex> g2(app.clMuTold); told = s.home->toldNoCopy[s.st.id]; s.home->toldNoCopy[s.st.id] = true; }
+        if (slot >= App::kGuestMax) { if (!told) app.events.add(2, "The server \"" + who + "\" is away and there is no room here for its station \"" + s.st.name + "\""); continue; }
+        if (!readFile(app.standbyDir(*s.home) + "/station-" + std::to_string(s.st.id) + ".copy", sealed) || !cluster::unseal(key, sealed, plain) || !cluster::unpack(plain, files)) {
+            if (!told) app.events.add(2, "The server \"" + who + "\" is away, and there is no copy here of the settings of its station \"" + s.st.name + "\"");
+            continue;
+        }
+        App::Guest gs;
+        gs.slot = slot; gs.homeId = s.st.id; gs.homeAddr = s.home->addr; gs.homeName = who; gs.name = s.st.name;
+        gs.dir = app.dataDir + "/takeover/" + App::addrDir(s.home->addr) + "-station-" + std::to_string(s.st.id) + "-" + std::to_string(static_cast<long long>(std::time(nullptr)));
+        std::error_code ec;
+        for (const auto& f : files) {
+            std::filesystem::path to = std::filesystem::path(gs.dir) / f.first;
+            std::filesystem::create_directories(to.parent_path(), ec);
+            writeFileAtomic(to.string(), f.second);
+        }
+        ++gs.starts;
+        app.startCopy(gs.proc, app.guestPort(slot), gs.dir);
+        app.events.add(2, "The server \"" + who + "\" is not answering. Its station \"" + s.st.name + "\" now runs here");
+        { std::lock_guard<std::mutex> g2(app.clMuTold); s.home->toldNoCopy[s.st.id] = false; }
+        app.guests.push_back(std::move(gs));
+    }
 }
 
 int main(int argc, char** argv) {
@@ -1069,6 +2039,7 @@ int main(int argc, char** argv) {
         if (!ec) self = link.string();
         ec.clear();
 #endif
+        app.selfPath = self;
         exeDir = std::filesystem::weakly_canonical(std::filesystem::absolute(std::filesystem::path(self), ec), ec).parent_path();
         if (!ec && std::filesystem::exists(exeDir / "web" / "index.html", ec)) app.webDir = (exeDir / "web").string();
     }
@@ -1095,6 +2066,7 @@ int main(int argc, char** argv) {
         if (a == "--input") { cli.inputs.push_back(val()); cliIo = true; }
         else if (a == "--in-device") { cli.inputs.push_back("device:" + val()); cliIo = true; }
         else if (a == "--backup-dir") { cli.backupDir = val(); cliIo = true; }
+        else if (a.size() == 6 && a.compare(0, 5, "--mic") == 0 && a[5] >= '1' && a[5] <= '4') { cli.mic[a[5] - '1'] = val(); cliIo = true; }
         else if (a == "--output") { cli.outputs.push_back(val()); cliIo = true; }
         else if (a == "--out-device") { legacyOut = val(); cliIo = true; }
         else if (a == "--out-source") legacySource = val();
@@ -1110,6 +2082,7 @@ int main(int argc, char** argv) {
         else if (a == "--audio-backend") app.backend = val();
         else if (a == "--list-devices") listOnly = true;
         else if (a == "--open") openPage = true;
+        else if (a == "--child") { app.child = true; openPage = false; }
         else if (a == "--port") port = std::atoi(val().c_str());
         else if (a == "--bind") { bind = val(); app.fixedBind = true; }
         else if (a == "--web") app.webDir = val();
@@ -1131,6 +2104,8 @@ int main(int argc, char** argv) {
                       "  --input http(s)://...       a web stream (needs ffmpeg)\n"
                       "  --input <file>              a WAV, MP3 or FLAC file played in a loop\n"
                       "  --backup-dir <folder>       audio files played in name order when every input is silent\n"
+                      "  --mic1 .. --mic4 <input>    a microphone for the microphone chain: any input as above; put L; R; or LR;\n"
+                      "                              in front to pick a channel (--mic2 \"R;device:Desk\")\n"
                       "  --silence-db -50  --silence-secs 10  --return-secs 5\n"
                       "\n"
                       "Outputs, any number.  Each carries one of the processed signals.\n"
@@ -1164,11 +2139,14 @@ int main(int argc, char** argv) {
         std::error_code ec;
         namespace fs = std::filesystem;
         std::filesystem::create_directories(std::filesystem::path(app.presetDir()), ec);
+        std::filesystem::create_directories(std::filesystem::path(app.micPresetDir()), ec);
+        std::filesystem::create_directories(std::filesystem::path(app.micSessionDir()), ec);
     }
     app.secrets.open(app.dataDir, app.dataDir == defaultDataDir ? std::string() : app.dataDir);
     std::string saved;
     if (readFile(app.dataDir + "/state.txt", saved)) loadText(app.base, saved);
     app.loadPresetMark();
+    { std::string text; if (readFile(app.dataDir + "/schedule.txt", text)) app.schedLoad(text); }
     {
         std::string text;
         if (readFile(app.dataDir + "/routing.txt", text)) {
@@ -1180,6 +2158,7 @@ int main(int argc, char** argv) {
                 double v = std::atof(line.c_str() + eq + 1);
                 std::string k = line.substr(0, eq);
                 if (k == "silenceDb") app.routing.silenceDb = v; else if (k == "silenceSecs") app.routing.silenceSecs = v; else if (k == "returnSecs") app.routing.returnSecs = v;
+                else if (k == "off.fm") app.chainOff[0] = v > 0.5; else if (k == "off.dab") app.chainOff[1] = v > 0.5; else if (k == "off.stream") app.chainOff[2] = v > 0.5;
             }
         }
         if (optSilenceDb <= 0) app.routing.silenceDb = optSilenceDb;
@@ -1191,7 +2170,7 @@ int main(int argc, char** argv) {
     // the page last saved, else just the default sound output.
     if (cliIo) app.io = cli;
     else if (readFile(app.dataDir + "/io.txt", saved)) { app.io.load(saved); app.loadIoSecrets(); }
-    else app.io.outputs.push_back("fm:default");
+    else if (!app.child) app.io.outputs.push_back("fm:default");     // a new extra station plays nowhere until it is set up
 
     if (app.ffmpeg.empty()) {                                      // a copy beside the program wins
         std::error_code ec;
@@ -1210,13 +2189,22 @@ int main(int argc, char** argv) {
 
     Engine engine(app.base);
     app.engine = &engine;
+    for (int k = 0; k < 3; ++k) engine.setChainOff(k, app.chainOff[k]);
+    {
+        std::string text;
+        if (readFile(app.dataDir + "/mics.txt", text)) {
+            app.micLoad(text);
+            for (int i = 0; i < kMics; ++i) app.micTouched[i] = text.find("mic" + std::to_string(i + 1) + ".touched=1") != std::string::npos;
+        }
+        engine.setMicParams(app.mics);
+    }
 
     app.port = port;
     app.access.open(app.dataDir);
     if (!app.fixedBind && app.access.network()) bind = "0.0.0.0";
     HttpServer http;
     http.bodyLimit = [&app](const HttpRequest& rq) { return uploadLimit(app, rq); };
-    auto onRequest = [&app](const HttpRequest& rq, HttpResponse& rs) { handle(app, rq, rs); };
+    auto onRequest = [&app](const HttpRequest& rq, HttpResponse& rs) { route(app, rq, rs, false); };
     if (!http.start(bind, port, onRequest)) {
         if (openPage) {                                            // opened a second time: show the page of the one that is running
             std::printf("AirProc is already running. Opening its page.\n");
@@ -1244,6 +2232,36 @@ int main(int argc, char** argv) {
                 std::fflush(stdout);
             }
         }).detach();
+    if (app.child) {
+        // One of several stations: stop when the first station's copy does (it holds the other end of our input).
+        std::thread([] { char b[64]; while (std::fread(b, 1, sizeof b, stdin) > 0) {} std::_Exit(0); }).detach();
+    } else {
+        // Start the other stations, and start any of them again if it stops.
+        {
+            std::lock_guard<std::mutex> g(app.stMu);
+            app.loadStations();
+            for (App::Station& st : app.stations) app.startStation(st);
+        }
+        { std::lock_guard<std::mutex> g(app.clMu); app.loadCluster(); }
+        std::thread([&app] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); clusterTick(app); } }).detach();
+        std::thread([&app] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::seconds(3));
+                std::lock_guard<std::mutex> g(app.stMu);
+                for (App::Station& st : app.stations)
+                    if (!st.proc || !st.proc->alive()) {
+                        app.events.add(st.starts > 1 ? 2 : 1, "Station \"" + st.name + "\" had stopped and is being started again");
+                        app.startStation(st);
+                    }
+                for (App::Guest& gs : app.guests)
+                    if (!gs.proc || !gs.proc->alive()) {
+                        if (gs.starts++ == 1) app.events.add(2, "Station \"" + gs.name + "\" (here while its server is away) had stopped and is being started again");
+                        app.startCopy(gs.proc, app.guestPort(gs.slot), gs.dir);
+                    }
+            }
+        }).detach();
+    }
+    if (!app.child)
     std::printf("AirProc running.  Tuning interface: http://%s:%d/\nsettings in %s\n", bind == "0.0.0.0" ? "127.0.0.1" : bind.c_str(), port, app.dataDir.c_str());
     if (bind != "127.0.0.1") {
         std::string ip = primaryAddress();
@@ -1275,6 +2293,7 @@ int main(int argc, char** argv) {
         auto lastNote = std::chrono::steady_clock::now() - std::chrono::minutes(5);
         for (;;) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
+            app.schedTick();
             double cpu = 0;
             BlockMeters m = app.engine->meters(cpu);
             insight::Point pt;
@@ -1386,11 +2405,29 @@ int main(int argc, char** argv) {
             S.router.process(l.data(), r.data(), blk);
             const float *cl[3], *cr[3];
             for (int k = 0; k < 3; ++k) S.router.chainFeed(k, l.data(), r.data(), blk, cl[k], cr[k]);
+            for (Session::MicSrc& ms : S.micSrcs) {
+                ms.l.resize(blk); ms.r.resize(blk);
+                ms.ok = ms.pull && ms.pull(ms.l.data(), ms.r.data(), blk);
+                if (!ms.ok) { std::fill(ms.l.begin(), ms.l.end(), 0.0f); std::fill(ms.r.begin(), ms.r.end(), 0.0f); }
+            }
+            const float* micIn[4];
+            for (int m = 0; m < 4; ++m) {
+                micIn[m] = nullptr;
+                if (S.micSrc[m] < 0) continue;
+                Session::MicSrc& ms = S.micSrcs[size_t(S.micSrc[m])];
+                if (S.micPick[m] == 2) {
+                    S.micBuf[m].resize(blk);
+                    for (size_t i = 0; i < blk; ++i) S.micBuf[m][i] = 0.5f * (ms.l[i] + ms.r[i]);
+                    micIn[m] = S.micBuf[m].data();
+                } else micIn[m] = S.micPick[m] == 1 ? ms.r.data() : ms.l.data();
+            }
+            engine.processMics(micIn, blk, out);
             engine.process(cl, cr, blk, out);
             S.io.write(out);
             auto stereo = [&](int source) {
-                const std::vector<float>& L = source == AudioIo::kStream ? out.streamL : source == AudioIo::kDab ? out.dabL : out.monL;
-                const std::vector<float>& R = source == AudioIo::kStream ? out.streamR : source == AudioIo::kDab ? out.dabR : out.monR;
+                const std::vector<float> *pl, *pr;
+                AudioIo::stereoOf(out, source, pl, pr);
+                const std::vector<float> &L = *pl, &R = *pr;
                 net.resize(L.size() * 2);
                 for (size_t i = 0; i < L.size(); ++i) { net[2 * i] = L[i]; net[2 * i + 1] = R[i]; }
             };

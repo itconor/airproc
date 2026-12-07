@@ -1,6 +1,7 @@
 // Self-test on synthetic signals.  Exit code 0 only if every check passes.
 #include "airproc/processor.h"
 #include "airproc/sts_import.h"
+#include "airproc/mic.h"
 #include "analysis.h"
 #include <cstdio>
 #include <random>
@@ -343,6 +344,188 @@ int main() {
         }
         check("speech detector: syllables with gaps", sp.speech() && sp.probability() > 0.65, "probability %.2f", sp.probability());
         check("speech detector: steady music-like mix", !mu.speech() && mu.probability() < 0.35, "probability %.2f", mu.probability());
+    }
+
+
+    // ---- microphone chain ----
+    {
+        const int lat = MicProcessor::kLatency;
+        auto flat = [] {
+            MicParams p;
+            p.hpfOn = p.deessOn = p.gateOn = p.eq1On = p.dynOn = p.eq2On = p.limOn = false;
+            p.lev.enabled = false;
+            return p;
+        };
+        auto run = [](const MicParams& p, std::vector<float> x, MicMeters* last = nullptr) {
+            MicProcessor mp;
+            mp.update(p);
+            MicMeters m;
+            for (size_t i = 0; i < x.size(); i += 480) mp.process(x.data() + i, std::min<size_t>(480, x.size() - i), m);
+            if (last) *last = m;
+            return x;
+        };
+        auto gainAt = [&](const MicParams& p, double f, double amp = 0.1) {
+            auto y = run(p, sine(48000, f, amp, 1.0));
+            return linToDb(std::abs(analysis::tone(y, 48000, f, 24000)) / amp);
+        };
+        std::mt19937 rng(11);
+        std::normal_distribution<float> nd(0, 1);
+
+        {   // everything off: the input comes out untouched, 3.5 ms later
+            std::vector<float> x(48000);
+            for (float& v : x) v = 0.1f * nd(rng);
+            auto y = run(flat(), x);
+            double worst = 0;
+            for (size_t i = size_t(lat); i < x.size(); ++i) worst = std::max(worst, double(std::fabs(y[i] - x[i - size_t(lat)])));
+            check("mic: all off is a plain delay", worst < 1e-6 && lat == 167, "worst error %.2g, %.0f samples", worst, double(lat));
+            MicParams off = flat(); off.on = false;
+            check("mic: off is silent", analysis::peak(run(off, x), 4800) < 1e-6, "peak %.2g", analysis::peak(run(off, x), 4800));
+            MicParams by; by.bypass = true; by.gainDb = 12;
+            auto z = run(by, x);
+            worst = 0;
+            for (size_t i = size_t(lat); i < x.size(); ++i) worst = std::max(worst, double(std::fabs(z[i] - x[i - size_t(lat)])));
+            check("mic: bypass is the input with the same delay", worst < 1e-6, "worst error %.2g", worst);
+        }
+        {   // EQ shapes
+            MicParams p = flat(); p.eq1On = true;
+            p.eq1[1] = {0, 1000, 6, 1.0};
+            double at = gainAt(p, 1000), far = gainAt(p, 60);
+            p = flat(); p.eq2On = true;
+            p.eq2[0] = {1, 200, 6, 0.7}; p.eq2[3] = {2, 6000, -4, 0.7};
+            double lo = gainAt(p, 30), mid = gainAt(p, 1000), hi = gainAt(p, 18000);
+            check("mic: EQ bell", std::fabs(at - 6) < 0.05 && std::fabs(far) < 0.1, "%.2f dB at 1 kHz, %.2f dB at 60 Hz", at, far);
+            check("mic: EQ shelves", std::fabs(lo - 6) < 0.2 && std::fabs(mid) < 0.5 && std::fabs(hi + 4) < 0.2, "low %.2f dB, high %.2f dB", lo, hi);
+            p = flat(); p.hpfOn = true; p.hpfHz = 80;
+            double cut = gainAt(p, 40), keep = gainAt(p, 200);
+            check("mic: high-pass", cut < -22 && std::fabs(keep) < 0.2, "%.1f dB at 40 Hz, %.2f dB at 200 Hz", cut, keep);
+        }
+        {   // gate
+            MicParams p = flat(); p.gateOn = true;
+            double worst = 0;
+            for (double f : {100.0, 200.0, 1000.0, 3000.0, 8000.0}) worst = std::max(worst, std::fabs(gainAt(p, f, 0.3)));
+            check("mic: open gate is flat", worst < 0.05, "worst error %.3f dB", worst);
+            std::vector<float> q(48000);
+            for (float& v : q) v = 0.0003f * nd(rng);
+            double shut = analysis::rmsDb(run(p, q), 24000) - analysis::rmsDb(q, 24000);
+            check("mic: shut gate takes off its range", std::fabs(shut + 18) < 1.0, "%.1f dB (range 18)", shut);
+            std::vector<float> b(48000, 0.0f);                       // silence, then a word starts
+            for (size_t i = 24000; i < b.size(); ++i) b[i] = float(0.3 * std::sin(2 * kPi * 1000 * double(i - 24000) / 48000.0));
+            auto y = run(p, b);
+            MicParams open = p; open.gateRangeDb = 0;                 // the same filters with nothing taken off
+            auto ref = run(open, b);
+            double ein = 0, eout = 0;
+            for (size_t i = 24000; i < 24048; ++i) { ein += double(ref[i + size_t(lat)]) * ref[i + size_t(lat)]; eout += double(y[i + size_t(lat)]) * y[i + size_t(lat)]; }
+            check("mic: gate does not clip the start of a word", std::fabs(10 * std::log10(eout / ein)) < 0.5, "first millisecond %.2f dB", 10 * std::log10(eout / ein));
+            auto hum = sine(48000, 60, 0.1, 1.0);                     // a table bump: plenty of low, nothing else
+            double slave = analysis::rmsDb(run(p, hum), 24000) - analysis::rmsDb(hum, 24000);
+            p.gateMode[0] = 1;
+            double alone = analysis::rmsDb(run(p, hum), 24000) - analysis::rmsDb(hum, 24000);
+            check("mic: a slave low band does not open the gate", slave < -15 && std::fabs(alone) < 0.3, "slave %.1f dB, alone %.2f dB", slave, alone);
+        }
+        {   // de-esser
+            MicParams p = flat(); p.deessOn = true;
+            std::vector<float> x(48000);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.03 * std::sin(2 * kPi * 300 * double(i) / 48000.0) + 0.2 * std::sin(2 * kPi * 7000 * double(i) / 48000.0));
+            MicMeters m;
+            auto y = run(p, x, &m);
+            double ess = linToDb(std::abs(analysis::tone(y, 48000, 7000, 24000)) / 0.2), body = linToDb(std::abs(analysis::tone(y, 48000, 300, 24000)) / 0.03);
+            check("mic: de-esser takes down an \"s\"", ess < -6 && ess > -8.5 && std::fabs(body) < 0.3, "7 kHz %.1f dB, 300 Hz %.2f dB", ess, body);
+            check("mic: de-esser finds where the \"s\" is", std::fabs(m.deessHz - 7000) < 400, "%.0f Hz", m.deessHz);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.2 * std::sin(2 * kPi * 300 * double(i) / 48000.0) + 0.1 * std::sin(2 * kPi * 1500 * double(i) / 48000.0));
+            run(p, x, &m);
+            check("mic: de-esser leaves a vowel alone", m.deessGr < 0.1, "%.2f dB", m.deessGr);
+        }
+        {   // leveller, compressor, limiter
+            MicParams p = flat(); p.lev.enabled = true;
+            MicMeters m;
+            run(p, sine(48000, 1000, 0.02, 20.0), &m);               // -37 dB RMS, target -22
+            double up = m.levGainDb;
+            run(p, sine(48000, 1000, 0.5, 20.0), &m);                // -9 dB RMS
+            check("mic: leveller brings voices to one level", std::fabs(up - 9) < 0.3 && std::fabs(m.levGainDb + 12) < 0.3, "quiet %+.1f dB, loud %+.1f dB", up, m.levGainDb);
+            p = flat(); p.dynOn = true;
+            double g = gainAt(p, 1000, 0.5);                          // -6 dBFS into -24 at 3:1 = 12 dB off
+            check("mic: compressor ratio", std::fabs(g + 11.3) < 1.0, "%.1f dB (about -12 less attack and release ripple)", g);
+            {   // a pause after a loud word: with the hold the gain stays, without it the gain comes back
+                std::vector<float> w(96000);
+                for (size_t i = 0; i < w.size(); ++i) w[i] = float((i < 48000 ? 0.5 : 0.001) * std::sin(2 * kPi * 1000 * double(i) / 48000.0));
+                auto tail = [&](double holdDb) {
+                    MicParams q = flat(); q.dynOn = true; q.dynHoldDb = holdDb;
+                    auto y = run(q, w);
+                    double e = 0;
+                    for (size_t i = 84000; i < 96000; ++i) e += double(y[i]) * y[i];
+                    return linToDb(std::sqrt(e / 12000.0) * std::sqrt(2.0) / 0.001);
+                };
+                double held = tail(-50), freed = tail(-80);
+                check("mic: compressor holds its gain in a pause", held < -7 && freed > -1, "held %.1f dB, not held %.1f dB", held, freed);
+            }
+            p = flat(); p.limOn = true; p.gainDb = 20;
+            std::vector<float> x(96000);
+            for (float& v : x) v = 0.2f * nd(rng);
+            double pk = linToDb(analysis::peak(run(p, x)));
+            check("mic: limiter ceiling (-3 dBFS)", pk <= -2.999, "peak %.3f dBFS", pk);
+        }
+        {   // four together
+            MicBankParams bp;
+            for (MicParams& m : bp.mic) m = flat();
+            bp.mic[0].lead = true; bp.mic[1].duckDb = 12; bp.autoMix = false; bp.prioHoldMs = 100; bp.prioReleaseMs = 100;
+            MicBank bank;
+            bank.update(bp);
+            auto t = sine(48000, 500, 0.1, 3.0);
+            std::vector<float> lead(t.size(), 0.0f), out[kMics], mix, got;
+            for (size_t i = 48000; i < 96000; ++i) lead[i] = t[i];    // the lead talks during the second second
+            for (size_t i = 0; i < t.size(); i += 480) {
+                const float* in[kMics] = {lead.data() + i, t.data() + i, nullptr, nullptr};
+                bank.process(in, 480, out, mix);
+                got.insert(got.end(), out[1].begin(), out[1].end());
+            }
+            auto lvl = [&](size_t a, size_t b) { double s = 0; for (size_t i = a; i < b; ++i) s += double(got[i]) * got[i]; return 10 * std::log10(s / double(b - a)) - (-23.01); };
+            check("mic: a lead voice turns the others down", std::fabs(lvl(24000, 43200)) < 0.1 && std::fabs(lvl(72000, 91200) + 12) < 0.3 && std::fabs(lvl(134400, 144000)) < 0.3,
+                  "before %.2f dB, under the lead %.1f dB", lvl(24000, 43200), lvl(72000, 91200));
+
+            bp = MicBankParams();
+            for (MicParams& m : bp.mic) m = flat();
+            MicBank share;
+            share.update(bp);
+            std::vector<float> all;
+            for (size_t i = 0; i < 96000; i += 480) {
+                const float* in[kMics] = {t.data() + i, t.data() + i, t.data() + i, nullptr};
+                share.process(in, 480, out, mix);
+                all.insert(all.end(), mix.begin(), mix.end());
+            }
+            double one = analysis::rmsDb(all, 48000) + 23.01;
+            check("mic: shared mix stays at one microphone's level", std::fabs(one) < 0.2, "three open: %+.2f dB", one);
+            bp.autoMix = false;
+            for (MicParams& m : bp.mic) m.gainDb = 20;
+            MicBank hot;
+            hot.update(bp);
+            double pk = 0;
+            for (size_t i = 0; i < 96000; i += 480) {
+                const float* in[kMics] = {t.data() + i, t.data() + i, t.data() + i, t.data() + i};
+                hot.process(in, 480, out, mix);
+                for (float v : mix) pk = std::max(pk, double(std::fabs(v)));
+            }
+            check("mic: the mix cannot overload", linToDb(pk) <= -2.999, "peak %.3f dBFS", linToDb(pk));
+        }
+        {   // settings by name
+            MicBankParams a;
+            a.name[1] = "Pete";
+            int n = loadMicText(a, "mic2.gate.range=30\nmic2.eq1.3.freq=4200\nmic3.lead=1\nmics.autoMix=0\nmic9.gain=3\nmic1.nothing=1\n");
+            MicBankParams b;
+            loadMicText(b, dumpMics(a));
+            bool ok = n == 4 && b.mic[1].gateRangeDb == 30 && b.mic[1].eq1[2].freqHz == 4200 && b.mic[2].lead && !b.autoMix && b.name[1] == "Pete" && dumpMics(a) == dumpMics(b);
+            check("mic: settings round trip by name", ok, "%.0f applied", double(n));
+            MicParams v = a.mic[2];
+            v.gateRangeDb = 40;
+            int bad = 0;
+            for (const auto& f : micFactoryPresets()) {
+                int lines = 0;
+                for (char c : f.second) if (c == '\n') ++lines;
+                MicParams t;
+                if (loadMicPreset(t, f.second) != lines) ++bad;
+            }
+            loadMicPreset(v, "gate.range=22\nlead=0\n");
+            check("mic: a voice preset leaves the desk set-up alone", v.lead && v.gateRangeDb == 22 && bad == 0, "%.0f factory presets with a bad line", double(bad));
+        }
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

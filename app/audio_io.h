@@ -23,16 +23,29 @@
 
 class AudioIo {
 public:
-    enum Source { kFm = 0, kStream = 1, kDab = 2, kMpx = 3 };
+    enum Source { kFm = 0, kStream = 1, kDab = 2, kMpx = 3, kMic1 = 4, kMicMix = 8 };   // 4..7 = microphones 1 to 4
     struct OutSpec { std::string device; int source = kFm; };
     struct Config {
         std::string backend;                 // "" = system default, "null" = no hardware (testing)
         std::vector<std::string> inDevices;  // name, part of a name, or index
         std::vector<OutSpec> outs;
     };
-    static const char* sourceName(int s) { return s == kMpx ? "MPX" : s == kStream ? "Streaming" : s == kDab ? "DAB" : "FM monitor"; }
+    static const char* sourceName(int s) {
+        static const char* mic[5] = {"Microphone 1", "Microphone 2", "Microphone 3", "Microphone 4", "Microphone mix"};
+        if (s >= kMic1 && s <= kMicMix) return mic[s - kMic1];
+        return s == kMpx ? "MPX" : s == kStream ? "Streaming" : s == kDab ? "DAB" : "FM monitor";
+    }
+    // The two channels of one output signal (not MPX).  A microphone is the same on both.
+    static void stereoOf(const airproc::Output& o, int source, const std::vector<float>*& L, const std::vector<float>*& R) {
+        if (source >= kMic1 && source <= kMicMix) { L = R = source == kMicMix ? &o.micMix : &o.mic[source - kMic1]; return; }
+        L = source == kStream ? &o.streamL : source == kDab ? &o.dabL : &o.monL;
+        R = source == kStream ? &o.streamR : source == kDab ? &o.dabR : &o.monR;
+    }
     static bool parseSource(const std::string& s, int& out) {
-        if (s == "fm") out = kFm; else if (s == "stream") out = kStream; else if (s == "dab") out = kDab; else if (s == "mpx") out = kMpx; else return false;
+        if (s == "fm") out = kFm; else if (s == "stream") out = kStream; else if (s == "dab") out = kDab; else if (s == "mpx") out = kMpx;
+        else if (s == "micmix") out = kMicMix;
+        else if (s.size() == 4 && s.compare(0, 3, "mic") == 0 && s[3] >= '1' && s[3] <= '4') out = kMic1 + (s[3] - '1');
+        else return false;
         return true;
     }
 
@@ -178,8 +191,9 @@ public:
                 tmp_.resize(o.mpx.size() * 2);
                 for (size_t i = 0; i < o.mpx.size(); ++i) tmp_[2 * i] = tmp_[2 * i + 1] = o.mpx[i];
             } else {
-                const std::vector<float>& L = p->source == kStream ? o.streamL : p->source == kDab ? o.dabL : o.monL;
-                const std::vector<float>& R = p->source == kStream ? o.streamR : p->source == kDab ? o.dabR : o.monR;
+                const std::vector<float> *pl, *pr;
+                stereoOf(o, p->source, pl, pr);
+                const std::vector<float> &L = *pl, &R = *pr;
                 tmp_.resize(L.size() * 2);
                 for (size_t i = 0; i < L.size(); ++i) { tmp_[2 * i] = L[i]; tmp_[2 * i + 1] = R[i]; }
             }

@@ -216,6 +216,11 @@ public:
         double g = std::pow(10.0, -gr_ / 20.0) * makeup_;
         l *= g; r *= g;
     }
+    // Applies the gain it had, without letting it move (a pause in the voice).
+    inline void held(double& l, double& r) {
+        double g = std::pow(10.0, -gr_ / 20.0) * makeup_;
+        l *= g; r *= g;
+    }
     double reductionDb() const { return gr_; }
 
 private:
@@ -259,11 +264,15 @@ public:
             for (double v : box_) boxSum_ += v;
         }
         float g = float(boxSum_ / n_);
+        g_ = g;
         l = dl_.process(l) * g;
         r = dr_.process(r) * g;
     }
 
+    double gain() const { return g_; }           // gain on the sample that just left
+
 private:
+    double g_ = 1;
     double ceil_ = 1, cRel_ = 0, rel_ = 1, boxSum_ = 0;
     int n_ = 2, boxPos_ = 0;
     long long idx_ = 0;

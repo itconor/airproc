@@ -192,6 +192,58 @@ the backup folder), the three processing chains and each chain's outputs.
   forwarding header and asks for `localhost` or `127.x`; behind a proxy that
   sends `X-Forwarded-Proto: https` the session cookie is marked Secure.
 
+## Microphone chain
+
+A second processor for voices runs beside the programme chains: four
+microphones, each with its own chain, input and outputs. It takes no part in
+the silence switch-over. Every microphone is delayed by 3.5 ms, whatever is
+switched on. Everything is on the **Microphones** tab.
+
+Per microphone, in this order:
+
+| Block | What it does |
+|---|---|
+| Input | gain, polarity, high-pass filter (fourth order, 20 to 300 Hz) |
+| De-esser | finds each "s" by itself and follows where it sits; you set the most it may take off and the width (Q) of the cut |
+| Gate | three bands; each is Master (opens the gate for itself and the Slave bands), Slave, Alone or Off. Looks 2 ms ahead so the start of a word is not cut |
+| EQ 1 | four bands, each a bell, low shelf or high shelf |
+| Leveller | slowly brings every voice to one level, and holds in the gaps |
+| Compressor | three bands: threshold, ratio, attack, release and gain for each; below a set level the gain is held, so pauses are not pulled up |
+| EQ 2 | four bands, as EQ 1 |
+| Limiter | look-ahead brick wall, then output gain |
+
+Between the microphones:
+
+- **Lead voice.** A microphone marked Lead turns the others down while it
+  speaks, each by its own amount.
+- **Mix.** The microphones marked "In the mix" are added into one signal with
+  its own limiter, so it cannot overload. With sharing on, the gain goes to
+  whoever is talking, so four open microphones are no noisier than one.
+
+Inputs are any input AirProc can open (sound card, AES67, Livewire, web
+stream, looped file), one channel each: `--mic1 "R;device:Desk"` on the
+command line, or Inputs and outputs on the tab. Outputs use the signal names
+`mic1` to `mic4` and `micmix` with the usual destinations:
+`--output mic1:livewire:2001 --output micmix:device:Desk`.
+
+A **voice preset** is the sound of one person (everything in the table) and
+can be loaded on any microphone; eight are built in. A **session** is all four
+microphones as they stand: who is on each, their sound, who leads, the mix.
+Voice presets export and import as small text files. Each microphone also has
+Bypass, hear-before and hear-after, two compare memories (A and B) and undo.
+
+| Request | Meaning |
+|---|---|
+| `GET /api/mic/schema`, `/api/mic/state`, `/api/mic/meters` | settings, their values, and the meters |
+| `POST /api/mic/set` | body is `mic2.gate.range=18` lines; shared settings start `mics.` |
+| `POST /api/mic/preset/load?mic=2&name=<name>` | load a voice preset on a microphone (`save` and `import` likewise) |
+| `POST /api/mic/session/load?name=<name>` | recall a session, for example from a playout system at a programme change (`save` likewise) |
+| `GET /api/audio?src=mic1` | listen: `micin1`..`micin4` before processing, `mic1`..`mic4` after, `micmix` |
+
+Not built: sharing presets between processors automatically (export and
+import do it by hand), and linking the lead voice across two processors.
+Preset files from other makers' voice processors cannot be read.
+
 ## Windows build
 
 Builds with Visual Studio 2022 (MSVC) and CMake; the .exe uses the static
@@ -207,6 +259,40 @@ A shareable folder is `airproc.exe` + the `web` folder + the files in
 `%APPDATA%\AirProc`. On x86 the FIR loops use SSE and denormals are
 flushed to zero; without those two the MSVC build could not keep real time.
 
+## Several servers as one group
+
+Computers running AirProc on the same network can be joined into a group
+(Station tab, under Servers). Give each one the same group key and the
+addresses of the others. After that:
+
+- every server's stations show on any server's page, and are tuned from it;
+- a new station goes on the server you pick, or on the least busy one
+  (fewest stations for its number of processor cores);
+- each server keeps a copy of the others' station settings (about every
+  20 seconds), and when a server has been silent for the set time (10 s
+  unless changed) the others start its stations from those copies. They stop
+  them again when it is back.
+
+What to know before relying on it:
+
+- A station that has been taken over can only reach inputs and outputs that
+  are on the network: AES67, Livewire, web streams, Icecast. A sound card
+  stays with its computer.
+- There are a few seconds of silence at the takeover, and a short overlap
+  when the home server returns. Changes made to a station while it runs
+  elsewhere are not copied back.
+- With three or more servers, a server takes over only while it can see more
+  than half the group. With two there is no such vote; set the address of
+  something else on the network (the router) that must answer first, or a
+  broken link between the two would have both running the same stations.
+- Requests between servers are signed with the group key (HMAC-SHA256 with
+  the time and a one-off number), and settings copies are encrypted with it,
+  because they hold stream passwords. The rest is plain HTTP, like the page
+  itself. Whoever has the key can change anything on every server, so this
+  is for a network you trust. The servers' clocks must agree within 30 s.
+- A server has to answer on the network to be reached: switch that on under
+  Access, which needs a password.
+
 ## Control API
 
 | Request | Purpose |
@@ -221,6 +307,10 @@ flushed to zero; without those two the MSVC build could not keep real time.
 | `GET /api/meters` | levels, and gain reduction per band for each of FM, DAB and streaming |
 | `POST /api/set` | body of `key=value` lines; needs header `X-AirProc: 1` |
 | `POST /api/preset/save?name=` / `load?name=` | preset files (`key=value` text) |
+| `POST /api/inputs/set?off=fm\|dab\|stream&value=1\|0` | switch a processing chain off or on. A chain that is off is not processed and its outputs are silent; use it for a chain the station does not need |
+| `GET /api/stations`, `POST /api/stations/add?name=`, `rename?id=&name=`, `remove?id=` | more than one station. Each added station is another copy of the program, started and watched by the first, with its own settings folder (`station-N` inside the data folder) and the next port up, on this computer only. The page picks a station at the top; a request for station N goes to `/s/N/api/...` on the first station's port and is passed on after the usual login check. Removing a station stops it and leaves its folder |
+| `GET /api/cluster`, `POST /api/cluster` (lines: `name=`, `key=` or `newkey=1`, `peers=a:port,b:port`, `failover=0\|1`, `failAfter=`, `witness=host:port`) | the group of servers. `POST /api/stations/add?name=&where=auto` puts a station on the least busy server; `/n/<server>/s/<station>/api/...` is the same request for a station on another server (`<server>` counts the `peers` list from 0) |
+| `GET /api/schedule`, `POST /api/schedule` | presets by time of day. The body is text: `on=1`, then a line each such as `1111100 06:00 Breakfast` (the seven digits are Monday to Sunday). At that time on those days the preset is loaded; it stays until the next entry or until someone loads another. The clock is the computer's local time |
 | `GET /api/sdp?n=` | session description of network output n |
 | `GET /api/preset/export?name=` | download a saved preset; no name gives the settings in use |
 | `POST /api/preset/import?name=&apply=1` | body is one of our preset files: saved under the name, optionally put on air. Missing settings take the defaults; station identity lines are ignored |

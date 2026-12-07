@@ -129,6 +129,44 @@ this one before selling anything.** Mimi Hearing US 11,496,099 was also
 read: it needs a backward pass over signal blocks and then a forward pass,
 which we do not do.
 
+## Microphone chain
+
+Every block is a design that has been in print for well over twenty years,
+which is the life of a patent:
+
+- Equalisers: the bell and shelf formulas in R. Bristow-Johnson's "Audio EQ
+  Cookbook" (1990s).
+- Band splitting: Linkwitz-Riley crossovers (1976).
+- Gate, leveller, compressor and limiter: plain feed-forward gain computers,
+  as in Zölzer's "Digital Audio Signal Processing" (1997) and Giannoulis,
+  Massberg and Reiss (JAES 2012). The gate's look-ahead is a delay line.
+  Bands that open each other (master and slave) are a side-chain link, as on
+  analogue gates since the 1970s. Holding a compressor's gain while the
+  input is below a set level ("gated" compression) is in broadcast
+  processors from the 1970s.
+- De-esser: compares the top of the voice with the whole of it and puts a
+  bell cut where the top is. Where it is comes from counting zero crossings,
+  the oldest pitch estimate there is (1950s speech research).
+- Lead voice: ducking, as broadcast desks have done since the 1960s.
+- Shared mix: gain sharing, D. Dugan, US 3,992,584 (1976), long expired.
+
+Rules:
+
+- Nothing was taken from any maker's voice processor: no code, no binaries,
+  no preset files, no measured curves. Their public feature lists were read
+  to decide what to build, nothing more.
+- Two built-in voice presets ("Deep and punchy" and "Presenter with a light gate")
+  started from settings the authors run on a hardware voice processor of
+  their own. The values were read from that unit's documented control port
+  and converted by hand to this program's own settings and units; they are
+  numbers such as a frequency or a threshold, not code or a file.
+- Other makers' preset files are not read. Some are encrypted; getting
+  round that is not something this project does.
+- Other makers' product and feature names are not used in the program.
+- A web search found no patent filed by the maker whose product was the
+  yardstick, though its adverts say "patented". A search is not a legal
+  opinion; anyone selling this in a box should have one done.
+
 ## What the clippers rest on
 
 | Part | Basis | Status |

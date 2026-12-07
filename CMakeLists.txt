@@ -17,7 +17,7 @@ else()
   set(CMAKE_CXX_FLAGS_RELEASE "-O3 -ffast-math")
 endif()
 
-add_library(airproc STATIC src/processor.cpp src/fm.cpp src/params.cpp src/sts_import.cpp)
+add_library(airproc STATIC src/processor.cpp src/fm.cpp src/params.cpp src/sts_import.cpp src/mic.cpp)
 target_include_directories(airproc PUBLIC include)
 
 add_executable(airproc_cli tools/airproc_cli.cpp)

@@ -260,7 +260,31 @@ main { padding: 22px 24px 48px; }
 #cmp.held { background: var(--wn); color: #201800; border-color: var(--wn); }
 
 /* always on screen: the preset in use and a few readings */
-.sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 10px 0 12px; }
+.sticky { position: sticky; top: var(--hh, 0px); z-index: 19; background: var(--bg); padding: 10px 0 12px; }
+.schedrows { margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.schedrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.schedrow input[type=time], .schedrow select { background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: var(--tx); font: inherit; color-scheme: dark; }
+.schedrow input[type=time] { width: 110px; }
+.schedrow select { min-width: 200px; }
+.scheddays { display: inline-flex; gap: 3px; }
+.scheddays button { background: var(--well); color: var(--mu); border: 1px solid var(--bor); border-radius: 6px; padding: 4px 7px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.scheddays button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
+.node.offc { opacity: .55; }
+#stationSel { background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: var(--tx); font: inherit; font-weight: 600; max-width: 220px; }
+#stationList { margin-bottom: 10px; }
+.srvhead { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; }
+.srvhead .mut, #groupBox .mut { color: var(--mu); font-size: 12.5px; }
+.note.warn { color: var(--wn); }
+#stationWhere { background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: var(--tx); font: inherit; }
+#groupBox { max-width: 760px; }
+#groupBox .grow { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+#groupBox .grow label { width: 230px; color: var(--mu); font-size: 13px; }
+#groupBox .grow input, .keyshow input { flex: 1; min-width: 180px; background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 7px 10px; color: var(--tx); font: inherit; }
+#groupBox .grow input[type=number] { flex: 0 0 90px; min-width: 0; }
+.keyshow { border: 1px solid var(--acc); border-radius: 10px; padding: 4px 12px 12px; margin: 8px 0; }
+.keyshow input { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+#groupBox .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+#stationList .item input { flex: 1; min-width: 0; background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: var(--tx); font: inherit; margin-right: 10px; }
 .pcard { background: var(--sur); border: 1px solid var(--bor); border-radius: 12px; padding: 8px 12px; }
 .pbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pbar .pk { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
@@ -275,7 +299,7 @@ main { padding: 22px 24px 48px; }
 .strip .si { display: flex; align-items: center; gap: 7px; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font: inherit; }
 .strip button.si { cursor: pointer; }
 .strip button.si:hover { color: var(--tx); }
-.strip .si b { color: var(--tx); font-weight: 600; }
+.strip .si b { color: var(--tx); font-weight: 600; display: inline-block; white-space: pre; }
 .strip .sb { width: 64px; height: 6px; background: var(--well); border: 1px solid var(--bor); border-radius: 3px; overflow: hidden; position: relative; }
 .strip .sb i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--ok); }
 .strip .sb.gr i { left: auto; right: 0; background: var(--acc-hi); }
@@ -354,11 +378,38 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   .tabs button, .btn.sm, .strip, .chip { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.mics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 1000px) { .mics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mic { background: var(--sur2); border: 1px solid var(--bor); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mic.sel { border-color: var(--acc-hi); }
+.mic.off .mm, .mic.off .src { opacity: .45; }
+.mic h3 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.mic h3 .chip { font-size: 10.5px; padding: 2px 8px; font-weight: 500; color: var(--wn); }
+.mic input.nm, .mic select, .miced .row2 select, #micSess { background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: inherit; font: inherit; min-width: 0; }
+.mic input.nm, .mic select { width: 100%; }
+.mic .src { font-size: 11.5px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mic .src i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bor2); margin-right: 6px; }
+.mic .src i.ok { background: var(--ok); }
+.mic .src i.bad { background: var(--al); }
+.mm { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; height: 110px; }
+.mm div { position: relative; background: var(--well); border-radius: 4px; overflow: hidden; }
+.mm div b { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ok); }
+.mm div.gr b { bottom: auto; top: 0; background: var(--acc); }
+.mml { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; font-size: 9.5px; color: var(--mu); text-align: center; text-transform: uppercase; letter-spacing: .03em; }
+.row2 { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.mic .row2 select { flex: 1; width: auto; }
+.btn.tog.on { background: var(--acc); color: var(--ink); border-color: var(--acc); }
+.miced { border: 1px solid var(--bor); border-radius: 12px; padding: 4px 16px 16px; margin-bottom: 18px; }
+.mrows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.mrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 24px; padding-top: 10px; border-top: 1px solid var(--bor); }
+.miced canvas { display: block; width: 100%; height: 120px; background: var(--well); border-radius: 8px; margin-bottom: 12px; }
+.ctl .row select { flex: 1; background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; }
 </style>
 </head>
 <body>
 <header>
   <div class="product">AirProc</div>
+  <select id="stationSel" title="The station this page is showing. Each station is its own processor with its own inputs, outputs, presets and settings."></select>
   <div class="status">
     <span><span class="dot" id="dot"></span><span id="conn">Connecting</span></span>
     <span id="input"></span>
@@ -396,6 +447,13 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
+  // The preset bar sticks just under the header, however tall the header is at this width.
+  (function () {
+    var h = document.querySelector('header');
+    var fit = function () { document.documentElement.style.setProperty('--hh', h.offsetHeight + 'px'); };
+    fit(); window.addEventListener('resize', fit);
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(h);
+  })();
   var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   var schema = [], state = null, inputs = {};
   var role = 'engineer', curTab = 'Overview';
@@ -405,6 +463,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   (function () {
     var plain = window.fetch.bind(window), leaving = false;
     window.fetch = function () {
+      if (typeof arguments[0] === 'string') arguments[0] = stUrl(arguments[0]);
       return plain.apply(null, arguments).then(function (r) {
         if (r.status === 401 && !leaving) { leaving = true; location.reload(); }
         return r;
@@ -412,6 +471,107 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     };
   })();
 
+  // ---- which station this page is showing ----
+  // Station 1 is the program the page came from.  The others are further copies of it;
+  // a request for one of them goes to "/s/<number>/api/..." and is passed on.  A station
+  // on another server of the group is "/n/<server>/s/<number>/api/...".
+  var STATION = parseInt(sessionStorage.getItem('airprocStation') || '1', 10) || 1;
+  var SERVER = parseInt(sessionStorage.getItem('airprocServer') || '-1', 10);
+  if (isNaN(SERVER)) SERVER = -1;
+  function srvPre(i) { return i >= 0 ? '/n/' + i : ''; }
+  function stUrl(u) {
+    if (u.indexOf('/api/') !== 0) return u;
+    if (/^\/api\/(access|login|logout|stations|cluster)/.test(u)) return u;       // always this server; the others' lists are asked for by their full path
+    if (SERVER < 0 && STATION === 1) return u;
+    return srvPre(SERVER) + '/s/' + STATION + u;
+  }
+  function plainGet(u) { return fetch(u).then(function (r) { return r.json(); }); }
+  function pickStation(id, server) {
+    sessionStorage.setItem('airprocStation', String(id));
+    sessionStorage.setItem('airprocServer', String(server === undefined ? -1 : server));
+    location.reload();
+  }
+  var GROUP = null;
+  function drawStations() {
+    Promise.all([plainGet('/api/stations'), plainGet('/api/cluster').catch(function () { return {}; })]).then(function (both) {
+      var d = both[0], cl = both[1] || {}, peers = cl.peers || [];
+      GROUP = cl;
+      var sel = $('stationSel'); if (!sel || !d.stations) return;
+      if (d.child) { sel.style.display = 'none'; return; }
+      // every server with its stations; -1 is this one
+      var servers = [{ idx: -1, name: cl.name || 'This server', alive: true, stations: d.stations }];
+      peers.forEach(function (pr, i) { servers.push({ idx: i, name: pr.name || pr.addr, addr: pr.addr, alive: pr.alive, error: pr.error, stations: pr.stations || [] }); });
+      var mine = servers.filter(function (x) { return x.idx === SERVER; })[0];
+      if (!mine) { pickStation(1); return; }
+      var cur = mine.stations.filter(function (x) { return x.id === STATION; })[0];
+      if (!cur && (SERVER < 0 || mine.alive)) { pickStation(1); return; }
+      if (SERVER >= 0 && !mine.alive && cur) {                     // its server is away: if the station now runs here, show that
+        var here = d.stations.filter(function (x) { return x.from === mine.name && x.name === cur.name; })[0];
+        if (here) { pickStation(here.id); return; }
+      }
+      sel.textContent = '';
+      servers.forEach(function (sv) {
+        var into = sel;
+        if (servers.length > 1) { into = document.createElement('optgroup'); into.label = sv.name + (sv.alive ? '' : ' (not answering)'); sel.appendChild(into); }
+        sv.stations.forEach(function (x) {
+          var o = el('option', null, x.name + (x.from ? ' (from ' + x.from + ')' : '') + (x.running ? '' : ' (stopped)'));
+          o.value = sv.idx + ':' + x.id; o.disabled = !sv.alive && sv.idx !== SERVER; into.appendChild(o);
+        });
+      });
+      var add = el('option', null, servers.length > 1 ? 'Add or change stations and servers…' : 'Add or change stations…'); add.value = 'edit'; sel.appendChild(add);
+      sel.value = SERVER + ':' + STATION;
+      sel.onchange = function () {
+        if (sel.value === 'edit') { sel.value = SERVER + ':' + STATION; goTab('Station'); return; }
+        var v = sel.value.split(':'); pickStation(parseInt(v[1], 10), parseInt(v[0], 10));
+      };
+      var many = servers.length > 1 || d.stations.length > 1;
+      document.title = (cur && many ? cur.name + ' – ' : '') + 'AirProc';
+      var box = $('stationList'); if (!box) return;
+      if (box.contains(document.activeElement)) return;            // somebody is typing a name
+      box.textContent = '';
+      servers.forEach(function (sv) {
+        var pre = srvPre(sv.idx);
+        if (servers.length > 1) {
+          var hd = el('div', 'srvhead');
+          hd.appendChild(el('b', null, sv.name));
+          hd.appendChild(el('span', 'mut', sv.idx < 0 ? 'this server' : sv.addr));
+          if (sv.idx >= 0) hd.appendChild(el('span', 'chip' + (sv.alive ? ' okc' : ' mod'), sv.alive ? 'Answering' : 'Not answering'));
+          box.appendChild(hd);
+          if (sv.idx >= 0 && !sv.alive && sv.error) box.appendChild(el('p', 'note warn', sv.error));
+        }
+        sv.stations.forEach(function (x) {
+          var row = el('div', 'item'), nm = el('input'), acts = el('span', 'acts'), showing = sv.idx === SERVER && x.id === STATION, guest = !!x.from;
+          nm.value = x.name; nm.maxLength = 40; nm.disabled = guest || !sv.alive;
+          nm.addEventListener('change', function () { post(pre + '/api/stations/rename?id=' + x.id + '&name=' + encodeURIComponent(nm.value)).then(function (r) { if (r && r.ok === false) alert(r.error); nm.blur(); drawStations(); }); });
+          row.appendChild(nm);
+          if (guest) acts.appendChild(el('span', 'chip mod', 'Here while ' + x.from + ' is away'));
+          acts.appendChild(el('span', 'chip' + (x.running && sv.alive ? ' okc' : ' mod'), showing ? 'Showing now' : x.running && sv.alive ? 'Running' : 'Stopped'));
+          if (!showing && sv.alive) { var go = el('button', 'btn ghost sm', 'Show'); go.addEventListener('click', function () { pickStation(x.id, sv.idx); }); acts.appendChild(go); }
+          if (x.id !== 1 && !guest && sv.alive) {
+            var rm = el('button', 'btn ghost sm', 'Remove');
+            rm.addEventListener('click', function () {
+              if (!confirm('Remove "' + x.name + '"? Its processing stops and its outputs go silent. Its settings folder is kept on the computer.')) return;
+              post(pre + '/api/stations/remove?id=' + x.id).then(function (r) { if (r && r.ok === false) alert(r.error); if (showing) pickStation(1); else drawStations(); });
+            });
+            acts.appendChild(rm);
+          }
+          row.appendChild(acts); box.appendChild(row);
+        });
+      });
+      // where a new station can go
+      var wh = $('stationWhere');
+      if (wh) {
+        var keep = wh.value;
+        wh.textContent = '';
+        wh.style.display = peers.length ? '' : 'none';
+        var o0 = el('option', null, 'On the least busy server'); o0.value = 'auto'; wh.appendChild(o0);
+        servers.forEach(function (sv) { if (!sv.alive) return; var o = el('option', null, 'On ' + sv.name); o.value = String(sv.idx); wh.appendChild(o); });
+        wh.value = keep || (peers.length ? 'auto' : '-1');
+        if (wh.selectedIndex < 0) wh.selectedIndex = 0;
+      }
+      if (window.drawGroup) window.drawGroup(cl);
+    });
+  }
   function post(path, body) {
     return fetch(path, { method: 'POST', headers: { 'X-AirProc': '1', 'Content-Type': 'text/plain' }, body: body || '' }).then(function (r) { return r.json(); });
   }
@@ -798,6 +958,446 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       p.appendChild(ch);
     };
   }
+  // ------------------------------------------------------------ microphones
+  var MIC = { schema: null, state: null, sel: 0, timer: null, pending: {}, undo: [], ab: {}, io: null, inputs: {}, strips: [], form: null, msg: '' };
+  var jsonOf = function (r) { return r.json(); };
+  function micPage(p) {
+    p.appendChild(el('p', 'note', 'A second processor, for voices. Four microphones, each with its own de-esser, three-band gate, two equalisers, leveller, three-band compressor and limiter, its own input and its own outputs. It works beside the programme chains and takes no part in the silence switch-over. Every microphone is delayed by 3.5 ms, whatever is switched on.'));
+    var top = el('div', 'saverow'), ss = el('select'), ld = el('button', 'btn ghost', 'Recall session'), nm = el('input'), sv = el('button', 'btn ghost', 'Save session'), ms = el('span', 'note');
+    ss.id = 'micSess'; nm.placeholder = 'Session name (all four microphones as they are now)'; nm.maxLength = 40; ms.id = 'micMsg'; ms.style.margin = '0';
+    ld.addEventListener('click', function () { if (ss.value) post('/api/mic/session/load?name=' + encodeURIComponent(ss.value)).then(function (r) { micSay(r.ok ? 'Session "' + r.name + '" recalled.' : 'Could not recall that session.'); MIC.undo = []; micRefresh(true); }); });
+    sv.addEventListener('click', function () { if (!nm.value.trim()) { micSay('Give the session a name first.'); return; } post('/api/mic/session/save?name=' + encodeURIComponent(nm.value)).then(function (r) { micSay(r.ok ? 'Session "' + r.name + '" saved.' : 'Could not save that session.'); micRefresh(); }); });
+    top.style.maxWidth = 'none'; top.style.margin = '0 0 14px'; top.style.alignItems = 'center';
+    [ss, ld, nm, sv].forEach(function (n) { top.appendChild(n); });
+    if (!viewer()) p.appendChild(top);
+    p.appendChild(ms);
+    var strips = el('div', 'mics'); strips.id = 'micStrips'; p.appendChild(strips);
+    var sh = el('div'); sh.id = 'micShared'; p.appendChild(sh);
+    var ed = el('div'); ed.id = 'micEdit'; p.appendChild(ed);
+    var conn = el('div'); conn.id = 'micConn'; p.appendChild(conn);
+    Promise.all([fetch('/api/mic/schema').then(jsonOf), fetch('/api/mic/state').then(jsonOf)]).then(function (r) {
+      MIC.schema = r[0]; MIC.state = r[1];
+      micStrips(); micShared(); micEditor(); micDrawState(); micPoll(); micLoadIo();
+      setInterval(function () { if (curTab === 'Microphones') micRefresh(); }, 3000);
+    }).catch(function () { p.appendChild(el('p', 'note warn', 'The microphone settings could not be read.')); });
+  }
+  function micSay(t) { var m = $('micMsg'); if (m) { m.textContent = t; clearTimeout(MIC.sayT); MIC.sayT = setTimeout(function () { m.textContent = ''; }, 6000); } }
+  function micVal(i, key) { return MIC.state.mics[i].params[key]; }
+  function micSend(key, value, noUndo) {
+    var m = /^mic(\d)\.(.+)$/.exec(key), was = m ? (m[2] === 'name' ? MIC.state.mics[m[1] - 1].name : micVal(m[1] - 1, m[2])) : MIC.state.shared[key];
+    if (!noUndo && String(was) !== String(value)) {
+      var last = MIC.undo[MIC.undo.length - 1];
+      if (!(last && last.key === key && Date.now() - last.t < 1200)) { MIC.undo.push({ key: key, value: was, t: Date.now() }); if (MIC.undo.length > 50) MIC.undo.shift(); }
+      else last.t = Date.now();
+    }
+    if (m) { if (m[2] === 'name') MIC.state.mics[m[1] - 1].name = value; else MIC.state.mics[m[1] - 1].params[m[2]] = +value; } else MIC.state.shared[key] = +value;
+    MIC.pending[key] = value;
+    clearTimeout(MIC.timer);
+    MIC.timer = setTimeout(function () {
+      var body = Object.keys(MIC.pending).map(function (k) { return k + '=' + MIC.pending[k]; }).join('\n');
+      MIC.pending = {};
+      post('/api/mic/set', body).catch(function () { micSay('Could not reach the processor.'); });
+    }, 60);
+    if (m && /^eq[12]\./.test(m[2])) micCurves();
+  }
+  function micSendMany(lines) { return post('/api/mic/set', lines.join('\n')).then(function () { return micRefresh(true); }); }
+  function micRefresh(force) {
+    return fetch('/api/mic/state').then(jsonOf).then(function (s) {
+      if (Object.keys(MIC.pending).length && !force) return;
+      MIC.state = s; micDrawState();
+    }).catch(function () {});
+  }
+  function micTog(text, title) { var b = el('button', 'btn ghost sm tog', text); b.type = 'button'; if (title) b.title = title; return b; }
+  function micStrips() {
+    var box = $('micStrips'); box.textContent = ''; MIC.strips = [];
+    for (var i = 0; i < MIC.schema.count; i++) (function (i) {
+      var c = el('div', 'mic'), h = el('h3', null, 'Microphone ' + (i + 1)), nm = el('input', 'nm'), src = el('div', 'src'), dot = el('i'), st = el('span');
+      var mm = el('div', 'mm'), ml = el('div', 'mml'), bars = {}, row = el('div', 'row2'), row2 = el('div', 'row2'), ps = el('select'), pv = el('div', 'row2'), duck = el('span', 'chip', '');
+      nm.placeholder = 'Who is on it'; nm.maxLength = 40;
+      nm.addEventListener('change', function () { micSend('mic' + (i + 1) + '.name', nm.value); micEditHead(); });
+      src.appendChild(dot); src.appendChild(st); h.appendChild(duck); duck.style.display = 'none';
+      [['in', 'In', ''], ['gate', 'Gate', 'gr'], ['deess', 'Ess', 'gr'], ['comp', 'Comp', 'gr'], ['lim', 'Limit', 'gr'], ['out', 'Out', '']].forEach(function (d) {
+        var w = el('div', d[2]), b = el('b'); w.appendChild(b); mm.appendChild(w); bars[d[0]] = b; ml.appendChild(el('span', null, d[1]));
+      });
+      var on = micTog('On', 'Off makes this microphone silent on all of its outputs and in the mix.'), lead = micTog('Lead', 'A lead voice turns down the other microphones while it speaks, by the amount set on each of them.');
+      var byp = micTog('Bypass', 'Passes the microphone straight through, with the same delay, to compare.'), edit = micTog('Edit', 'Show this microphone’s settings below.');
+      var before = micTog('Hear before'), after = micTog('Hear after');
+      var flip = function (b, key) { b.addEventListener('click', function () { micSend('mic' + (i + 1) + '.' + key, micVal(i, key) >= 0.5 ? 0 : 1); micDrawState(); }); };
+      flip(on, 'on'); flip(lead, 'lead'); flip(byp, 'bypass');
+      edit.addEventListener('click', function () { MIC.sel = i; micEditor(); micDrawState(); });
+      var hear = function (b, s) { b.addEventListener('click', function () {
+        if (playing && src === s) { $('play').click(); micDrawState(); return; }
+        src = s; Array.prototype.forEach.call($('srcSeg').children, function (x) { x.className = ''; });
+        if (!playing) $('play').click();
+        micDrawState();
+      }); };
+      hear(before, 'micin' + (i + 1)); hear(after, 'mic' + (i + 1));
+      ps.addEventListener('change', function () { if (!ps.value) return; post('/api/mic/preset/load?mic=' + (i + 1) + '&name=' + encodeURIComponent(ps.value)).then(function (r) { micSay(r.ok ? 'Microphone ' + (i + 1) + ': "' + r.name + '" loaded.' : 'Could not load that preset.'); micRefresh(true); }); });
+      var save = micTog('Save voice', 'Save this microphone’s sound as a voice preset, to recall on any microphone.');
+      save.addEventListener('click', function () {
+        var n = window.prompt('Name for this voice preset', MIC.state.mics[i].preset && MIC.state.factory.indexOf(MIC.state.mics[i].preset) < 0 ? MIC.state.mics[i].preset : MIC.state.mics[i].name || '');
+        if (!n || !n.trim()) return;
+        post('/api/mic/preset/save?mic=' + (i + 1) + '&name=' + encodeURIComponent(n)).then(function (r) { micSay(r.ok ? 'Voice preset "' + r.name + '" saved.' : 'Could not save it. Built-in names cannot be used.'); micRefresh(true); });
+      });
+      [on, lead, byp, edit].forEach(function (b) { row.appendChild(b); });
+      [before, after].forEach(function (b) { row2.appendChild(b); });
+      pv.appendChild(ps); if (!viewer()) pv.appendChild(save);
+      [h, nm, src, mm, ml].forEach(function (n) { c.appendChild(n); });
+      if (!viewer()) c.appendChild(row);
+      c.appendChild(row2); c.appendChild(pv);
+      if (viewer()) { nm.disabled = true; ps.disabled = true; }
+      box.appendChild(c);
+      MIC.strips.push({ card: c, nm: nm, dot: dot, st: st, bars: bars, on: on, lead: lead, byp: byp, edit: edit, before: before, after: after, ps: ps, duck: duck, sig: '' });
+    })(i);
+  }
+  function micDrawState() {
+    var s = MIC.state; if (!s) return;
+    MIC.strips.forEach(function (t, i) {
+      var m = s.mics[i], pr = m.params;
+      if (document.activeElement !== t.nm) t.nm.value = m.name;
+      t.card.className = 'mic' + (i === MIC.sel ? ' sel' : '') + (pr.on >= 0.5 ? '' : ' off');
+      t.dot.className = !m.connected ? '' : m.inputOk ? 'ok' : 'bad';
+      t.st.textContent = !m.connected ? 'No input connected' : m.input + (m.inputOk ? '' : ' (no audio arriving)');
+      [[t.on, pr.on], [t.lead, pr.lead], [t.byp, pr.bypass]].forEach(function (d) { d[0].classList.toggle('on', d[1] >= 0.5); });
+      t.edit.classList.toggle('on', i === MIC.sel);
+      t.before.classList.toggle('on', playing && src === 'micin' + (i + 1)); t.after.classList.toggle('on', playing && src === 'mic' + (i + 1));
+      var sig = s.factory.join('|') + '||' + s.presets.join('|') + '||' + m.preset + '|' + m.modified;
+      if (sig !== t.sig) {
+        t.sig = sig; t.ps.textContent = '';
+        var o0 = el('option', null, m.preset ? m.preset + (m.modified ? ' (changed)' : '') : 'Voice preset…'); o0.value = ''; t.ps.appendChild(o0);
+        var g1 = el('optgroup'); g1.label = 'Built in'; s.factory.forEach(function (n) { var o = el('option', null, n); o.value = n; g1.appendChild(o); }); t.ps.appendChild(g1);
+        if (s.presets.length) { var g2 = el('optgroup'); g2.label = 'Saved'; s.presets.forEach(function (n) { var o = el('option', null, n); o.value = n; g2.appendChild(o); }); t.ps.appendChild(g2); }
+        t.ps.value = '';
+      }
+    });
+    var ss = $('micSess');
+    if (ss && ss.dataset.sig !== s.sessions.join('|')) {
+      ss.dataset.sig = s.sessions.join('|'); ss.textContent = '';
+      var o = el('option', null, s.sessions.length ? 'Session…' : 'No saved sessions'); o.value = ''; ss.appendChild(o);
+      s.sessions.forEach(function (n) { var e = el('option', null, n); e.value = n; ss.appendChild(e); });
+    }
+    Object.keys(MIC.inputs).forEach(function (k) {
+      if (MIC.pending.hasOwnProperty(k)) return;
+      var m = /^mic(\d)\.(.+)$/.exec(k), v = m ? micVal(m[1] - 1, m[2]) : s.shared[k];
+      if (v != null) MIC.inputs[k].set(v);
+    });
+    micCurves();
+  }
+  function micControl(def, key) {
+    var m = /^mic(\d)\.(.+)$/.exec(key), v = m ? micVal(m[1] - 1, m[2]) : MIC.state.shared[key], c = el('div', 'ctl');
+    if (def.bool) {
+      var t = el('label', 'toggle'), cb = el('input'); cb.type = 'checkbox'; cb.checked = v >= 0.5;
+      cb.addEventListener('change', function () { micSend(key, cb.checked ? 1 : 0); micDrawState(); });
+      t.appendChild(cb); t.appendChild(el('span', null, def.label)); c.appendChild(t);
+      MIC.inputs[key] = { set: function (x) { cb.checked = x >= 0.5; } };
+      return c;
+    }
+    var lab = el('label'); lab.appendChild(el('span', 'lab', def.label)); lab.appendChild(el('span', 'unit', def.unit || '')); c.appendChild(lab);
+    var row = el('div', 'row'); c.appendChild(row);
+    if (def.choices && def.choices.length) {
+      var sel = el('select'); def.choices.forEach(function (n, i) { var o = el('option', null, n); o.value = i; sel.appendChild(o); });
+      sel.value = Math.round(v); sel.addEventListener('change', function () { micSend(key, sel.value); });
+      row.appendChild(sel); MIC.inputs[key] = { set: function (x) { if (document.activeElement !== sel) sel.value = Math.round(x); } };
+      return c;
+    }
+    // Frequencies move on a logarithmic slider: half its travel is not half the band.
+    var log = def.unit === 'Hz' && def.max / def.min > 20, rng = el('input'), nb = el('input'), wrap = el('span', 'rw');
+    var toPos = function (x) { return log ? Math.log(x / def.min) / Math.log(def.max / def.min) * 1000 : x; };
+    var fromPos = function (q) { if (!log) return q; var x = def.min * Math.pow(def.max / def.min, q / 1000); return x < 200 ? Math.round(x) : x < 2000 ? Math.round(x / 5) * 5 : Math.round(x / 50) * 50; };
+    rng.type = 'range'; nb.type = 'number';
+    if (log) { rng.min = 0; rng.max = 1000; rng.step = 1; } else { rng.min = def.min; rng.max = def.max; rng.step = def.step; }
+    nb.min = def.min; nb.max = def.max; nb.step = def.step; nb.value = v; rng.value = toPos(v);
+    var dec = (String(def.step).split('.')[1] || '').length;
+    var put = function (x) {
+      if (isNaN(x)) x = v;
+      x = Math.max(def.min, Math.min(def.max, x));
+      x = +(def.min + Math.round((x - def.min) / def.step) * def.step).toFixed(dec);
+      nb.value = x; rng.value = toPos(x); micSend(key, x);
+    };
+    rng.addEventListener('input', function () { var x = fromPos(parseFloat(rng.value)); nb.value = x; micSend(key, x); });
+    rng.addEventListener('dblclick', function () { put(def.def); });
+    rng.title = 'Double-click to go back to the default, ' + def.def + (def.unit ? ' ' + def.unit : '') + '.';
+    nb.addEventListener('change', function () { put(parseFloat(nb.value)); });
+    wrap.appendChild(rng); row.appendChild(wrap); row.appendChild(nb);
+    MIC.inputs[key] = { set: function (x) { if (document.activeElement !== nb && document.activeElement !== rng) { nb.value = x; rng.value = toPos(x); } } };
+    return c;
+  }
+  function micShared() {
+    var box = $('micShared'); box.textContent = '';
+    if (viewer()) return;
+    var card = el('div', 'miced'); card.appendChild(el('div', 'sub', 'Between the microphones'));
+    card.appendChild(el('p', 'note', 'Lead voice: mark the presenter as Lead on the strip above, then set on each guest microphone (under Desk) how far it is turned down while a lead speaks. Mix: all microphones marked "In the mix" are added into one signal, which has its own limiter and cannot overload. With sharing on, whoever is talking gets the gain and the rest are turned down, so four open microphones are no noisier than one.'));
+    var g = el('div', 'grid'); MIC.schema.shared.forEach(function (d) { g.appendChild(micControl(d, d.key)); }); card.appendChild(g);
+    box.appendChild(card);
+  }
+  function micEditHead() { var h = $('micEdHead'); if (h) h.textContent = 'Microphone ' + (MIC.sel + 1) + (MIC.state.mics[MIC.sel].name ? ': ' + MIC.state.mics[MIC.sel].name : ''); }
+  function micSound(i) { var o = {}; MIC.schema.mic.forEach(function (d) { if (d.sound) o[d.key] = micVal(i, d.key); }); return o; }
+  function micEditor() {
+    var box = $('micEdit'), i = MIC.sel, pre = 'mic' + (i + 1) + '.'; box.textContent = '';
+    Object.keys(MIC.inputs).forEach(function (k) { if (/^mic\d\./.test(k)) delete MIC.inputs[k]; });
+    if (viewer()) return;
+    var card = el('div', 'miced'), head = el('div', 'cardhead'), h = el('h2'), tools = el('div', 'row2');
+    h.id = 'micEdHead'; head.appendChild(h); head.style.padding = '10px 0'; h.style.margin = '0'; h.style.fontSize = '15px';
+    var undo = micTog('Undo', 'Put back the last microphone setting you changed. Up to 50 steps.');
+    undo.addEventListener('click', function () { var u = MIC.undo.pop(); if (!u) { micSay('Nothing to undo.'); return; } micSend(u.key, u.value, true); setTimeout(function () { micRefresh(true); }, 150); });
+    tools.appendChild(undo);
+    ['A', 'B'].forEach(function (n) {
+      var b = micTog(n, 'Two memories to compare. The first press stores the sound as it is now; after that, pressing A or B switches between them. Changes you make go into the one that is lit.');
+      b.addEventListener('click', function () {
+        var ab = MIC.ab[i] || (MIC.ab[i] = { cur: null });
+        if (ab.cur) ab[ab.cur] = micSound(i);
+        if (!ab[n]) ab[n] = micSound(i);
+        ab.cur = n;
+        micSendMany(Object.keys(ab[n]).map(function (k) { return pre + k + '=' + ab[n][k]; })).then(function () { micEditor(); });
+      });
+      if ((MIC.ab[i] || {}).cur === n) b.classList.add('on');
+      tools.appendChild(b);
+    });
+    var cp = el('select'), o0 = el('option', null, 'Copy this sound to…'); o0.value = ''; cp.appendChild(o0);
+    for (var k = 0; k < MIC.schema.count; k++) if (k !== i) { var o = el('option', null, 'Microphone ' + (k + 1)); o.value = k + 1; cp.appendChild(o); }
+    cp.addEventListener('change', function () { if (!cp.value) return; var to = cp.value, s = micSound(i); micSendMany(Object.keys(s).map(function (k) { return 'mic' + to + '.' + k + '=' + s[k]; })).then(function () { micSay('Copied to microphone ' + to + '.'); }); cp.value = ''; });
+    tools.appendChild(cp);
+    var ex = el('a', 'btn ghost sm', 'Export'); ex.href = stUrl('/api/mic/preset/export?mic=' + (i + 1)); ex.setAttribute('download', ''); ex.title = 'A small text file of this sound, to keep or to import on another processor.'; tools.appendChild(ex);
+    var imp = micTog('Import', 'Take a voice preset file exported from this or another AirProc.'), file = el('input'); file.type = 'file'; file.accept = '.voice,.txt'; file.style.display = 'none';
+    imp.addEventListener('click', function () { file.value = ''; file.click(); });
+    file.addEventListener('change', function () {
+      var f = file.files[0]; if (!f) return; var name = f.name.replace(/\.[^.]*$/, '');
+      f.arrayBuffer().then(function (buf) { return sendFile('/api/mic/preset/import?name=' + encodeURIComponent(name), buf); }).then(function (r) {
+        if (!r.ok) { micSay(r.error || 'That file could not be imported.'); return; }
+        return post('/api/mic/preset/load?mic=' + (i + 1) + '&name=' + encodeURIComponent(r.name)).then(function () { micSay('"' + r.name + '" imported and loaded on microphone ' + (i + 1) + '.'); micRefresh(true); });
+      });
+    });
+    tools.appendChild(imp); tools.appendChild(file);
+    head.appendChild(tools); card.appendChild(head);
+    var notes = { 'De-esser': 'Finds each "s" by itself and follows where it sits (the Out meter of this block shows it working). You set how much it may take off and how wide the cut is.',
+      'Gate': 'Three bands. A Master band opens the gate for itself and for every Slave band; an Alone band only opens itself; Off is never gated. Low on Slave means a knock on the desk cannot open the microphone, only a voice can. The gate looks 2 ms ahead, so the start of a word is not cut.',
+      'Leveller': 'Slowly brings every voice to the same level before the compressor, and holds still in the gaps.',
+      'Desk': 'Not part of a voice preset: these belong to the position at the desk, not to the person.' };
+    var groups = []; MIC.schema.mic.forEach(function (d) { if (groups.indexOf(d.group) < 0) groups.push(d.group); });
+    groups.forEach(function (gname) {
+      card.appendChild(el('div', 'sub', gname));
+      if (notes[gname]) card.appendChild(el('p', 'note', notes[gname]));
+      if (gname === 'EQ 1' || gname === 'EQ 2') { var cv = el('canvas'); cv.id = 'micCurve' + gname.slice(-1); cv.height = 120; card.appendChild(cv); }
+      var g = el('div', 'grid mgrid'), rows = el('div', 'mrows');      // settings that repeat per band go in rows, one band a row
+      MIC.schema.mic.forEach(function (d) {
+        if (d.group !== gname) return;
+        var band = /\.(?:band\.)?(\d)\.[a-z]+$/.exec(d.key), c = micControl(d, pre + d.key);
+        if (!band || /xover/.test(d.key)) { g.appendChild(c); return; }
+        var r = rows.children[band[1] - 1]; while (!r) { rows.appendChild(el('div', 'mrow')); r = rows.children[band[1] - 1]; }
+        r.appendChild(c);
+      });
+      card.appendChild(g); if (rows.children.length) card.appendChild(rows);
+    });
+    box.appendChild(card);
+    micEditHead(); micCurves();
+  }
+  function micCurves() {
+    [1, 2].forEach(function (n) {
+      var cv = $('micCurve' + n); if (!cv || !MIC.state) return;
+      var w = cv.width = cv.clientWidth || 600, hgt = cv.height, g = cv.getContext('2d'), i = MIC.sel, on = micVal(i, 'eq' + n + '.on') >= 0.5, bands = [];
+      for (var b = 1; b <= 4; b++) {
+        var type = Math.round(micVal(i, 'eq' + n + '.' + b + '.type')), fc = micVal(i, 'eq' + n + '.' + b + '.freq'), gain = on ? micVal(i, 'eq' + n + '.' + b + '.gain') : 0, q = micVal(i, 'eq' + n + '.' + b + '.q');
+        var A = Math.pow(10, gain / 40), w0 = 2 * Math.PI * Math.min(fc, 21600) / 48000, c = Math.cos(w0), al = Math.sin(w0) / (2 * q), co;
+        if (type === 0) co = [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A];
+        else { var s = 2 * Math.sqrt(A) * al, sg = type === 1 ? 1 : -1; co = [A * ((A + 1) - sg * (A - 1) * c + s), sg * 2 * A * ((A - 1) - sg * (A + 1) * c), A * ((A + 1) - sg * (A - 1) * c - s), (A + 1) + sg * (A - 1) * c + s, -sg * 2 * ((A - 1) + sg * (A + 1) * c), (A + 1) + sg * (A - 1) * c - s]; }
+        bands.push(co);
+      }
+      var css = getComputedStyle(document.documentElement);
+      g.clearRect(0, 0, w, hgt); g.lineWidth = 1; g.strokeStyle = css.getPropertyValue('--bor'); g.fillStyle = css.getPropertyValue('--mu'); g.font = '10px sans-serif';
+      [-12, -6, 0, 6, 12].forEach(function (db) { var y = hgt / 2 - db / 18 * (hgt / 2); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText((db > 0 ? '+' : '') + db, 3, y - 2); });
+      [100, 1000, 10000].forEach(function (f) { var x = Math.log(f / 20) / Math.log(1000) * w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, hgt); g.stroke(); g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 3, hgt - 3); });
+      g.strokeStyle = css.getPropertyValue('--acc-hi'); g.lineWidth = 2; g.beginPath();
+      for (var x = 0; x <= w; x += 2) {
+        var f = 20 * Math.pow(1000, x / w), wz = 2 * Math.PI * f / 48000, c1 = Math.cos(wz), s1 = Math.sin(wz), c2 = Math.cos(2 * wz), s2 = Math.sin(2 * wz), db = 0;
+        bands.forEach(function (k) {
+          var nr = k[0] + k[1] * c1 + k[2] * c2, ni = -(k[1] * s1 + k[2] * s2), dr = k[3] + k[4] * c1 + k[5] * c2, di = -(k[4] * s1 + k[5] * s2);
+          db += 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+        });
+        var y = hgt / 2 - Math.max(-18, Math.min(18, db)) / 18 * (hgt / 2);
+        if (x) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.stroke();
+    });
+  }
+  function micPoll() {
+    if (curTab !== 'Microphones') { setTimeout(micPoll, 500); return; }
+    fetch('/api/mic/meters').then(jsonOf).then(function (m) {
+      m.mics.forEach(function (a, i) {
+        var t = MIC.strips[i]; if (!t) return;
+        var lv = function (db) { return Math.max(0, Math.min(1, (db + 60) / 60)) * 100 + '%'; }, gr = function (db, full) { return Math.max(0, Math.min(1, db / full)) * 100 + '%'; };
+        t.bars['in'].style.height = lv(a['in']); t.bars.out.style.height = lv(a.out);
+        t.bars.gate.style.height = gr(Math.max(a.gate[0], a.gate[1], a.gate[2]), 30);
+        t.bars.deess.style.height = gr(a.deess, 12); t.bars.comp.style.height = gr(Math.max(a.comp[0], a.comp[1], a.comp[2]), 20); t.bars.lim.style.height = gr(a.lim, 12);
+        t.bars.deess.parentNode.title = 'De-esser: ' + a.deess.toFixed(1) + ' dB off at ' + Math.round(a.deessHz) + ' Hz';
+        t.bars.gate.parentNode.title = 'Gate, low / mid / high: ' + a.gate.map(function (x) { return x.toFixed(0); }).join(' / ') + ' dB off';
+        t.bars.comp.parentNode.title = 'Compressor, low / mid / high: ' + a.comp.map(function (x) { return x.toFixed(1); }).join(' / ') + ' dB off. Leveller ' + (a.lev >= 0 ? '+' : '') + a.lev.toFixed(1) + ' dB';
+        t.bars.lim.parentNode.title = 'Limiter: ' + a.lim.toFixed(1) + ' dB off';
+        t.bars['in'].parentNode.title = 'Input peak ' + a['in'].toFixed(0) + ' dBFS'; t.bars.out.parentNode.title = 'Output peak ' + a.out.toFixed(0) + ' dBFS';
+        t.duck.style.display = a.duck > 0.5 ? '' : 'none'; t.duck.textContent = '−' + a.duck.toFixed(0) + ' dB under the lead';
+      });
+      var mx = $('micMixLvl'); if (mx) mx.textContent = 'Mix: peak ' + (m.mix < -100 ? 'silent' : m.mix.toFixed(0) + ' dBFS') + (m.mixLim > 0.2 ? ', limiter ' + m.mixLim.toFixed(1) + ' dB off' : '');
+    }).catch(function () {}).then(function () { setTimeout(micPoll, 90); });
+  }
+  // ---- microphone inputs and outputs: the same kinds as the programme's ----
+  var MICSIG = [['mic1', 'Microphone 1'], ['mic2', 'Microphone 2'], ['mic3', 'Microphone 3'], ['mic4', 'Microphone 4'], ['micmix', 'Mix of the microphones']];
+  function micLoadIo() {
+    if (viewer()) return Promise.resolve();
+    return fetch('/api/io').then(jsonOf).then(function (d) { if (!d.inputs) return; MIC.io = d; micConn(); }).catch(function () {});
+  }
+  function micApplyIo(change) {
+    return fetch('/api/io').then(jsonOf).then(function (d) {
+      if (d.busy) { MIC.msg = 'Inputs and outputs are restarting; try again in a moment.'; micConn(); return; }
+      change(d);
+      var body = d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
+        .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
+        .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
+      return post('/api/io', body).then(function (r) {
+        MIC.msg = r.ok ? 'Applied. Inputs and outputs are restarting.' : 'Not applied: ' + (r.error || 'the processor refused it') + '.';
+        if (r.ok) MIC.form = null;
+        micConn();
+        setTimeout(function () { MIC.msg = ''; micLoadIo(); micRefresh(true); if (!editing) loadSetup(); }, 2500);
+      });
+    }).catch(function () { MIC.msg = 'Could not reach the processor.'; micConn(); });
+  }
+  function micConn() {
+    var box = $('micConn'), d = MIC.io; if (!box || !d) return; box.textContent = '';
+    var card = el('div', 'miced'); card.appendChild(el('div', 'sub', 'Inputs and outputs'));
+    card.appendChild(el('p', 'note', 'Each microphone takes one channel of any input the processor can open (sound card, AES67, Livewire, web stream or a looped file), and each microphone and the mix can go to as many outputs as you like (sound card, AES67, Livewire or a streaming server). Changing these restarts all inputs and outputs, the programme’s included, for a second or two.'));
+    var show = function (f, on) { f.style.display = on ? '' : 'none'; };
+    d.mics.forEach(function (m, i) {
+      var row = el('div', 'chips'), outs = d.outputs.map(function (o, n) { return { n: n, spec: o.spec, label: o.label }; }).filter(function (o) { return o.spec.indexOf('mic' + (i + 1) + ':') === 0; });
+      row.style.marginBottom = '8px';
+      row.appendChild(el('strong', null, 'Microphone ' + (i + 1)));
+      row.appendChild(el('span', 'chip', m.spec ? 'In: ' + m.label + (m.pick === 'R' ? ', right channel' : m.pick === 'LR' ? ', both channels added' : ', left channel') : 'No input'));
+      var ch = el('button', 'btn ghost sm', m.spec ? 'Change input' : 'Connect an input'); ch.addEventListener('click', function () { MIC.form = { type: 'in', mic: i }; micConn(); }); row.appendChild(ch);
+      outs.forEach(function (o) {
+        var c = el('span', 'chip', 'Out: ' + o.label + ' '), x = el('button', 'btn ghost sm', 'Remove');
+        x.addEventListener('click', function () { micApplyIo(function (dd) { dd.outputs = dd.outputs.filter(function (q) { return q.spec !== o.spec; }); }); });
+        c.appendChild(x); row.appendChild(c);
+      });
+      card.appendChild(row);
+    });
+    var mrow = el('div', 'chips'), ml = el('span', 'note'); ml.id = 'micMixLvl';
+    mrow.appendChild(el('strong', null, 'Mix')); mrow.appendChild(ml);
+    d.outputs.filter(function (o) { return o.spec.indexOf('micmix:') === 0; }).forEach(function (o) {
+      var c = el('span', 'chip', 'Out: ' + o.label + ' '), x = el('button', 'btn ghost sm', 'Remove');
+      x.addEventListener('click', function () { micApplyIo(function (dd) { dd.outputs = dd.outputs.filter(function (q) { return q.spec !== o.spec; }); }); });
+      c.appendChild(x); mrow.appendChild(c);
+    });
+    card.appendChild(mrow);
+    var addOut = el('button', 'btn ghost', 'Add an output'); addOut.style.marginTop = '12px';
+    addOut.addEventListener('click', function () { MIC.form = { type: 'out' }; micConn(); });
+    card.appendChild(addOut);
+    if (MIC.msg) card.appendChild(el('p', 'note start', MIC.msg));
+    if (MIC.form) {
+      var f = el('div', 'fform'), g = el('div', 'grid'), acts = el('div', 'saverow'), close = el('button', 'btn ghost', 'Close'), note = el('p', 'note');
+      var bad = function (t) { note.textContent = t; };
+      close.addEventListener('click', function () { MIC.form = null; micConn(); });
+      if (MIC.form.type === 'in') {
+        var mi = MIC.form.mic, cur = d.mics[mi];
+        f.appendChild(el('h3', null, 'Input for microphone ' + (mi + 1)));
+        var kind = selectOf([['device', 'Sound card'], ['aes67', 'AES67 stream'], ['livewire', 'Livewire channel'], ['web', 'Web stream (http or https)'], ['file', 'Audio file, looped (for trying things out)']]);
+        var dev = selectOf([['default', 'System default']].concat((d.devices['in'] || []).map(function (n) { return [n, n]; })));
+        var addr = inputOf('', '239.69.83.1:5004'), chn = inputOf('', '1 to 32767', 'number'), url = inputOf('', 'https://example.com/live.mp3'), path = inputOf('', 'Full path to a WAV, MP3 or FLAC file on the processor');
+        var pick = selectOf([['L', 'Left (or the only) channel'], ['R', 'Right channel'], ['LR', 'Both channels added together']], cur.pick || 'L');
+        var up = el('input'), upBtn = el('button', 'btn ghost', 'Upload a file from this computer'); up.type = 'file'; up.accept = '.wav,.mp3,.flac'; up.style.display = 'none'; upBtn.type = 'button';
+        upBtn.addEventListener('click', function () { up.click(); });
+        up.addEventListener('change', function () {
+          var fl = up.files[0]; if (!fl) return;
+          bad('Uploading ' + fl.name + '…');
+          sendFile('/api/inputs/upload?name=' + encodeURIComponent(fl.name), fl).then(function (r) { if (r.ok) { path.value = r.path; bad('Uploaded ' + r.name + '.'); } else bad(r.error || 'The upload did not work.'); }).catch(function () { bad('The upload did not get through.'); });
+        });
+        var fDev = field('Sound card', dev), fAddr = field('Multicast address and port', addr), fCh = field('Channel number', chn), fUrl = field('Stream address', url), fPath = field('File', path); fPath.appendChild(upBtn); fPath.appendChild(up);
+        var showIn = function () { show(fDev, kind.value === 'device'); show(fAddr, kind.value === 'aes67'); show(fCh, kind.value === 'livewire'); show(fUrl, kind.value === 'web'); show(fPath, kind.value === 'file'); };
+        kind.addEventListener('change', showIn); showIn();
+        [field('Kind of input', kind), fDev, fAddr, fCh, fUrl, fPath, field('Which channel is this microphone', pick)].forEach(function (x) { g.appendChild(x); });
+        var go = el('button', 'btn', 'Connect');
+        go.addEventListener('click', function () {
+          var k = kind.value, spec = k === 'device' ? 'device:' + dev.value : k === 'aes67' ? 'aes67:' + addr.value.trim() : k === 'livewire' ? 'livewire:' + chn.value.trim() : k === 'web' ? url.value.trim() : 'file:' + path.value.trim();
+          if ((k === 'aes67' && !addr.value.trim()) || (k === 'livewire' && !chn.value.trim()) || (k === 'file' && !path.value.trim())) return bad('Fill in the box first.');
+          if (k === 'web' && !/^https?:\/\/./.test(spec)) return bad('A web stream address starts with http:// or https://');
+          micApplyIo(function (dd) { dd.mics[mi] = { spec: spec, pick: pick.value }; });
+        });
+        acts.appendChild(go);
+        if (cur.spec) { var off = el('button', 'btn ghost', 'Disconnect'); off.addEventListener('click', function () { micApplyIo(function (dd) { dd.mics[mi] = { spec: '', pick: 'L' }; }); }); acts.appendChild(off); }
+      } else {
+        f.appendChild(el('h3', null, 'Add a microphone output'));
+        var sig = selectOf(MICSIG), okind = selectOf([['device', 'Sound card'], ['aes67', 'AES67 stream'], ['livewire', 'Livewire channel'], ['icecast', 'Icecast streaming server']]);
+        var odev = selectOf([['default', 'System default']].concat((d.devices.out || []).map(function (n) { return [n, n]; }))), oaddr = inputOf('', '239.69.83.2:5004'), och = inputOf('', '1 to 32767', 'number');
+        var host = inputOf('', 'stream.example.com'), port = inputOf('8000', '', 'number'), mount = inputOf('/mic', '/mic'), user = inputOf('source'), pw = inputOf('', '', 'password'), tls = selectOf([['0', 'No (plain connection)'], ['1', 'Yes (TLS, as https)']], '0');
+        var codec = selectOf([['mp3', 'MP3'], ['aac', 'AAC'], ['opus', 'Opus']], 'mp3'), rate = selectOf([['64', '64 kbps'], ['96', '96 kbps'], ['128', '128 kbps'], ['192', '192 kbps']], '128');
+        pw.autocomplete = 'new-password';
+        var fOd = field('Sound card', odev), fOa = field('Multicast address and port', oaddr), fOc = field('Channel number', och);
+        var ice = [field('Server', host), field('Port', port), field('Mount point', mount), field('User', user), field('Password', pw), field('Secure connection', tls), field('Format', codec), field('Bitrate', rate)];
+        var showOut = function () { show(fOd, okind.value === 'device'); show(fOa, okind.value === 'aes67'); show(fOc, okind.value === 'livewire'); ice.forEach(function (x) { show(x, okind.value === 'icecast'); }); };
+        okind.addEventListener('change', showOut); showOut();
+        [field('Signal', sig), field('Goes to', okind), fOd, fOa, fOc].concat(ice).forEach(function (x) { g.appendChild(x); });
+        var add = el('button', 'btn', 'Add output');
+        add.addEventListener('click', function () {
+          var k = okind.value, where;
+          if (k === 'device') where = odev.value;
+          else if (k === 'aes67') { if (!oaddr.value.trim()) return bad('Give the multicast address first.'); where = 'aes67:' + oaddr.value.trim(); }
+          else if (k === 'livewire') { if (!och.value.trim()) return bad('Give the channel number first.'); where = 'livewire:' + och.value.trim(); }
+          else {
+            if (!host.value.trim() || !pw.value) return bad('The server and password are needed.');
+            var mt = mount.value.trim(); if (mt.charAt(0) !== '/') mt = '/' + mt;
+            where = (tls.value === '1' ? 'icecasts://' : 'icecast://') + encodeURIComponent(user.value || 'source') + ':' + encodeURIComponent(pw.value) + '@' + host.value.trim() + ':' + (port.value || '8000') + mt + '?codec=' + codec.value + '&bitrate=' + rate.value + '&rate=48000';
+          }
+          micApplyIo(function (dd) { dd.outputs.push({ spec: sig.value + ':' + where }); });
+        });
+        acts.appendChild(add);
+      }
+      acts.appendChild(close); f.appendChild(g); f.appendChild(note); f.appendChild(acts); card.appendChild(f);
+    }
+    box.appendChild(card);
+  }
+
+  // ---- presets by time of day ----
+  function drawSchedule(box) {
+    Promise.all([fetch('/api/schedule').then(function (r) { return r.json(); }), fetch('/api/state').then(function (r) { return r.json(); })]).then(function (rr) {
+      var sc = rr[0], names = ['Factory default'].concat((rr[1].presets || []).filter(function (n) { return n !== 'Factory default'; }));
+      var rows = sc.entries.map(function (e) { return { days: e.days, time: e.time, preset: e.preset }; });
+      var dn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      var save = function () {
+        var t = 'on=' + (on.checked ? '1' : '0') + '\n';
+        rows.forEach(function (r) { if (r.days.indexOf('1') >= 0 && r.time && r.preset) t += r.days + ' ' + r.time + ' ' + r.preset + '\n'; });
+        post('/api/schedule', t).then(function (r) { st.textContent = r && r.ok ? 'Saved. This computer’s clock says ' + r.now + '.' : 'Could not save the schedule.'; });
+      };
+      box.textContent = '';
+      var top = el('label', 'chk'), on = el('input'); on.type = 'checkbox'; on.checked = sc.on;
+      on.addEventListener('change', save);
+      top.appendChild(on); top.appendChild(document.createTextNode('Load presets at the times below')); box.appendChild(top);
+      var list = el('div', 'schedrows'); box.appendChild(list);
+      var draw = function () {
+        list.textContent = '';
+        rows.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+        rows.forEach(function (r, idx) {
+          var row = el('div', 'schedrow'), tm = el('input'), sel = el('select'), del = el('button', 'btn ghost sm', 'Remove'), days = el('span', 'scheddays');
+          tm.type = 'time'; tm.value = r.time;
+          tm.addEventListener('change', function () { if (tm.value) { r.time = tm.value.slice(0, 5); save(); draw(); } });
+          var known = names.indexOf(r.preset) >= 0;
+          (known ? names : names.concat([r.preset])).forEach(function (n) { var o = el('option', null, n + (n === r.preset && !known ? ' (missing)' : '')); o.value = n; sel.appendChild(o); });
+          sel.value = r.preset;
+          sel.addEventListener('change', function () { r.preset = sel.value; save(); });
+          dn.forEach(function (d, k) {
+            var b = el('button', r.days.charAt(k) === '1' ? 'on' : '', d);
+            b.type = 'button';
+            b.addEventListener('click', function () { r.days = r.days.slice(0, k) + (r.days.charAt(k) === '1' ? '0' : '1') + r.days.slice(k + 1); b.className = r.days.charAt(k) === '1' ? 'on' : ''; save(); });
+            days.appendChild(b);
+          });
+          del.addEventListener('click', function () { rows.splice(idx, 1); save(); draw(); });
+          row.appendChild(tm); row.appendChild(days); row.appendChild(sel); row.appendChild(del); list.appendChild(row);
+        });
+        if (!rows.length) list.appendChild(el('p', 'note', 'Nothing scheduled yet.'));
+      };
+      draw();
+      var add = el('button', 'btn ghost', 'Add a time');
+      add.addEventListener('click', function () { rows.push({ days: '1111111', time: '06:00', preset: names[names.length > 1 ? 1 : 0] }); save(); draw(); });
+      box.appendChild(add);
+      var st = el('p', 'note', 'This computer’s clock says ' + sc.now + '.'); box.appendChild(st);
+    });
+  }
+
   var tabs = [
     ['Overview', function (p) {
       p.appendChild(el('p', 'note', 'Audio runs left to right. Inputs are in priority order: the first one that has audio is the on-air programme, and the backup folder plays when all of them are silent. Each processing chain takes the on-air programme unless you give it an input of its own.'));
@@ -873,6 +1473,96 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     ['DAB', chainPage('dab')],
     ['Streaming', chainPage('stream')],
     ['Station', function (p) {
+      if (!viewer()) {
+        p.appendChild(el('div', 'sub', 'Stations'));
+        p.appendChild(el('p', 'note', 'One program can run several stations. Each is a separate processor with its own inputs, outputs, presets, microphones and schedule, so a fault or a restart in one does not touch the others. Pick the one to work on at the top of the page.'));
+        var sl = el('div', 'plist'); sl.id = 'stationList'; p.appendChild(sl);
+        var srow = el('div', 'saverow'), sn = el('input'), wh = el('select'), sb = el('button', 'btn', 'Add a station');
+        sn.placeholder = 'Name of the new station'; sn.maxLength = 40;
+        wh.id = 'stationWhere'; wh.style.display = 'none'; wh.title = 'Which server of the group runs it. The least busy one is the server with the fewest stations for its number of processor cores.';
+        sb.addEventListener('click', function () {
+          if (!sn.value.trim()) { sn.focus(); return; }
+          var w = wh.style.display === 'none' ? '-1' : wh.value, nameQ = '?name=' + encodeURIComponent(sn.value);
+          var go = w === 'auto' ? post('/api/stations/add' + nameQ + '&where=auto') : post(srvPre(parseInt(w, 10)) + '/api/stations/add' + nameQ);
+          sb.disabled = true;
+          go.then(function (r) {
+            sb.disabled = false;
+            if (r.ok) { sn.value = ''; drawStations(); } else alert(r.error || 'Could not add the station.');
+          }, function () { sb.disabled = false; alert('That server did not answer.'); });
+        });
+        srow.appendChild(sn); srow.appendChild(wh); srow.appendChild(sb); p.appendChild(srow);
+
+        // ---- other servers ----
+        p.appendChild(el('div', 'sub', 'Servers'));
+        p.appendChild(el('p', 'note', 'Several computers running AirProc on one network can work as one group. Their stations all show on this page, a new station can be put on any of them, and when one stops answering the others run its stations from the copy of its settings they keep. Give every server the same group key and the addresses of the others.'));
+        var gb = el('div', 'fform'); gb.id = 'groupBox'; p.appendChild(gb);
+        var drawn = '';
+        window.drawGroup = function (cl) {
+          if (!document.body.contains(gb) || cl.ok === undefined) return;
+          var sig = JSON.stringify([cl.name, cl.keySet, cl.network, cl.failover, cl.failAfter, cl.witness, cl.problem, (cl.peers || []).map(function (x) { return [x.addr, x.name, x.alive, x.error, x.copies]; })]);
+          if (sig === drawn || gb.contains(document.activeElement)) return;
+          drawn = sig;
+          gb.textContent = '';
+          var save = function (body) { return post('/api/cluster', body).then(function (r) { if (!r.ok) alert(r.error || 'Could not save.'); drawn = ''; drawStations(); return r; }); };
+          var addrs = (cl.peers || []).map(function (x) { return x.addr; });
+          var line = function (label) { var r = el('div', 'grow'); r.appendChild(el('label', null, label)); gb.appendChild(r); return r; };
+
+          var r1 = line('This server is called'), nm = el('input'); nm.value = cl.name; nm.maxLength = 40;
+          nm.addEventListener('change', function () { save('name=' + nm.value); });
+          r1.appendChild(nm);
+
+          var r2 = line('Group key'), kin = el('input'), kuse = el('button', 'btn ghost sm', 'Use this key'), knew = el('button', 'btn ghost sm', 'Make a new key');
+          kin.type = 'password'; kin.autocomplete = 'off'; kin.placeholder = cl.keySet ? 'A key is set. Paste another to change it.' : 'Paste the key from another server';
+          kuse.addEventListener('click', function () { if (kin.value.trim()) save('key=' + kin.value.trim()); else kin.focus(); });
+          knew.addEventListener('click', function () {
+            if (cl.keySet && !confirm('Make a new key? The other servers stop working with this one until they are given the new key too.')) return;
+            save('newkey=1').then(function (r) {
+              if (!r.newKey) return;
+              var show = el('div', 'keyshow');
+              show.appendChild(el('p', 'note', 'The new key. Copy it now and paste it on each of the other servers; it is not shown again.'));
+              var kv = el('input'); kv.readOnly = true; kv.value = r.newKey; show.appendChild(kv);
+              setTimeout(function () { gb.insertBefore(show, gb.children[2] || null); kv.focus(); kv.select(); }, 300);
+            });
+          });
+          r2.appendChild(kin); r2.appendChild(kuse); r2.appendChild(knew);
+          if (!cl.network) gb.appendChild(el('p', 'note warn', 'This server only answers on this computer. The others cannot reach it until access from the network is switched on (Access, at the top of the page).'));
+          if (cl.problem) gb.appendChild(el('p', 'note warn', cl.problem));
+
+          var list = el('div', 'plist');
+          (cl.peers || []).forEach(function (x, i) {
+            var row = el('div', 'item'), acts = el('span', 'acts');
+            var who = el('span'); who.appendChild(el('b', null, x.name || x.addr)); who.appendChild(el('span', 'mut', ' ' + x.addr));
+            row.appendChild(who);
+            acts.appendChild(el('span', 'chip' + (x.alive ? ' okc' : ' mod'), x.alive ? 'Answering' + (cl.failover ? ', ' + x.copies + ' of its stations copied here' : '') : (x.error || 'Not answering')));
+            var rm = el('button', 'btn ghost sm', 'Take out');
+            rm.addEventListener('click', function () {
+              if (!confirm('Take "' + (x.name || x.addr) + '" out of this server\'s list? Its stations no longer show here and are no longer taken over. Take this server out of its list too.')) return;
+              if (SERVER === i) { sessionStorage.setItem('airprocServer', '-1'); sessionStorage.setItem('airprocStation', '1'); }
+              save('peers=' + addrs.filter(function (a) { return a !== x.addr; }).join(',')).then(function () { if (SERVER >= i) pickStation(1); });
+            });
+            acts.appendChild(rm); row.appendChild(acts); list.appendChild(row);
+          });
+          gb.appendChild(list);
+          var r3 = el('div', 'saverow'), ain = el('input'), abtn = el('button', 'btn', 'Add a server');
+          ain.placeholder = 'Address of another server, such as 192.168.0.21:8740';
+          abtn.addEventListener('click', function () { if (!ain.value.trim()) { ain.focus(); return; } save('peers=' + addrs.concat([ain.value.trim()]).join(',')); });
+          r3.appendChild(ain); r3.appendChild(abtn); gb.appendChild(r3);
+
+          gb.appendChild(el('div', 'sub', 'When a server stops answering'));
+          var fo = el('label', 'chk'), fc = el('input'); fc.type = 'checkbox'; fc.checked = cl.failover;
+          fc.addEventListener('change', function () { save('failover=' + (fc.checked ? '1' : '0')); });
+          fo.appendChild(fc); fo.appendChild(document.createTextNode(' Run its stations on the servers that are left, and stop them there when it is back'));
+          gb.appendChild(fo);
+          var r4 = line('Wait this many seconds first'), fa = el('input'); fa.type = 'number'; fa.min = 5; fa.max = 600; fa.value = cl.failAfter;
+          fa.addEventListener('change', function () { save('failAfter=' + fa.value); });
+          r4.appendChild(fa);
+          var r5 = line('With two servers: an address that must answer first'), wi = el('input'); wi.value = cl.witness; wi.placeholder = 'such as the router, 192.168.0.1:80 (empty = do not check)';
+          wi.addEventListener('change', function () { save('witness=' + wi.value.trim()); });
+          r5.appendChild(wi);
+          gb.appendChild(el('p', 'note', 'A station taken over starts from the last copy of its settings (copied about every 20 seconds) after a few seconds of silence. It can only pick up inputs and outputs that reach it over the network (AES67, Livewire, web streams, Icecast); a sound card stays with the computer it is in. Changes made to it while it runs elsewhere are not copied back. With three or more servers a server only takes over while it can see more than half the group, so one that has lost its own network does nothing. With two there is no such vote: give an address to check, or a broken link between the two would have both run the same stations. The servers\' clocks must agree to within 30 seconds.'));
+        };
+        setTimeout(drawStations, 0);
+      }
       p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers.'));
       p.appendChild(el('div', 'sub', 'Station identity'));
       var g = el('div', 'grid');
@@ -895,6 +1585,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       row.appendChild(i); row.appendChild(bSend); row.appendChild(bClr);
       p.appendChild(row);
     }],
+    ['Microphones', micPage],
     ['Presets', function (p) {
       p.appendChild(el('p', 'note', 'A preset holds the processing settings only. Loading one never changes the station name, PI code or radiotext.'));
       var list = el('div', 'plist'); list.id = 'plist'; p.appendChild(list);
@@ -909,10 +1600,14 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       });
       row.appendChild(i); row.appendChild(b); p.appendChild(row);
 
+      p.appendChild(el('div', 'subhead', 'By time of day'));
+      p.appendChild(el('p', 'note', 'Load a preset by itself at set times: one sound for breakfast, another overnight. Each line loads its preset at that time on the days ticked, and it stays until the next line’s time or until someone loads another. The clock is this computer’s.'));
+      var sbox = el('div', 'sched'); sbox.id = 'sched'; p.appendChild(sbox);
+      drawSchedule(sbox);
       p.appendChild(el('div', 'subhead', 'Export and import'));
       p.appendChild(el('p', 'note', 'Export gives you a small text file you can keep, edit or send to another processor. Import takes one of those files, or a Stereo Tool settings file (.sts). A Stereo Tool file is converted as closely as our chain allows and you see what would change before anything goes on air.'));
       var xrow = el('div', 'saverow'), xa = el('a', 'btn ghost', 'Export current settings'), pick = el('button', 'btn ghost', 'Import a file'), file = el('input');
-      xa.href = '/api/preset/export'; xa.setAttribute('download', '');
+      xa.href = stUrl('/api/preset/export'); xa.setAttribute('download', '');
       file.type = 'file'; file.accept = '.preset,.sts,.txt,.ini'; file.style.display = 'none';
       pick.addEventListener('click', function () { file.value = ''; file.click(); });
       file.addEventListener('change', function () { if (file.files[0]) importFile(file.files[0]); });
@@ -1201,7 +1896,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     m.sw.on = d.onAir; m.sw.held = d.settings.force >= 0;
     if ((d.ptp || []).length) m.ptp = d.ptp[0];
     CHAINS.forEach(function (c, k) {
-      var rt = (d.routes || [])[k] || { set: -1, now: -1, level: -120, agc: 0 }, ch = { c: c, set: rt.set, now: rt.now, level: rt.level, agc: rt.agc, outs: [] };
+      var rt = (d.routes || [])[k] || { set: -1, now: -1, level: -120, agc: 0 }, ch = { c: c, set: rt.set, now: rt.now, level: rt.level, agc: rt.agc, off: !!rt.off, outs: [] };
       d.outputs.forEach(function (o) {
         if (c.live.indexOf(o.source) < 0) return;
         var x = { tag: c.id === 'fm' ? (o.source === 'MPX' ? 'MPX' : 'Audio') : '', name: o.device };
@@ -1278,6 +1973,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         });
         var takes = el('label', 'takes', 'Takes'); takes.appendChild(rc.sel); o.box.insertBefore(takes, o.bar);
         o.acts.appendChild(small('Tune', function () { goTab(ch.c.tab); }));
+        if (!viewer()) {
+          rc.onoff = small('Switch off', function () { post('/api/inputs/set?off=' + ch.c.id + '&value=' + (rc.isOff ? '0' : '1')).then(pollInputs); });
+          rc.onoff.title = 'A chain you do not use can be switched off to save processor time. Its outputs go silent until it is switched on again.';
+          o.acts.appendChild(rc.onoff);
+        }
         rc.info = el('div', 'cinfo'); rc.b = []; rc.kv = {};
         var mini = el('div', 'mini'); mini.title = 'How much each of the five bands is being held back, bass on the left';
         for (var bi = 0; bi < 5; bi++) { var mbx = el('div', 'mb'), mbi = el('i'); mbx.appendChild(mbi); mini.appendChild(mbx); rc.b.push(mbi); }
@@ -1312,10 +2012,12 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     R.auto.style.display = !m.edit && m.sw.held ? '' : 'none';
     m.chains.forEach(function (ch, k) {
       var rc = R.chains[k], sub = '';
-      if (!m.edit) sub = (ch.set >= 0 && ch.now < 0 ? 'Its input is silent: taking the on-air programme. ' : '') + (ch.outs.length ? ch.outs.length + ' output' + (ch.outs.length === 1 ? '' : 's') : 'No output: not in use');
+      rc.isOff = ch.off; if (rc.onoff) rc.onoff.textContent = ch.off ? 'Switch on' : 'Switch off';
+      if (!m.edit && ch.off) sub = 'Switched off: not processed, and its outputs are silent';
+      else if (!m.edit) sub = (ch.set >= 0 && ch.now < 0 ? 'Its input is silent: taking the on-air programme. ' : '') + (ch.outs.length ? ch.outs.length + ' output' + (ch.outs.length === 1 ? '' : 's') : 'No output: not in use');
       if (rc.info) rc.info.style.display = m.edit ? 'none' : '';
       fill(rc.o, { name: ch.c.name, sub: sub, level: m.edit ? null : ch.level });
-      rc.o.box.className = 'node chain' + (!m.edit && ch.level > -60 ? ' live' : '');
+      rc.o.box.className = 'node chain' + (!m.edit && !ch.off && ch.level > -60 ? ' live' : '') + (ch.off ? ' offc' : '');
       if (document.activeElement !== rc.sel) rc.sel.value = String(ch.set);
       ch.outs.forEach(function (x, i) { fill(rc.outs[i], x, x.tag); rc.outs[i].box.className = 'node' + (x.cls === 'ok' && x.level > -60 ? ' live' : ''); });
     });
@@ -1574,7 +2276,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       var acts = el('div', 'acts');
       if (name !== 'Factory default') {
         var x = el('a', 'btn ghost', 'Export');
-        x.href = '/api/preset/export?name=' + encodeURIComponent(name); x.setAttribute('download', '');
+        x.href = stUrl('/api/preset/export?name=' + encodeURIComponent(name)); x.setAttribute('download', '');
         acts.appendChild(x);
       }
       acts.appendChild(b); it.appendChild(acts); list.appendChild(it);
@@ -1723,8 +2425,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       [abx, PB.undo, PB.revert, PB.save, PB.saveAs].forEach(function (n) { pb.appendChild(n); });
     }
     var st = $('strip');
-    var item = function (label, bar, tab) {
+    var item = function (label, bar, tab, wide) {
       var w = el(tab ? 'button' : 'span', 'si'), v = el('b', null, '-'), i = null;
+      v.style.minWidth = wide + 'ch';                    // room for the longest reading, so nothing shifts as it changes
       w.appendChild(document.createTextNode(label + ' '));
       if (bar) { var sb = el('span', 'sb' + (bar === 'gr' ? ' gr' : '')); i = el('i'); sb.appendChild(i); w.appendChild(sb); }
       w.appendChild(v);
@@ -1732,9 +2435,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       st.appendChild(w);
       return { v: v, i: i };
     };
-    ST = { inp: item('Input', 'lv'), agc: item('AGC'), ch: {} };
-    [['fm', 'FM'], ['dab', 'DAB'], ['stream', 'Streaming']].forEach(function (d) { ST.ch[d[0]] = item(d[1], 'gr', d[1]); });
-    ST.mpx = item('MPX');
+    ST = { inp: item('Input', 'lv', null, 6), agc: item('AGC', null, null, 8), ch: {} };
+    [['fm', 'FM'], ['dab', 'DAB'], ['stream', 'Streaming']].forEach(function (d) { ST.ch[d[0]] = item(d[1], 'gr', d[1], 19); });
+    ST.mpx = item('MPX', null, null, 6);
   }
   function drawTop() {
     if (!PB || !state) return;
@@ -1755,6 +2458,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     ST.agc.v.textContent = (m.agc >= 0 ? '+' : '') + m.agc.toFixed(1) + ' dB';
     ['fm', 'dab', 'stream'].forEach(function (c) {
       var ch = m.chains[c], gr = 0;
+      if (ch.off) { ST.ch[c].v.textContent = 'off'; ST.ch[c].i.style.width = '0'; return; }
       for (var b = 0; b < 5; b++) gr = Math.max(gr, ch.comp[b] + ch.limit[b]);
       ST.ch[c].v.textContent = (ch.loudS > -69 ? ch.loudS.toFixed(1) + ' LUFS' : 'silent') + '  \u2212' + gr.toFixed(0) + ' dB';
       ST.ch[c].i.style.width = Math.min(100, gr / 20 * 100) + '%';
@@ -1942,6 +2646,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
 
   // ------------------------------------------------------------------ start
   buildBridge();
+  drawStations(); setInterval(drawStations, 5000);
   Promise.all([fetch('/api/schema').then(function (r) { return r.json(); }), fetch('/api/state').then(function (r) { return r.json(); }),
                fetch('/api/access').then(function (r) { return r.json(); }).catch(function () { return {}; })])
     .then(function (a) {
@@ -1952,7 +2657,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000);
       setInterval(pollEvents, 5000); setInterval(pollHistory, 2000); setInterval(pollSpectrum, 200);
     })
-    .catch(function () { $('conn').textContent = 'Not connected'; });
+    .catch(function () {
+      var first = SERVER < 0 && STATION === 1;
+      $('conn').textContent = first ? 'Not connected' : SERVER >= 0 ? 'That server or station is not answering' : 'This station is not answering yet';
+      if (!first) { drawStations(); setTimeout(function () { location.reload(); }, 4000); }       // a station that was just added takes a moment to start; one whose server is away may now be running here
+    });
 })();
 </script>
 </body>

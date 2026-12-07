@@ -3,6 +3,7 @@
 // monitor point are kept for listening from the tuning interface.
 #pragma once
 #include "airproc/processor.h"
+#include "airproc/mic.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -10,7 +11,7 @@
 
 class Engine {
 public:
-    enum Source { kInput = 0, kFm = 1, kStream = 2, kDab = 3, kSources = 4 };
+    enum Source { kInput = 0, kFm = 1, kStream = 2, kDab = 3, kMicIn1 = 4, kMic1 = 8, kMicMix = 12, kSources = 13 };   // 4..7 microphones before processing, 8..11 after
     static constexpr int kBlockFrames = 4800;      // 0.1 s monitor blocks
     static constexpr int kKeepBlocks = 40;         // 4 s kept
 
@@ -57,6 +58,27 @@ public:
         cpuPct = cpu_;
         return m;
     }
+    void setMicParams(const airproc::MicBankParams& p) {
+        std::lock_guard<std::mutex> g(mu_);
+        micParams_ = p;
+        micDirty_ = true;
+    }
+    airproc::MicBankMeters micMeters() {
+        std::lock_guard<std::mutex> g(mu_);
+        airproc::MicBankMeters m = micHist_[(histPos_ + kHist - 1) % kHist];        // slow readings: the newest
+        for (int i = 0; i < kHist; ++i) {
+            const airproc::MicBankMeters& h = micHist_[i];
+            for (int k = 0; k < airproc::kMics; ++k) {
+                airproc::MicMeters& a = m.mic[k];
+                const airproc::MicMeters& b = h.mic[k];
+                a.inPeak = std::max(a.inPeak, b.inPeak); a.outPeak = std::max(a.outPeak, b.outPeak);
+                a.deessGr = std::max(a.deessGr, b.deessGr); a.limGr = std::max(a.limGr, b.limGr);
+                for (int j = 0; j < airproc::kMicBands; ++j) { a.gateGr[j] = std::max(a.gateGr[j], b.gateGr[j]); a.compGr[j] = std::max(a.compGr[j], b.compGr[j]); }
+            }
+            m.mixPeak = std::max(m.mixPeak, h.mixPeak); m.mixLimGr = std::max(m.mixLimGr, h.mixLimGr);
+        }
+        return m;
+    }
     // Copies monitor blocks [from, newest) for one source; returns the next
     // block index to ask for.  A stale or negative index starts near "now".
     long long readMonitor(int src, long long from, int maxBlocks, std::vector<int16_t>& out) {
@@ -91,12 +113,33 @@ public:
     }
 
     // ---- audio side ----
+    // The four microphones: in[i] = n samples or null.  Call before process()
+    // for the same block; fills out.mic[] and out.micMix.
+    void processMics(const float* const* in, size_t n, airproc::Output& out) {
+        if (micDirty_.exchange(false)) {
+            airproc::MicBankParams p;
+            { std::lock_guard<std::mutex> g(mu_); p = micParams_; }
+            mics_.update(p);
+        }
+        mics_.process(in, n, out.mic, out.micMix);
+        for (int k = 0; k < airproc::kMics; ++k)
+            for (size_t i = 0; i < n; ++i) {
+                float v = in[k] ? in[k][i] : 0.0f;
+                push(kMicIn1 + k, v, v);
+                push(kMic1 + k, out.mic[k][i], out.mic[k][i]);
+            }
+        for (size_t i = 0; i < n; ++i) push(kMicMix, out.micMix[i], out.micMix[i]);
+        micNow_ = mics_.meters();
+    }
     // out is cleared and refilled: n frames of stream/monitor, 4n of MPX.
     void process(const float* l, const float* r, size_t n, airproc::Output& out) {
         const float* ls[airproc::kChains] = {l, l, l};
         const float* rs[airproc::kChains] = {r, r, r};
         process(ls, rs, n, out);
     }
+    // A chain that is switched off is not processed and gives silence.
+    void setChainOff(int k, bool off) { chainOff_[k] = off; }
+    std::atomic<bool> chainOff_[3] = {{false}, {false}, {false}};
     // One input per chain (FM, DAB, Streaming).  "Input" on Listen is the FM chain's.
     void process(const float* const* ls, const float* const* rs, size_t n, airproc::Output& out) {
         const float *l = ls[airproc::kChainFm], *r = rs[airproc::kChainFm];
@@ -106,6 +149,7 @@ public:
             { std::lock_guard<std::mutex> g(mu_); p = params_; }
             proc_.update(p);
         }
+        proc_.setActive(!chainOff_[0].load(), !chainOff_[1].load(), !chainOff_[2].load());
         out.clear();
         proc_.process(ls, rs, n, out);
         for (size_t i = 0; i < n; ++i) {
@@ -118,11 +162,13 @@ public:
         std::lock_guard<std::mutex> g(mu_);
         for (float v : out.mpx) { mpx_[mpxPos_] = v; mpxPos_ = mpxPos_ + 1 == mpx_.size() ? 0 : mpxPos_ + 1; }
         hist_[histPos_] = proc_.blockMeters();
+        micHist_[histPos_] = micNow_;
         histPos_ = (histPos_ + 1) % kHist;
         cpu_ += 0.05 * (100.0 * took / (double(n) / 48000.0) - cpu_);
         if (partial_[0].size() >= size_t(kBlockFrames) * 2) {
             const size_t per = size_t(kBlockFrames) * 2;
             for (int s = 0; s < kSources; ++s) {
+                if (partial_[s].size() < per) partial_[s].resize(per, 0);     // a source nothing was put in this block
                 std::copy(partial_[s].begin(), partial_[s].begin() + long(per), ring_[s].begin() + long(size_t(blocks_ % kKeepBlocks) * per));
                 partial_[s].erase(partial_[s].begin(), partial_[s].begin() + long(per));
             }
@@ -143,6 +189,10 @@ private:
     airproc::Params params_;
     airproc::Processor proc_;
     airproc::BlockMeters hist_[kHist];
+    std::atomic<bool> micDirty_{false};
+    airproc::MicBankParams micParams_;
+    airproc::MicBank mics_;
+    airproc::MicBankMeters micHist_[kHist], micNow_;
     int histPos_ = 0;
     double cpu_ = 0;
     std::vector<int16_t> ring_[kSources], partial_[kSources];
