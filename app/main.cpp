@@ -369,6 +369,29 @@ static bool viewerMay(const std::string& p, bool isPost) {
     for (const char* o : ok) if (p == o) return true;
     return false;
 }
+// Audio files sent from the page are kept in the data folder.
+static const size_t kUploadMax = size_t(256) << 20;
+static std::string audioExt(const std::string& name) {
+    size_t dot = name.rfind('.');
+    std::string e = dot == std::string::npos ? std::string() : name.substr(dot + 1);
+    for (char& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return e == "wav" || e == "mp3" || e == "flac" ? e : std::string();
+}
+// A large body is read only for an audio upload from somebody who may change
+// things; everybody else stays within the usual limit, so a stranger cannot
+// fill the memory before the password is looked at.
+static size_t uploadLimit(App& app, const HttpRequest& req) {
+    if (req.path != "/api/inputs/upload" || req.method != "POST" || !req.headers.count("x-airproc")) return 0;
+    bool local = req.local && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
+    if (local || app.access.sessionRole(req.cookie(kSessionCookie)) >= auth::Access::kEngineer) return kUploadMax;
+    std::string h = req.header("authorization");
+    if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(req.peer) == 0) {
+        std::string up = base64Decode(h.substr(6));
+        size_t colon = up.find(':');
+        if (colon != std::string::npos && app.access.basicOk(h, up.substr(colon + 1))) return kUploadMax;
+    }
+    return 0;
+}
 static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bool& local) {
     const std::string& p = req.path;
     bool isPost = req.method == "POST", trusted = req.headers.count("x-airproc") > 0;
@@ -776,6 +799,31 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
         app.io.route[k] = idx < 0 ? std::string() : S->inSpecs[size_t(idx)];
         app.saveIo();
         res.body = "{\"ok\":true}";
+    } else if (p == "/api/inputs/upload") {
+        // Body is a WAV, MP3 or FLAC file.  It is kept in the data folder under
+        // its own name and the answer gives the path to use as a looped input.
+        std::string given = fileName(req.param("name")), ext = audioExt(given);
+        std::string stem = cleanName(given.substr(0, given.rfind('.')));
+        std::string err;
+        if (!isPost) err = "not allowed";
+        else if (ext.empty()) err = "Only WAV, MP3 and FLAC files can be used.";
+        else if (stem.empty()) err = "That file name has no letters or numbers in it.";
+        else if (req.body.empty()) err = "The file is empty.";
+        std::string dir = app.dataDir + "/audio", path = dir + "/" + stem + "." + ext;
+        if (err.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::path(dir), ec);
+            std::string trial = path + ".new." + ext;              // checked before it replaces a file that may be on air
+            { std::ofstream f(trial, std::ios::binary | std::ios::trunc); f.write(req.body.data(), std::streamsize(req.body.size())); if (!f) err = "Could not save the file on the processor."; }
+            if (err.empty()) {
+                std::vector<float> l, r; std::string why;
+                if (!decodeFile(trial, l, r, why, 48000)) err = "That file could not be read as audio.";
+                else { std::filesystem::rename(std::filesystem::path(trial), std::filesystem::path(path), ec); if (ec) err = "Could not save the file on the processor."; }
+            }
+            if (!err.empty()) std::filesystem::remove(std::filesystem::path(trial), ec);
+        }
+        if (err.empty()) app.events.add(0, "Audio file uploaded: " + stem + "." + ext);
+        res.body = err.empty() ? "{\"ok\":true,\"path\":" + jsonStr(path) + ",\"name\":" + jsonStr(stem + "." + ext) + "}" : "{\"ok\":false,\"error\":" + jsonStr(err) + "}";
     } else if (p == "/api/inputs/set") {
         // silenceDb, silenceSecs, returnSecs; force = input number to hold on air, -1 = automatic
         std::lock_guard<std::mutex> g(app.mu);
@@ -1167,6 +1215,7 @@ int main(int argc, char** argv) {
     app.access.open(app.dataDir);
     if (!app.fixedBind && app.access.network()) bind = "0.0.0.0";
     HttpServer http;
+    http.bodyLimit = [&app](const HttpRequest& rq) { return uploadLimit(app, rq); };
     auto onRequest = [&app](const HttpRequest& rq, HttpResponse& rs) { handle(app, rq, rs); };
     if (!http.start(bind, port, onRequest)) {
         if (openPage) {                                            // opened a second time: show the page of the one that is running

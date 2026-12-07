@@ -1444,7 +1444,21 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       var kind = selectOf([['device', 'Sound card'], ['aes67', 'AES67 stream'], ['livewire', 'Livewire channel'], ['web', 'Web stream (http or https)'], ['file', 'Audio file, looped']]);
       var dev = selectOf([['default', 'System default']].concat((SU.devices.in || []).map(function (n) { return [n, n]; })));
       var addr = inputOf('', '239.69.83.1:5004'), ch = inputOf('', '1 to 32767', 'number'), url = inputOf('', 'https://example.com/live.mp3'), path = inputOf('', 'Full path to a WAV, MP3 or FLAC file on the processor');
-      var fDev = field('Sound card', dev), fAddr = field('Multicast address and port', addr), fCh = field('Channel number', ch), fUrl = field('Stream address', url), fPath = field('File', path);
+      var up = el('input'), upBtn = el('button', 'btn ghost', 'Upload a file from this computer'), upNote = el('p', 'note', 'WAV, MP3 or FLAC, up to 256 MB. It is copied to the processor, which plays the first 20 minutes in a loop. Or type the path of a file that is already on the processor.');
+      up.type = 'file'; up.accept = '.wav,.mp3,.flac,audio/wav,audio/mpeg,audio/flac'; up.style.display = 'none';
+      upBtn.type = 'button'; upBtn.addEventListener('click', function () { up.click(); });
+      up.addEventListener('change', function () {
+        var f = up.files[0]; if (!f) return;
+        if (!/\.(wav|mp3|flac)$/i.test(f.name)) { upNote.textContent = 'Only WAV, MP3 and FLAC files can be used.'; return; }
+        if (f.size > 256 * 1048576) { upNote.textContent = 'That file is over 256 MB. Use a shorter one or an MP3.'; return; }
+        upBtn.disabled = true; upNote.textContent = 'Uploading ' + f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)\u2026';
+        sendFile('/api/inputs/upload?name=' + encodeURIComponent(f.name), f).then(function (r) {
+          upBtn.disabled = false;
+          if (r.ok) { path.value = r.path; upNote.textContent = 'Uploaded ' + r.name + '. Press Add input to use it.'; }
+          else upNote.textContent = r.error || 'The upload did not work.';
+        }).catch(function () { upBtn.disabled = false; upNote.textContent = 'The upload did not get through. If the processor is behind a web proxy, the proxy may limit upload size.'; });
+      });
+      var fDev = field('Sound card', dev), fAddr = field('Multicast address and port', addr), fCh = field('Channel number', ch), fUrl = field('Stream address', url), fPath = field('File', path); fPath.appendChild(upBtn); fPath.appendChild(up); fPath.appendChild(upNote);
       var showIn = function () { show(fDev, kind.value === 'device'); show(fAddr, kind.value === 'aes67'); show(fCh, kind.value === 'livewire'); show(fUrl, kind.value === 'web'); show(fPath, kind.value === 'file'); };
       kind.addEventListener('change', showIn); showIn();
       [field('Kind of input', kind), fDev, fAddr, fCh, fUrl, fPath].forEach(function (f) { g.appendChild(f); });

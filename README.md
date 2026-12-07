@@ -43,7 +43,8 @@ Ready-made packages for macOS, Windows and Linux are on the
 Then open http://127.0.0.1:8740/.
 
 **Inputs** are given in priority order with `--input`: `device:<name>` for a
-sound card, or a WAV/MP3/FLAC file to loop (20 minutes at most). The first
+sound card, or a WAV/MP3/FLAC file to loop (20 minutes at most; on the page a
+file can be uploaded from your own computer, up to 256 MB). The first
 input that has audio is on air. An input below `--silence-db` (-50) for
 `--silence-secs` (10) is passed over; it comes back after `--return-secs` (5)
 of audio. When every input is silent the files in `--backup-dir` play in name
@@ -216,6 +217,7 @@ flushed to zero; without those two the MSVC build could not keep real time.
 | `GET /api/spectrum?src=fm\|dab\|stream` | sixth-octave levels of the input and of that output; `src=mpx` gives the FM multiplex in 500 Hz steps to 80 kHz |
 | `GET /api/events` | the event log, newest first |
 | `GET /api/alerts`, `POST /api/alerts` (`url=`, `level=1\|2`), `POST /api/alerts/test` | where alerts are sent |
+| `POST /api/inputs/upload?name=<file name>` | body is a WAV, MP3 or FLAC file (256 MB at most); kept in the data folder's `audio` folder, the answer gives the path to use as a looped input |
 | `GET /api/meters` | levels, and gain reduction per band for each of FM, DAB and streaming |
 | `POST /api/set` | body of `key=value` lines; needs header `X-AirProc: 1` |
 | `POST /api/preset/save?name=` / `load?name=` | preset files (`key=value` text) |

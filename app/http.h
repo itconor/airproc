@@ -108,6 +108,9 @@ struct HttpResponse {
 class HttpServer {
 public:
     using Handler = std::function<void(const HttpRequest&, HttpResponse&)>;
+    // Asked, before the body is read, how large a body this request may carry
+    // when it is over the usual 4 MB.  Set before start().
+    std::function<size_t(const HttpRequest&)> bodyLimit;
 
     bool start(const std::string& bindAddr, int port, Handler h) {
         handler_ = std::move(h);
@@ -219,15 +222,18 @@ private:
             size_t len = 0;
             auto cl = req.headers.find("content-length");
             if (cl != req.headers.end()) len = size_t(std::strtoul(cl->second.c_str(), nullptr, 10));
-            if (len > (4u << 20)) return;
+            size_t limit = 4u << 20;                               // a bigger body only where the program says so (it has the headers to decide by)
+            if (len > limit && bodyLimit) limit = bodyLimit(req);
+            if (len > limit) return;
             buf.erase(0, headEnd + 4);
+            if (len > buf.size()) buf.reserve(len);
             while (buf.size() < len) {
                 io_t r = ::recv(c, tmp, int(sizeof tmp), 0);
                 if (r <= 0) return;
                 buf.append(tmp, size_t(r));
             }
-            req.body = buf.substr(0, len);
-            buf.erase(0, len);
+            if (buf.size() == len) { req.body.swap(buf); buf.clear(); }
+            else { req.body = buf.substr(0, len); buf.erase(0, len); }
 
             HttpResponse res;
             handler_(req, res);
