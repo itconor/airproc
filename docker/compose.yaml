@@ -1,0 +1,25 @@
+# docker compose -f docker/compose.yaml up -d
+# Put the page password in docker/password.txt first (one line, 8 characters or more).
+services:
+  airproc:
+    image: ghcr.io/itconor/airproc:latest
+    # build: ..                       # or build it from this source tree
+    restart: unless-stopped
+    ports:
+      - "8740:8740"
+    volumes:
+      - airproc-data:/data
+    environment:
+      TZ: Europe/London               # the preset schedule runs on this clock
+    secrets:
+      - airproc_password
+    command: ["--password-file", "/run/secrets/airproc_password"]
+    # For AES67 / Livewire / PTP, use the host's network instead of "ports":
+    # network_mode: host
+
+volumes:
+  airproc-data:
+
+secrets:
+  airproc_password:
+    file: ./password.txt

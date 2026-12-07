@@ -11,8 +11,7 @@ Quick start
 -----------
 1. Unpack the folder somewhere. Keep "web" beside "airproc".
 2. Install ffmpeg from your distribution (for example: sudo apt install
-   ffmpeg). It is needed for web-stream inputs, file inputs and Icecast
-   outputs.
+   ffmpeg). It is needed for web-stream inputs and Icecast outputs.
 3. Run  ./airproc  and open http://127.0.0.1:8740/ in a browser.
 4. On the Overview page press "Change set-up", add inputs and outputs, then
    "Apply changes".
@@ -39,6 +38,11 @@ streaming a Christmas playlist; load it with the page's preset import.
 Known limits of this build
 --------------------------
 - Sound cards on Linux have not been tested by the author.
+
+Documentation
+-------------
+https://github.com/itconor/airproc/tree/main/docs covers every page,
+running it as a service, the control API and building it.
 
 Licence
 -------

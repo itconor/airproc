@@ -1,0 +1,142 @@
+# Inputs and outputs
+
+Everything here can be set on the **Overview** page (*Change set-up*) and is
+saved in `io.txt` in the data folder. The same can be given on the command
+line; command-line `--input` / `--output` options replace the saved set-up
+for that run.
+
+## Inputs and the silence switch-over
+
+Inputs are listed in priority order. The first one that has audio is on air.
+
+- An input below the silence level (-50 dBFS) for the silence time (10 s) is
+  passed over, and comes back after the return time (5 s) of audio.
+- When every input is silent, the audio files in the **backup folder** play
+  in name order, for ever. The folder is read again after each track, so
+  files can be added while it runs.
+- Switches are a 10 ms crossfade. Each one is logged with the time and shown
+  on the Overview page.
+- **Hold** keeps one input on air whatever the others do, until released.
+
+The three times are on the Overview page, or `--silence-db`,
+`--silence-secs` and `--return-secs`.
+
+| Input | On the command line | Notes |
+|---|---|---|
+| Sound card | `--input device:<name or number>` | `device:default` for the system default. `--list-devices` shows the names. |
+| Audio file, looped | `--input /path/file.mp3` | WAV, MP3 or FLAC, 20 minutes at most. From the page a file can be uploaded from your own computer (256 MB at most); it is kept in the data folder's `audio` folder. |
+| Web stream | `--input https://host/stream` | Any stream ffmpeg can play. https certificates are checked. |
+| AES67 | `--input aes67:<address>[:port]` | Port 5004 unless given. |
+| Livewire | `--input livewire:<channel>` | |
+| Backup folder | `--backup-dir <folder>` | Plays only when every input is silent. |
+
+## Outputs
+
+Each output carries one of four signals:
+
+| Signal | What it is |
+|---|---|
+| `fm` | 48 kHz audio as an FM receiver would hear it, for monitoring or an analogue exciter input |
+| `mpx` | the 192 kHz composite (stereo multiplex with pilot and RDS) for an exciter with an MPX input |
+| `dab` | 48 kHz audio for a DAB encoder |
+| `stream` | 48 kHz audio for a streaming encoder or Icecast |
+
+The microphone processor adds `mic1` to `mic4` and `micmix`; see
+[Microphones](microphones.md).
+
+| Output | On the command line |
+|---|---|
+| Sound card | `--output fm:<device>` |
+| AES67 | `--output dab:aes67:239.69.83.2:5004` |
+| Livewire | `--output fm:livewire:1235` |
+| Icecast | `--output stream:icecast://source:password@host:8000/live` |
+
+Devices are picked by name, part of a name, number or `default`. The MPX
+device must really run at 192 kHz: if the system resamples it, the stereo
+subcarrier and RDS are lost, and the program warns. The first output sets the
+pace; other sound cards run on their own clocks and slip against it, which is
+counted as a dropout and shown on the page.
+
+## Routing a chain to its own input
+
+Each chain (FM, DAB, Streaming) takes the on-air programme, or an input of
+its own chosen in its *Takes* box. A chain's own input that falls silent is
+replaced by the on-air programme until it returns. Chains with the same
+source share one high-pass and AGC; a chain with its own source gets its own.
+A chain can also be **switched off** when the station does not need it (no
+FM transmitter, say): it is not processed and its outputs are silent.
+
+## Network audio: AES67 and Livewire
+
+Both are RTP carrying uncompressed PCM at 48 kHz.
+
+    airproc --input livewire:1234 --input aes67:239.69.83.1 --backup-dir /srv/backup \
+        --output dab:aes67:239.69.83.2:5004 --output fm:livewire:1235 --net-interface 10.0.0.20
+
+- The receiver works out the packet format from the packet size (Livewire
+  live and standard streams, AES67 1 ms, 16 or 24 bit). `/l16`, `/l24` or
+  `/ch<n>` on the end of the address force it. Only the first two channels
+  of a wider stream are used.
+- It follows one sender at a time, drops duplicate packets and counts lost ones.
+- Outputs are 24-bit stereo, 1 ms packets for AES67 and 5 ms for Livewire.
+  Multicast outputs are announced by SAP; `GET /api/sdp?n=0` gives the
+  session description of the first network output. `mpx:aes67:…` sends the
+  composite as 192 kHz mono.
+- `--net-interface` is this computer's address on the audio network, needed
+  when it has more than one. `--net-ttl` (16) limits how far a multicast
+  output travels.
+- Every network output resamples by a few parts per million (never more than
+  600) so the processing clock and the stream clock stay together without
+  dropped or repeated audio. The page shows the correction. Network inputs
+  are not resampled yet: they slip a few milliseconds when the clocks have
+  drifted that far.
+
+Livewire equipment that is not in AES67 mode uses Axia's own clock and
+channel advertisements, which are not implemented.
+
+**Not tested against hardware**: only between copies of AirProc and in the
+network tests (`airproc_nettest`).
+
+## PTP
+
+With `--ptp` (and `--ptp-domain <n>`, default 0) the program follows the PTP
+grandmaster on the network, as AES67 requires. Network outputs then stamp
+each packet with the grandmaster's time, send at the grandmaster's rate, and
+the session description names it. It is a follower only and adjusts nothing
+on the computer.
+
+Timestamps are taken in software: against a simulated grandmaster the clock
+was followed to within about 0.1 ms and packet timestamps to within 0.4 ms.
+If the grandmaster goes away the last known rate is held. PTP uses UDP ports
+319 and 320, which on Linux need root or
+`sudo setcap cap_net_bind_service+ep airproc`. Without `--ptp`, outputs run
+from this computer's clock, which only suits receivers that lock to the stream.
+
+## Icecast
+
+    airproc --input device:"Studio" --output stream:icecast://source:password@stream.example.com:8000/live
+
+- The user is `source` and the port 8000 unless given. `icecasts://` is
+  Icecast over TLS (port 443 unless given).
+- Options go on the end:
+  `?codec=mp3|aac|opus&bitrate=128&rate=44100&name=My%20Station&genre=Pop&legacy=1`.
+  MP3 at 128 kbps and 48 kHz unless set; `legacy=1` for servers older than
+  Icecast 2.4; `insecure=1` (*Do not check* on the form) for a server with a
+  self-signed certificate.
+- Any of the fm, dab or stream signals can be sent, and several mounts at once.
+- Now-playing text is sent to the server for MP3 and AAC mounts.
+- Encoding and the connection are done by **ffmpeg**. It is started again
+  every 5 seconds after a failure, so a server restart heals by itself.
+- Passwords are not written to `io.txt`: see
+  [Access and security](access-and-security.md#stored-passwords). While an
+  output is sending, its password can be seen in the process list by other
+  users of the same computer.
+
+## ffmpeg
+
+Web-stream inputs and Icecast outputs need ffmpeg; files and the backup
+folder are read without it. It is looked for beside the program first, then
+on the PATH; `--ffmpeg <path>` overrides. The macOS and Windows packages
+carry a 3 MB audio-only LGPL build (`tools/ffmpeg-build` makes it,
+`packaging/ffmpeg` has its licences); on Linux and in Docker the
+distribution's ffmpeg is used.

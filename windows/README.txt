@@ -38,12 +38,19 @@ allow it. A browser on this PC itself is never asked to log in.
 The pages
 ---------
 Overview      the signal flow: inputs, routing, outputs, set-up.
+Monitor       an hour of loudness, gain reduction and AGC; the spectrum.
 Input & AGC   high-pass and AGC, shared by all three chains.
 FM, DAB, Streaming   one page per chain, top to bottom in signal order,
               with that chain's meters at the top.
-Station       RDS name and text, now playing.
-Presets       save, load, export, import (also Stereo Tool .sts files).
-Access        password, and whether other computers may open the page.
+Station       RDS name and text, now playing, stations and servers.
+Microphones   four voice chains, the lead voice and the mix.
+Presets       save, load, export, import (also Stereo Tool .sts files),
+              and presets by time of day.
+Events        what went wrong and when, and where to send alerts.
+Access        password, a view-only password, and whether other computers
+              may open the page.
+
+More documentation: https://github.com/itconor/airproc/tree/main/docs
 
 Overview page
 -------------

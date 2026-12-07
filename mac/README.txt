@@ -40,6 +40,11 @@ server with a self-signed certificate, choose "Do not check" on its form.
 
 Run  ./airproc --help  in Terminal for the command-line options.
 
+Documentation
+-------------
+https://github.com/itconor/airproc/tree/main/docs covers every page,
+running it as a service, the control API and building it.
+
 Licence
 -------
 AirProc is free software under the GNU General Public License, version 3 or

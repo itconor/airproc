@@ -1,0 +1,10 @@
+.git
+dist
+listen
+build
+docs/images
+*.wav
+*.mp3
+*.flac
+.DS_Store
+._*

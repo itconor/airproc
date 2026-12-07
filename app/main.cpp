@@ -2015,7 +2015,7 @@ static void clusterTick(App& app) {
 }
 
 int main(int argc, char** argv) {
-    std::string bind = "127.0.0.1", nowFile;
+    std::string bind = "127.0.0.1", nowFile, passwordFile;
     int port = 8740;
     bool listOnly = false, cliIo = false;
     double optSilenceDb = 1, optSilenceSecs = -1, optReturnSecs = -1;
@@ -2088,6 +2088,7 @@ int main(int argc, char** argv) {
         else if (a == "--web") app.webDir = val();
         else if (a == "--data") app.dataDir = val();
         else if (a == "--nowplaying-file") nowFile = val();
+        else if (a == "--password-file") passwordFile = val();
         else {
             std::puts("airproc [options]\n"
                       "\n"
@@ -2128,7 +2129,9 @@ int main(int argc, char** argv) {
                       "      add ?codec=mp3|aac|opus&bitrate=128&rate=44100&name=My%20Station&genre=Pop as wanted\n"
                       "\n"
                       "  --open                      open the tuning page in the browser once running\n"
-                      "  --port 8740  --bind 127.0.0.1  --data <dir>  --web <dir>  --nowplaying-file <path>");
+                      "  --port 8740  --bind 127.0.0.1  --data <dir>  --web <dir>  --nowplaying-file <path>\n"
+                      "  --password-file <path>      set the page password from the first line of this file (or the\n"
+                      "                              AIRPROC_PASSWORD environment variable), for containers and scripted installs");
             return 2;
         }
     }
@@ -2201,6 +2204,18 @@ int main(int argc, char** argv) {
 
     app.port = port;
     app.access.open(app.dataDir);
+    {
+        // A container or a scripted install has no browser on the same computer to set the first password from.
+        std::string pw;
+        if (!passwordFile.empty()) {
+            if (!readFile(passwordFile, pw)) { std::fprintf(stderr, "cannot read the password file %s\n", passwordFile.c_str()); return 1; }
+            pw = pw.substr(0, pw.find_first_of("\r\n"));
+        } else if (const char* env = std::getenv("AIRPROC_PASSWORD")) pw = env;
+        if (!pw.empty()) {
+            if (int(pw.size()) < auth::Access::kMinLength || pw.size() > 256) { std::fprintf(stderr, "the page password needs at least %d characters\n", auth::Access::kMinLength); return 1; }
+            if (!app.access.check(pw) && !app.access.setPassword(pw)) { std::fprintf(stderr, "the page password could not be saved in %s\n", app.dataDir.c_str()); return 1; }
+        }
+    }
     if (!app.fixedBind && app.access.network()) bind = "0.0.0.0";
     HttpServer http;
     http.bodyLimit = [&app](const HttpRequest& rq) { return uploadLimit(app, rq); };
