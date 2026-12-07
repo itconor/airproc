@@ -83,6 +83,107 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Phase rotator.  All-pass filters around 200 Hz: the level at every frequency
+// is unchanged, but the low harmonics of a voice are shifted against each
+// other, which makes a lopsided waveform (taller on one side of zero than the
+// other, as most voices are) more even.  The clipper and limiters then have
+// less to take off.  The technique dates from the 1950s (L. Kahn).
+// One instance per channel; both channels must have the same settings.
+// ---------------------------------------------------------------------------
+struct RotatorParams {
+    bool   enabled = true;
+    double freqHz  = 200.0;
+};
+
+class PhaseRotator {
+public:
+    void setup(double fs, const RotatorParams& p) {
+        on_ = p.enabled;
+        for (Biquad& b : ap_) b.setAllpass(fs, p.freqHz, 0.5);     // Q 0.5: each is two first-order sections
+    }
+    inline double process(double x) {
+        if (!on_) return x;
+        return ap_[1].process(ap_[0].process(x));
+    }
+
+private:
+    bool on_ = true;
+    Biquad ap_[2];
+};
+
+// ---------------------------------------------------------------------------
+// Slow multiband AGC.  Sits between the wideband AGC and the band
+// compressors and works on the same five bands.  Each band is steered slowly
+// towards its own target level, so the tonal balance going into the
+// compressors is about the same from one record to the next.  A band is left
+// alone while that band itself is nearly empty (so hiss is not pulled up
+// under a bare voice); each band's hold looks at its own level only, never
+// at the whole programme or at the wideband AGC.  No band may sit
+// further than couplingDb from the average of the five.
+// Stereo linked.  The gains are worked out every 16 samples.
+// ---------------------------------------------------------------------------
+struct MbAgcParams {
+    bool   enabled    = true;
+    std::array<double, kBands> targetDb{{-11.5, -6, -8.5, -15, -21}};      // RMS level of each band, dB (in Params: relative to the AGC target)
+    double rangeDb    = 6.0;     // each band's gain stays within +/- this
+    double couplingDb = 3.0;     // and within this of the average of all five
+    double riseSec    = 12.0;
+    double fallSec    = 6.0;
+    double bandGateDb = 18.0;    // a band this far under its own target holds
+};
+
+class MultibandAgc {
+public:
+    void setup(double fs, const MbAgcParams& p) {
+        p_ = p;
+        const double rate = fs / kStep;
+        cLvl_ = 1 - std::exp(-1 / (rate * 0.4));
+        cUp_  = 1 - std::exp(-1 / (rate * p.riseSec));
+        cDn_  = 1 - std::exp(-1 / (rate * p.fallSec));
+        if (!p.enabled) for (int b = 0; b < kBands; ++b) { gDb_[b] = 0; g_[b] = 1; inc_[b] = 0; }
+    }
+    inline void process(double* bl, double* br) {
+        if (!p_.enabled) return;
+        for (int b = 0; b < kBands; ++b) {
+            acc_[b] += 0.5 * (bl[b] * bl[b] + br[b] * br[b]);
+            g_[b] += inc_[b];                    // straight line to the next value: no steps to hear
+            bl[b] *= g_[b]; br[b] *= g_[b];
+        }
+        if (++n_ == kStep) step();
+    }
+    double gainDb(int b) const { return gDb_[b]; }
+
+private:
+    static constexpr int kStep = 16;
+    void step() {
+        double lvl[kBands];
+        for (int b = 0; b < kBands; ++b) {
+            ms_[b] += cLvl_ * (acc_[b] / kStep - ms_[b]);
+            acc_[b] = 0;
+            lvl[b] = 10 * std::log10(ms_[b] + 1e-12);
+        }
+        n_ = 0;
+        for (int b = 0; b < kBands; ++b) inc_[b] = 0;
+        for (int b = 0; b < kBands; ++b) {
+            if (lvl[b] < p_.targetDb[size_t(b)] - p_.bandGateDb) continue;
+            double want = std::clamp(p_.targetDb[size_t(b)] - lvl[b], -p_.rangeDb, p_.rangeDb);
+            gDb_[b] += (want > gDb_[b] ? cUp_ : cDn_) * (want - gDb_[b]);
+        }
+        double avg = 0;
+        for (int b = 0; b < kBands; ++b) avg += gDb_[b];
+        avg /= kBands;
+        for (int b = 0; b < kBands; ++b) {
+            gDb_[b] = std::clamp(gDb_[b], avg - p_.couplingDb, avg + p_.couplingDb);
+            inc_[b] = (dbToLin(gDb_[b]) - g_[b]) / kStep;
+        }
+    }
+    MbAgcParams p_;
+    double acc_[kBands] = {}, ms_[kBands] = {}, gDb_[kBands] = {}, g_[kBands] = {1, 1, 1, 1, 1}, inc_[kBands] = {};
+    double cLvl_ = 0, cUp_ = 0, cDn_ = 0;
+    int n_ = 0;
+};
+
+// ---------------------------------------------------------------------------
 // Feed-forward compressor / limiter stage (stereo linked, dB-domain gain
 // smoothing).  Used twice per band: slow compressor, then fast limiter.
 // ---------------------------------------------------------------------------
@@ -140,8 +241,9 @@ public:
         box_.assign(n_, 1.0); boxSum_ = n_; boxPos_ = 0;
         minq_.clear(); idx_ = 0; rel_ = 1.0;
     }
-    inline void process(float& l, float& r) {
-        double pk = std::max(std::fabs(l), std::fabs(r));
+    inline void process(float& l, float& r) { process(l, r, std::max(std::fabs(l), std::fabs(r))); }
+    // The same with the peak supplied by the caller (a true-peak reading of this sample).
+    inline void process(float& l, float& r, double pk) {
         double need = pk > ceil_ ? ceil_ / pk : 1.0;
         while (!minq_.empty() && minq_.back().second >= need) minq_.pop_back();
         minq_.emplace_back(idx_, need);

@@ -7,9 +7,9 @@
 <style>
 @font-face { font-family: 'Inter'; font-weight: 400 800; font-display: swap; src: url('/assets/inter-latin.woff2') format('woff2'); }
 :root {
-  --bg: #0a1424; --sur: #101d33; --sur2: #16263f; --bor: #213552;
-  --tx: #e9eff8; --mu: #8b9bb5; --acc: #1f6fd6; --acc-hi: #5ba3f7;
-  --ok: #22c55e; --wn: #f59e0b; --al: #ef4444; --r: 12px;
+  --bg: #0e0f10; --sur: #161718; --sur2: #1d1f21; --well: #0a0b0c; --bor: #2a2c30; --bor2: #3a3d42;
+  --tx: #f2f1ee; --mu: #9c9da2; --acc: #ff7a45; --acc-hi: #ff9d73; --ink: #1d0c04;
+  --ok: #3ddc84; --wn: #f5c542; --al: #ff5a5f; --r: 14px;
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--tx); font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
@@ -17,12 +17,12 @@ form { width: 340px; max-width: calc(100vw - 32px); background: var(--sur); bord
 h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -.01em; }
 p { margin: 0 0 16px; color: var(--mu); font-size: 12.5px; }
 label { display: block; font-size: 12px; color: var(--mu); margin-bottom: 4px; }
-input { width: 100%; background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 9px 10px; color: inherit; font: inherit; }
+input { width: 100%; background: var(--well); border: 1px solid var(--bor); border-radius: 9px; padding: 9px 10px; color: inherit; font: inherit; }
 input:focus { outline: none; border-color: var(--acc-hi); }
-button { margin-top: 14px; width: 100%; background: var(--acc); border: 0; border-radius: 8px; padding: 9px 14px; font: inherit; font-weight: 600; color: #fff; cursor: pointer; }
+button { margin-top: 14px; width: 100%; background: var(--acc); border: 0; border-radius: 8px; padding: 9px 14px; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
 button:hover { filter: brightness(1.12); }
 button:disabled { opacity: .5; cursor: default; }
-#msg { margin: 12px 0 0; min-height: 18px; color: #f87171; }
+#msg { margin: 12px 0 0; min-height: 18px; color: var(--al); }
 </style>
 </head>
 <body>

@@ -24,6 +24,10 @@ add_executable(airproc_cli tools/airproc_cli.cpp)
 target_link_libraries(airproc_cli airproc)
 set_target_properties(airproc_cli PROPERTIES OUTPUT_NAME airproc-offline)
 
+add_executable(airproc_tune tools/tune.cpp)
+target_link_libraries(airproc_tune airproc)
+set_target_properties(airproc_tune PROPERTIES OUTPUT_NAME airproc-tune)
+
 add_executable(airproc_selftest tools/selftest.cpp)
 target_link_libraries(airproc_selftest airproc)
 

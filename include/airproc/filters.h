@@ -44,6 +44,8 @@ public:
         return y;
     }
     void reset() { z1_ = z2_ = 0; }
+    // Coefficients given directly, already normalised (a0 = 1).
+    void setCoeffs(double b0, double b1, double b2, double a1, double a2) { b0_ = b0; b1_ = b1; b2_ = b2; a1_ = a1; a2_ = a2; }
 
 private:
     void set(double b0, double b1, double b2, double a0, double a1, double a2) {

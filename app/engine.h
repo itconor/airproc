@@ -43,7 +43,15 @@ public:
             m.mpxPeak = std::max(m.mpxPeak, h.mpxPeak);
             m.clipFraction = std::max(m.clipFraction, h.clipFraction);
             m.compositeClipFraction = std::max(m.compositeClipFraction, h.compositeClipFraction);
+            for (int k = 0; k < airproc::kChains; ++k) m.truePeak[k] = std::max(m.truePeak[k], h.truePeak[k]);
         }
+        const airproc::BlockMeters& last = hist_[(histPos_ + kHist - 1) % kHist];      // slow readings: the newest
+        for (int k = 0; k < airproc::kChains; ++k) {
+            for (int b = 0; b < airproc::kBands; ++b) m.mbGainDb[k][b] = last.mbGainDb[k][b];
+            m.loudM[k] = last.loudM[k]; m.loudS[k] = last.loudS[k]; m.trimDb[k] = last.trimDb[k];
+            m.speechProb[k] = last.speechProb[k]; m.speech[k] = last.speech[k];
+        }
+        m.mpxPowerDbr = last.mpxPowerDbr; m.mpxPowerRedDb = last.mpxPowerRedDb;
         m.agcGainDb = hist_[(histPos_ + kHist - 1) % kHist].agcGainDb;
         for (int k = 0; k < airproc::kChains; ++k) m.chainAgcDb[k] = hist_[(histPos_ + kHist - 1) % kHist].chainAgcDb[k];
         cpuPct = cpu_;

@@ -6,6 +6,8 @@
 #pragma once
 #include "dynamics.h"
 #include "fm.h"
+#include "loudness.h"
+#include "classify.h"
 #include <array>
 #include <vector>
 
@@ -23,7 +25,9 @@ struct ChainParams {
 
 struct Params {
     double hpfHz = 30.0;
+    RotatorParams rotator;                   // shared, like the high-pass and AGC
     AgcParams agc;                           // shared: it rides the input level
+    MbAgcParams mbagc;                       // shared; targetDb here is relative to agc.targetDb
     std::array<ChainParams, kChains> chain;
 
     // Streaming and DAB end in a drive into a look-ahead limiter and a ceiling.
@@ -31,6 +35,9 @@ struct Params {
     double streamCeilingDb = -1.0;
     double dabDriveDb   = 0.0;
     double dabCeilingDb = -2.0;
+    bool truePeak = true;                    // the two limiters work to the true (between-sample) peak
+    LoudnessTrimParams streamLoud, dabLoud{false, -18.0, 6.0};   // hold the output at a LUFS target
+    MpxPowerParams mpxPower;                 // ITU-R BS.412 multiplex power limit
 
     double preEmphasisUs = 50.0;     // 50 (Europe), 75 (Americas), 0 = off
     double fmDriveDb     = 3.0;      // gain into the final clipper
@@ -60,6 +67,14 @@ struct Meters {
     std::array<double, kBands> limitMaxDb{{0, 0, 0, 0, 0}};
     double clipFraction = 0;         // share of samples the final clipper touched
     double compositeClipFraction = 0;
+    double loudness[kChains] = {-70, -70, -70};   // gated programme loudness, LUFS (FM = the monitor output)
+    double truePeakDb[kChains] = {-120, -120, -120};   // highest true peak so far, dBTP (DAB and streaming)
+    double trimDb[kChains] = {0, 0, 0};           // loudness trim now (DAB and streaming)
+    double mpxPowerDbr = -99;        // BS.412 power over the last 60 s
+    double mpxPowerMaxDbr = -99;     // highest 60 s figure so far
+    double mpxPowerReductionDb = 0;
+    std::array<double, kBands> mbAvgDb{{0, 0, 0, 0, 0}};   // multiband AGC: average gain of each band (FM chain)
+    double speechShare = 0;          // share of the time the detector said speech (on-air programme)
 };
 
 // What happened in the last process() call (used for live metering).
@@ -76,6 +91,15 @@ struct BlockMeters {
     float mpxPeak = 0;
     float clipFraction = 0;
     float compositeClipFraction = 0;
+    float mbGainDb[kChains][kBands] = {};
+    float loudM[kChains] = {-70, -70, -70};      // momentary loudness, LUFS (FM = monitor output)
+    float loudS[kChains] = {-70, -70, -70};      // short-term
+    float truePeak[kChains] = {};                // linear; DAB and streaming outputs
+    float trimDb[kChains] = {};                  // loudness trim (DAB and streaming)
+    float mpxPowerDbr = -99;                     // BS.412, last 60 s
+    float mpxPowerRedDb = 0;
+    float speechProb[kChains] = {};
+    bool  speech[kChains] = {};
 };
 
 class Processor {
@@ -89,6 +113,11 @@ public:
     void process(const float* const* l, const float* const* r, size_t n, Output& out);
     // Change settings while running; filter state is kept.
     void update(const Params& p);
+    // Leave whole outputs out (the offline tuner uses this to save time).  An
+    // output that is off still delivers samples, all zero.
+    void setActive(bool fm, bool dab, bool stream) { active_[kChainFm] = fm; active_[kChainDab] = dab; active_[kChainStream] = stream; }
+    void resetLoudness();                // start the programme-loudness figures again
+    SpeechDetector& speechDetector(int chain) { return sp_[chain]; }
     Meters meters() const;
     const BlockMeters& blockMeters() const { return bm_; }
     RdsEncoder& rds() { return rds_; }
@@ -98,15 +127,28 @@ private:
 
     Params p_;
     Biquad hpf_[kChains][2];             // one front end per chain: each can have its own input
+    PhaseRotator rot_[kChains][2];
+    SpeechDetector sp_[kChains];
     Agc agc_[kChains];
     struct ChainState {
         Crossover5 xo[2];
+        MultibandAgc mb;
         DynStage comp[kBands], limit[kBands];
         double mix[kBands];
     };
     ChainState ch_[kChains];
     double streamDrive_ = 1, dabDrive_ = 1, fmDrive_ = 1;
     LookaheadLimiter streamLim_, dabLim_;
+    bool active_[kChains] = {true, true, true};
+    // index 0 = DAB, 1 = streaming
+    TruePeak tpIn_[2][2], tpOut_[2][2];
+    Delay tpDelay_[2][2];
+    LoudnessMeter loud_[kChains];        // FM monitor, DAB, streaming
+    LoudnessTrim trim_[2];
+    MpxPower mpxPow_;
+    MpxPowerControl mpxCtl_;
+    long long speechHops_ = 0, totalHops_ = 0;
+    double mbSum_[kBands] = {};
     Resampler up_[2];
     PreEmphasis pre_[2], de_[2];
     FinalClipper clip_[2];

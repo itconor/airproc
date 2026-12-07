@@ -1,6 +1,7 @@
 # AirProc
 
-Open broadcast audio processor: AGC, five-band compressor and limiter, final
+Open broadcast audio processor: phase rotator, wideband and five-band AGC,
+five-band compressor and limiter, loudness and true-peak control, final
 clipper, stereo encoder, RDS, composite clipper. The DSP core is a C++17
 library with no dependencies and no UI.
 
@@ -118,8 +119,8 @@ the server's metadata page for MP3 and AAC mounts. While an output is sending, i
 password can be seen in the process list by other users of the same
 computer. Tested against a stand-in server only, not a real Icecast.
 
-`airproc` options: `--port`, `--bind` (default 127.0.0.1; there is
-no login, so only bind it to a network you trust), `--data` (settings and
+`airproc` options: `--port`, `--bind` (default 127.0.0.1; set a
+password on the Access page before opening it to a network), `--data` (settings and
 presets, default `~/.airproc`), `--web`, `--nowplaying-file`.
 
 ## Inputs, outputs and routing from the page
@@ -147,7 +148,7 @@ the backup folder), the three processing chains and each chain's outputs.
   decoded by ffmpeg), looped file. Outputs: sound card, AES67, Livewire,
   Icecast (`icecast://`, or `icecasts://` for TLS).
 - ffmpeg is looked for beside the program first, then on the PATH (`--ffmpeg`
-  overrides; the page cannot set it, because the page has no login). The
+  overrides; the page cannot set it). The
   packages carry a 3 MB audio-only LGPL build; `tools/ffmpeg-build` makes it.
 - Icecast passwords are never written to `io.txt` (it holds `****`) and are
   never sent back to the page. They are kept in the macOS login keychain, or
@@ -214,15 +215,56 @@ flushed to zero; without those two the MSVC build could not keep real time.
 
 ## Signal chain
 
-    48 kHz in -> high-pass -> gated AGC
-      +-> FM:        5-band crossover -> per band compressor -> limiter -> sum
-      |              -> x4 to 192 kHz with 15 kHz low-pass -> pre-emphasis
-      |              -> final clipper -> stereo encoder -> composite clipper
+    48 kHz in -> high-pass -> phase rotator -> gated AGC
+      +-> FM:        5-band crossover -> per band slow AGC -> compressor -> limiter -> sum
+      |              -> multiplex power limit (optional) -> x4 to 192 kHz with 15 kHz low-pass
+      |              -> pre-emphasis -> final clipper -> stereo encoder -> composite clipper
       |              -> + pilot + RDS -> MPX
-      +-> DAB:       its own 5-band stage -> drive -> look-ahead limiter -> DAB output
-      +-> Streaming: its own 5-band stage -> drive -> look-ahead limiter -> streaming output
+      +-> DAB:       its own 5-band stage -> drive -> loudness hold (optional)
+      |              -> true-peak look-ahead limiter -> DAB output
+      +-> Streaming: its own 5-band stage -> drive -> loudness hold (optional)
+                     -> true-peak look-ahead limiter -> streaming output
 
-FM, DAB and streaming share only the high-pass and the AGC. Each has its own
+- **Phase rotator** (`rotator.`): all-pass filters that even out lopsided
+  waveforms, mostly voices, so the limiters and clippers have less to do.
+  Levels and tone are unchanged.
+- **Multiband AGC** (`mbagc.`): after the crossover each band is steered
+  slowly (seconds) towards a level of its own, so a dull record and a bright
+  one reach the compressors with about the same balance. A band may move
+  `mbagc.range` dB and sit no further than `mbagc.coupling` dB from the
+  average of the five; a band that is nearly empty is left where it is.
+- **Loudness** : the meters read programme loudness (ITU-R BS.1770) and true
+  peak for every output. `stream.loudness=1` with `stream.target=-16` (and
+  the same for `dab.`) slowly trims that output to hold the target, within
+  `stream.loudnessRange` dB. With `out.truePeak` on (the default) the DAB and
+  streaming limiters hold their ceilings in dBTP, not just sample peak.
+- **Multiplex power** (`fm.bs412`, `fm.bs412Target`): holds the 60-second
+  multiplex power of ITU-R BS.412 at the target (0 dBr where it is the rule)
+  by turning the level into the final clipper down.
+- **Speech reading**: the meters show whether the programme looks like a bare
+  voice or music. It is a reading only and changes nothing in the sound; see
+  `docs/patent-review.md` for why.
+
+On twelve Christmas records the song-to-song loudness spread of the streaming
+output was 2.4 dB without the rotator and multiband AGC, 1.7 dB with them and
+1.1 dB with the loudness hold on. Measured, not listened to.
+
+### Tuning to a target
+
+`airproc-tune` makes a preset from recordings of the station's own music:
+
+    build/airproc-tune song1.wav song2.wav --loudness -16 --out mine.preset
+    build/airproc-tune song1.wav song2.wav --reference liked.wav --chain fm --out mine.preset
+
+It runs the offline processor again and again, each time moving one setting
+(drive, compressor thresholds, ratio, make-up and release, and with a
+reference the band mix) a step up or down, keeping what brings the result
+closer to the loudness asked for or to the reference's loudness, density and
+tonal balance, and halving the steps when nothing helps. About a second per
+try. It only measures: listen to the result before putting it on air.
+
+FM, DAB and streaming share the high-pass, the phase rotator, the AGC and the
+multiband AGC settings. Each has its own
 crossover frequencies, compressors, limiters and band mix, under the keys
 `fm.`, `dab.` and `stream.` (`dab.band.2.comp.ratio`, `stream.xover.1`). A key
 without an output name (`band.2.comp.ratio`) is the older form and sets all
@@ -241,6 +283,13 @@ binaries have been examined.
 | FIR design | Kaiser window method (1974) |
 | Compressor / limiter | Standard feed-forward dB-domain gain computer |
 | Look-ahead limiter | Sliding minimum + box smoothing (textbook) |
+| Phase rotator | Cascaded all-pass filters, in broadcast use since the 1970s |
+| Multiband AGC | Our own arrangement of standard parts: RMS level per band, slow gain, range limits |
+| Loudness and true-peak meters | ITU-R BS.1770 |
+| Loudness hold | Our own: one slow gain from the BS.1770 short-term reading, one fixed rate |
+| Multiplex power | ITU-R BS.412 |
+| Speech reading | Saunders (ICASSP 1996); Scheirer and Slaney (ICASSP 1997) |
+| `airproc-tune` | Pattern search (Hooke and Jeeves, 1961) on measurements of the output |
 | Pre-emphasis | 50 / 75 us RC, sampled |
 | Final clipper, LF distortion cancel | Distortion-cancelled clipping, US 4,208,548 (1980) and US 5,168,526 (1992), both expired |
 | Final clipper, overshoot passes | Repeated clipping and filtering (Armstrong, 2002) |
@@ -270,9 +319,10 @@ be real. No Stereo Tool presets are shipped with this project.
 
 ## Not built yet
 
-Drift correction between sound cards on different clocks; a network stream as an input; choosing inputs and outputs from the page instead of the command line; alerts when an input fails; a login for the interface; RDS clock time, RT+, AF lists, TA
-switching; now-playing from a polled URL; stereo enhancer, bass shaping,
-phase rotator, de-esser; true-peak limiting on the stream output.
+Drift correction between sound cards on different clocks; alerts when an
+input fails; RDS clock time, RT+, AF lists, TA switching; now-playing from a
+polled URL; stereo enhancer, bass shaping, de-esser; different processing for
+voice and music (held back: see `docs/patent-review.md`).
 
 ## Licence
 

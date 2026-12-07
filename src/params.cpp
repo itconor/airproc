@@ -22,6 +22,9 @@ static std::vector<ParamDef> build() {
 
     num("input.hpf", "High-pass", "Input", "Hz", 10, 80, 1, [](Params& p) -> double& { return p.hpfHz; });
 
+    flag("rotator.enabled", "Phase rotator", "Input", [](Params& p) -> bool& { return p.rotator.enabled; });
+    num("rotator.freq", "Rotator frequency", "Input", "Hz", 100, 400, 10, [](Params& p) -> double& { return p.rotator.freqHz; });
+
     flag("agc.enabled", "AGC on", "AGC", [](Params& p) -> bool& { return p.agc.enabled; });
     num("agc.target", "Target level", "AGC", "dB", -30, -10, 0.5, [](Params& p) -> double& { return p.agc.targetDb; });
     num("agc.gate", "Gate", "AGC", "dB", -70, -25, 1, [](Params& p) -> double& { return p.agc.gateDb; });
@@ -29,6 +32,18 @@ static std::vector<ParamDef> build() {
     num("agc.minGain", "Maximum cut", "AGC", "dB", -24, 0, 0.5, [](Params& p) -> double& { return p.agc.minGainDb; });
     num("agc.rise", "Rise time", "AGC", "s", 0.5, 30, 0.5, [](Params& p) -> double& { return p.agc.riseSec; });
     num("agc.fall", "Fall time", "AGC", "s", 0.2, 15, 0.1, [](Params& p) -> double& { return p.agc.fallSec; });
+
+    flag("mbagc.enabled", "Multiband AGC on", "Multiband AGC", [](Params& p) -> bool& { return p.mbagc.enabled; });
+    num("mbagc.range", "Range", "Multiband AGC", "dB", 0, 12, 0.5, [](Params& p) -> double& { return p.mbagc.rangeDb; });
+    num("mbagc.coupling", "Band coupling", "Multiband AGC", "dB", 0, 12, 0.5, [](Params& p) -> double& { return p.mbagc.couplingDb; });
+    num("mbagc.rise", "Rise time", "Multiband AGC", "s", 1, 60, 0.5, [](Params& p) -> double& { return p.mbagc.riseSec; });
+    num("mbagc.fall", "Fall time", "Multiband AGC", "s", 1, 60, 0.5, [](Params& p) -> double& { return p.mbagc.fallSec; });
+    num("mbagc.bandGate", "Hold a band this far under its level", "Multiband AGC", "dB", 6, 40, 1, [](Params& p) -> double& { return p.mbagc.bandGateDb; });
+    for (int b = 0; b < kBands; ++b) {
+        size_t i = size_t(b);
+        num("mbagc.band." + std::to_string(b + 1), "Band " + std::to_string(b + 1) + " level", "Multiband AGC", "dB", -40, 0, 0.5,
+            [i](Params& p) -> double& { return p.mbagc.targetDb[i]; });
+    }
 
     static const char* ckey[kChains] = {"fm", "dab", "stream"};
     static const char* cname[kChains] = {"FM", "DAB", "Streaming"};
@@ -68,6 +83,18 @@ static std::vector<ParamDef> build() {
     num("mpx.rdsLevel", "RDS level", "Stereo & RDS", "%", 1, 10, 0.1, [](Params& p) -> double& { return p.mpx.rdsLevel; }, 100.0);
     flag("mpx.compositeClip", "Composite clipper", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.compositeClip; });
     num("mpx.compositeDrive", "Composite drive", "Stereo & RDS", "dB", 0, 3, 0.1, [](Params& p) -> double& { return p.mpx.compositeDriveDb; });
+
+    flag("fm.bs412", "Limit multiplex power (ITU-R BS.412)", "FM power", [](Params& p) -> bool& { return p.mpxPower.enabled; });
+    num("fm.bs412Target", "Power limit", "FM power", "dBr", -3, 6, 0.1, [](Params& p) -> double& { return p.mpxPower.targetDbr; });
+
+    flag("out.truePeak", "Limit to true peak", "Loudness", [](Params& p) -> bool& { return p.truePeak; });
+    flag("stream.loudness", "Hold streaming loudness", "Loudness", [](Params& p) -> bool& { return p.streamLoud.enabled; });
+    num("stream.target", "Streaming target", "Loudness", "LUFS", -30, -9, 0.5, [](Params& p) -> double& { return p.streamLoud.targetLufs; });
+    num("stream.loudnessRange", "Streaming trim range", "Loudness", "dB", 0, 12, 0.5, [](Params& p) -> double& { return p.streamLoud.rangeDb; });
+    flag("dab.loudness", "Hold DAB loudness", "Loudness", [](Params& p) -> bool& { return p.dabLoud.enabled; });
+    num("dab.target", "DAB target", "Loudness", "LUFS", -30, -9, 0.5, [](Params& p) -> double& { return p.dabLoud.targetLufs; });
+    num("dab.loudnessRange", "DAB trim range", "Loudness", "dB", 0, 12, 0.5, [](Params& p) -> double& { return p.dabLoud.rangeDb; });
+
 
     num("stream.drive", "Limiter drive", "Streaming", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.streamDriveDb; });
     num("stream.ceiling", "Ceiling", "Streaming", "dBFS", -6, 0, 0.1, [](Params& p) -> double& { return p.streamCeilingDb; });

@@ -486,10 +486,13 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res) {
             for (int b = 0; b < kBands; ++b) o += (b ? "," : "") + num(m.compGr[k][b]);
             o += "],\"limit\":[";
             for (int b = 0; b < kBands; ++b) o += (b ? "," : "") + num(m.limitGr[k][b]);
-            o += "]}";
+            o += "],\"mb\":[";
+            for (int b = 0; b < kBands; ++b) o += (b ? "," : "") + num(m.mbGainDb[k][b]);
+            o += "],\"loudM\":" + num(m.loudM[k]) + ",\"loudS\":" + num(m.loudS[k]) + ",\"tp\":" + num(toDb(m.truePeak[k])) + ",\"trim\":" + num(m.trimDb[k]) +
+                 ",\"speech\":" + (m.speech[k] ? "true" : "false") + ",\"speechProb\":" + num(m.speechProb[k]) + "}";
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
-             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"cpu\":" + num(cpu) +
+             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
         res.body = o;
     } else if (p == "/api/audio") {

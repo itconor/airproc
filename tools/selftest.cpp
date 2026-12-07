@@ -139,6 +139,7 @@ int main() {
         auto l = sine(48000, 1000, 0.1, 8.0);
         Params p;
         p.agc.enabled = false;
+        p.mbagc.enabled = false;                 // a gain that is still moving would count as distortion here
         Processor proc(p);
         Output out;
         proc.process(l.data(), l.data(), n, out);
@@ -183,6 +184,165 @@ int main() {
         Params z;
         StsReport bad = importSts("hello\nworld=1\n", z, false);
         check("import rejects other files", !bad.ok, "%.0f", double(bad.ok));
+    }
+
+    // 8. loudness meter against the ITU-R BS.1770 reference points
+    {
+        LoudnessMeter lm;
+        auto x = sine(48000, 1000, std::pow(10.0, -23.0 / 20.0), 12.0);      // stereo 1 kHz at -23 dBFS reads -23.0 LUFS
+        for (float v : x) lm.process(v, v);
+        check("loudness: 1 kHz stereo at -23 dBFS", std::fabs(lm.integrated() + 23.0) < 0.1 && std::fabs(lm.momentary() + 23.0) < 0.1 && std::fabs(lm.shortTerm() + 23.0) < 0.1,
+              "integrated %.2f, short-term %.2f LUFS", lm.integrated(), lm.shortTerm());
+        LoudnessMeter one;
+        auto full = sine(48000, 997, 1.0, 5.0);                              // one channel at 0 dBFS reads -3.01
+        for (float v : full) one.process(v, 0);
+        check("loudness: 997 Hz one channel at 0 dBFS", std::fabs(one.integrated() + 3.01) < 0.1, "%.2f LUFS", one.integrated());
+        auto quiet = sine(48000, 1000, std::pow(10.0, -50.0 / 20.0), 12.0);  // 27 dB down: the gate must leave it out
+        for (float v : quiet) lm.process(v, v);
+        check("loudness: quiet passage is gated out", std::fabs(lm.integrated() + 23.0) < 0.2, "%.2f LUFS", lm.integrated());
+    }
+
+    // 9. true peak: a tone at a quarter of the rate, sampled 45 degrees off its peaks
+    {
+        TruePeak tp;
+        float m = 0, sm = 0;
+        for (int i = 0; i < 4800; ++i) {
+            float v = float(0.5 * std::sin(2 * kPi * 0.25 * i + kPi / 4));
+            float t = tp.process(v);
+            if (i > 100) { m = std::max(m, t); sm = std::max(sm, std::fabs(v)); }
+        }
+        check("true peak reads between the samples", std::fabs(linToDb(m / 0.5)) < 0.2 && linToDb(sm / 0.5) < -2.9, "true %.2f dB, sample peak %.2f dB re the tone", linToDb(m / 0.5), linToDb(sm / 0.5));
+    }
+
+    // 10. phase rotator: level unchanged at every frequency, lopsided wave made more even
+    {
+        double worst = 0;
+        for (double f : {40.0, 100.0, 200.0, 400.0, 1000.0, 8000.0}) {
+            PhaseRotator r;
+            r.setup(48000, RotatorParams{});
+            auto x = sine(48000, f, 0.5, 1.0);
+            for (float& v : x) v = float(r.process(v));
+            worst = std::max(worst, std::fabs(linToDb(std::abs(analysis::tone(x, 48000, f, 24000)) / 0.5)));
+        }
+        check("phase rotator leaves levels alone", worst < 0.01, "worst error %.4f dB", worst);
+        PhaseRotator r;
+        r.setup(48000, RotatorParams{});
+        double pos0 = 0, neg0 = 0, pos1 = 0, neg1 = 0;
+        for (int i = 0; i < 48000; ++i) {
+            double t = double(i) / 48000.0;
+            double x = 0.4 * std::cos(2 * kPi * 150 * t) + 0.2 * std::cos(2 * kPi * 300 * t);   // peaks +0.6 / -0.3
+            double y = r.process(x);
+            if (i > 24000) { pos0 = std::max(pos0, x); neg0 = std::max(neg0, -x); pos1 = std::max(pos1, y); neg1 = std::max(neg1, -y); }
+        }
+        double before = std::max(pos0, neg0) / std::min(pos0, neg0), after = std::max(pos1, neg1) / std::min(pos1, neg1);
+        check("phase rotator evens out a lopsided wave", before > 1.9 && after < 1.5, "peak ratio %.2f -> %.2f", before, after);
+    }
+
+    // 11. multiband AGC: bands 4 dB hot come down 4 dB; a nearly empty band is left alone; coupling holds
+    {
+        const double f[kBands] = {60, 250, 1000, 3500, 10000};
+        auto run = [&](const MbAgcParams& p, const double* ampDb, double secs, double* gains) {
+            Crossover5 xo; xo.setup(48000, {{120, 500, 2000, 6000}});
+            MultibandAgc mb; mb.setup(48000, p);
+            for (size_t i = 0; i < size_t(48000 * secs); ++i) {
+                double x = 0, b[kBands], c[kBands];
+                for (int k = 0; k < kBands; ++k) x += dbToLin(ampDb[k]) * std::sqrt(2.0) * std::sin(2 * kPi * f[k] * double(i) / 48000.0);
+                xo.process(x, b);
+                for (int k = 0; k < kBands; ++k) c[k] = b[k];
+                mb.process(b, c);
+            }
+            for (int k = 0; k < kBands; ++k) gains[k] = mb.gainDb(k);
+        };
+        MbAgcParams p;
+        p.targetDb = {{-30, -30, -30, -30, -30}}; p.riseSec = 2; p.fallSec = 2;
+        p.couplingDb = 12;
+        // One tone in the middle band.  The two crossovers beside it each take 0.53 dB off a 1 kHz tone,
+        // so -24.94 dBFS in is -26 dB in the band: 4 dB over its level.
+        double hot[kBands] = {-90, -90, -24.94, -90, -90}, g[kBands];
+        run(p, hot, 20, g);
+        double worst = std::max({std::fabs(g[0]), std::fabs(g[1]), std::fabs(g[3]), std::fabs(g[4])});
+        check("multiband AGC brings a band to its level", std::fabs(g[2] + 4.0) < 0.2 && worst < 0.01, "band 3 %.2f dB, empty bands moved %.3f dB", g[2], worst);
+        double low[kBands] = {-70, -70, -70, -70, -70};
+        run(p, low, 10, g);
+        worst = 0;
+        for (double v : g) worst = std::max(worst, std::fabs(v));
+        check("multiband AGC leaves nearly empty bands alone", worst < 0.01, "moved %.3f dB", worst);
+        p.rangeDb = 12; p.couplingDb = 3;
+        double one[kBands] = {-18, -30, -30, -30, -30};
+        run(p, one, 30, g);
+        double lo = *std::min_element(g, g + kBands), hi = *std::max_element(g, g + kBands), avg = (g[0] + g[1] + g[2] + g[3] + g[4]) / 5;
+        check("multiband AGC band coupling", hi - lo < 6.05 && std::fabs(g[0] - (avg - 3.0)) < 0.3, "bass %.1f dB, others up to %.1f dB", g[0], hi);
+    }
+
+    // 12. whole chain on a dense test signal: true-peak ceiling, loudness target, BS.412
+    {
+        const size_t n = 48000 * 150;
+        std::mt19937 rng(7);
+        std::normal_distribution<float> nd(0, 1);
+        std::vector<float> l(n), r(n);
+        Biquad lp[2]; lp[0].setLowpass(48000, 1800, 0.6); lp[1].setLowpass(48000, 1800, 0.6);
+        for (size_t i = 0; i < n; ++i) {                       // music-like: low-passed noise with a slow beat
+            double env = 0.6 + 0.4 * std::sin(2 * kPi * 2.0 * double(i) / 48000.0);
+            l[i] = float(0.5 * env * lp[0].process(nd(rng)));
+            r[i] = float(0.5 * env * lp[1].process(nd(rng)));
+        }
+        Params p;
+        p.streamLoud.enabled = true; p.streamLoud.targetLufs = -14;
+        p.dabLoud.enabled = true; p.dabLoud.targetLufs = -16;
+        p.mpxPower.enabled = true; p.mpxPower.targetDbr = 0;
+        Processor proc(p);
+        Output out;
+        const size_t half = 48000 * 75;
+        proc.process(l.data(), r.data(), half, out);
+        proc.resetLoudness();                                   // judge the second half: the controls have settled
+        proc.process(l.data() + half, r.data() + half, n - half, out);
+        Meters m = proc.meters();
+        check("stream holds its loudness target (-14 LUFS)", std::fabs(m.loudness[kChainStream] + 14.0) < 0.5, "%.2f LUFS, trim %+.1f dB", m.loudness[kChainStream], m.trimDb[kChainStream]);
+        check("DAB holds its loudness target (-16 LUFS)", std::fabs(m.loudness[kChainDab] + 16.0) < 0.5, "%.2f LUFS, trim %+.1f dB", m.loudness[kChainDab], m.trimDb[kChainDab]);
+        // true peak measured independently: 8x interpolation of the output
+        auto truePeak8 = [](const std::vector<float>& a, const std::vector<float>& b) {
+            auto proto = designResamplerProto(8, 1, 32, 90);
+            double m = 0;
+            for (const std::vector<float>* ch : {&a, &b}) {
+                Resampler rs(8, 1, proto);
+                std::vector<float> o;
+                for (size_t i = 48000 * 80; i < ch->size(); ++i) { o.clear(); rs.push((*ch)[i], o); for (float v : o) m = std::max(m, double(std::fabs(v))); }
+            }
+            return linToDb(m);
+        };
+        double stp = truePeak8(out.streamL, out.streamR), dtp = truePeak8(out.dabL, out.dabR);
+        check("stream true peak at its ceiling (-1 dBTP)", stp < -0.85, "%.2f dBTP", stp);
+        check("DAB true peak at its ceiling (-2 dBTP)", dtp < -1.85, "%.2f dBTP", dtp);
+        check("BS.412: 60 s multiplex power held at 0 dBr", m.mpxPowerMaxDbr <= 0.0 && m.mpxPowerDbr > -1.0, "highest %.2f, last %.2f dBr", m.mpxPowerMaxDbr, m.mpxPowerDbr);
+        Params q;                                               // and the same signal without the limit is over it
+        Processor free(q);
+        free.setActive(true, false, false);
+        Output o2;
+        free.process(l.data(), r.data(), n, o2);
+        check("  (without the limit the same signal is over)", free.meters().mpxPowerDbr > 1.0, "%.2f dBr", free.meters().mpxPowerDbr);
+    }
+
+    // 13. speech detector on made-up signals: syllables with gaps against a steady mix
+    {
+        std::mt19937 rng(3);
+        std::normal_distribution<float> nd(0, 1);
+        SpeechDetector sp, mu;
+        Biquad hp; hp.setHighpass(48000, 4000, 0.7);
+        for (size_t i = 0; i < 48000 * 12; ++i) {
+            double t = double(i) / 48000.0;
+            int syl = int(t * 4.5);                             // 4.5 syllables a second
+            double ph = t * 4.5 - syl, x = 0;
+            if (syl % 7 != 6 && ph < 0.7) {                     // a pause every seventh syllable, a gap after each one
+                double env = std::sin(kPi * ph / 0.7);
+                x = (syl % 3 == 2) ? 0.15 * env * hp.process(nd(rng))                       // unvoiced: hiss
+                                   : 0.3 * env * (std::sin(2 * kPi * 130 * t) + 0.5 * std::sin(2 * kPi * 260 * t) + 0.3 * std::sin(2 * kPi * 390 * t));
+            }
+            sp.process(x, x);
+            double m = 0.2 * (std::sin(2 * kPi * 110 * t) + std::sin(2 * kPi * 277 * t) + std::sin(2 * kPi * 659 * t)) * (0.85 + 0.15 * std::sin(2 * kPi * 2 * t)) + 0.03 * nd(rng);
+            mu.process(m, m);
+        }
+        check("speech detector: syllables with gaps", sp.speech() && sp.probability() > 0.65, "probability %.2f", sp.probability());
+        check("speech detector: steady music-like mix", !mu.speech() && mu.probability() < 0.35, "probability %.2f", mu.probability());
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

@@ -28,13 +28,16 @@ static void usage() {
         "  --mono              no pilot, no stereo subcarrier\n"
         "  --no-rds\n"
         "  --pi <hex> --ps <name> --rt <text> --pty <0..31>\n"
-        "  --pilot <percent>   default 9      --rds-level <percent>  default 4");
+        "  --pilot <percent>   default 9      --rds-level <percent>  default 4\n"
+        "  --set key=value     any setting by its preset name (repeatable)\n"
+        "  --features          print the speech detector's readings twice a second");
 }
 
 int main(int argc, char** argv) {
     if (argc < 2) { usage(); return 2; }
     Params p;
     std::string in = argv[1], streamOut, dabOut, mpxOut, monOut;
+    bool features = false;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         auto val = [&]() -> std::string { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
@@ -46,6 +49,12 @@ int main(int argc, char** argv) {
             ss << f.rdbuf();
             loadText(p, ss.str());
         }
+        else if (a == "--set") {
+            std::string kv = val();
+            size_t eq = kv.find('=');
+            if (eq == std::string::npos || !setParam(p, kv.substr(0, eq), kv.substr(eq + 1))) { std::fprintf(stderr, "unknown setting %s\n", kv.c_str()); return 2; }
+        }
+        else if (a == "--features") features = true;
         else if (a == "--dab") dabOut = val();
         else if (a == "--mpx") mpxOut = val();
         else if (a == "--monitor") monOut = val();
@@ -94,7 +103,14 @@ int main(int argc, char** argv) {
     out.mpx.reserve(n * 4);
     auto t0 = std::chrono::steady_clock::now();
     const size_t blk = 4800;
-    for (size_t i = 0; i < n; i += blk) proc.process(&w.ch[0][i], &w.ch[1][i], std::min(blk, n - i), out);
+    for (size_t i = 0; i < n; i += blk) {
+        proc.process(&w.ch[0][i], &w.ch[1][i], std::min(blk, n - i), out);
+        if (features && (i / blk) % 5 == 4) {
+            const SpeechFeatures& f = proc.speechDetector(kChainFm).features();
+            std::printf("F %.1f %.3f %.3f %.3f %.1f %.3f %d\n", double(i + blk) / 48000.0, f.quiet, f.zcSpread, f.syll, f.level,
+                        proc.speechDetector(kChainFm).probability(), int(proc.speechDetector(kChainFm).speech()));
+        }
+    }
     double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
     if (!streamOut.empty()) writeWav(streamOut, 48000, {&out.streamL, &out.streamR});
@@ -110,6 +126,11 @@ int main(int argc, char** argv) {
     std::printf("          limiter max GR     %4.1f %4.1f %4.1f %4.1f %4.1f dB\n", m.limitMaxDb[0], m.limitMaxDb[1], m.limitMaxDb[2], m.limitMaxDb[3], m.limitMaxDb[4]);
     std::printf("Stream    peak %6.2f dBFS   RMS %6.2f dBFS\n", linToDb(std::max(analysis::peak(out.streamL), analysis::peak(out.streamR))), analysis::rmsDb(out.streamL));
     std::printf("Monitor   peak %6.2f dBFS   RMS %6.2f dBFS\n", linToDb(std::max(analysis::peak(out.monL), analysis::peak(out.monR))), analysis::rmsDb(out.monL));
+    std::printf("Band AGC  average gain       %+4.1f %+4.1f %+4.1f %+4.1f %+4.1f dB\n", m.mbAvgDb[0], m.mbAvgDb[1], m.mbAvgDb[2], m.mbAvgDb[3], m.mbAvgDb[4]);
+    std::printf("Loudness  programme (gated)  FM monitor %6.1f   DAB %6.1f   Stream %6.1f LUFS\n", m.loudness[kChainFm], m.loudness[kChainDab], m.loudness[kChainStream]);
+    std::printf("          true peak          DAB %6.2f   Stream %6.2f dBTP     trim now  DAB %+.1f  Stream %+.1f dB\n", m.truePeakDb[kChainDab], m.truePeakDb[kChainStream], m.trimDb[kChainDab], m.trimDb[kChainStream]);
+    std::printf("Speech    detector said speech %.0f %% of the time\n", 100 * m.speechShare);
+    std::printf("MPX power (BS.412) highest 60 s %+.2f dBr, last 60 s %+.2f dBr, reduction now %.1f dB\n", m.mpxPowerMaxDbr, m.mpxPowerDbr, m.mpxPowerReductionDb);
     std::printf("Clipper   final clipper touched %.2f %% of samples, composite clipper %.3f %%\n", 100 * m.clipFraction, 100 * m.compositeClipFraction);
 
     size_t skip = 192000 / 2;                                    // ignore start-up

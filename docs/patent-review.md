@@ -50,6 +50,85 @@ Keep it that way: do not add a slow wideband "pre-limiter" tied to the same
 ceiling in front of the look-ahead limiter without reading this patent's
 claims again.
 
+## Second screen: rotator, multiband AGC, loudness, speech reading, tuning tool
+
+Done 7 December 2026, before these went in. Same limits as above, plus:
+Google Patents was refusing requests that day, so claims were read from the
+USPTO grant PDFs where they could be opened at all; whether each patent is
+still in force (fees paid, assignments) was not checked; expiry dates below
+are worked out from the filing date, not looked up.
+
+| Part | Result | What keeps it clear |
+|---|---|---|
+| Phase rotator | Go | All-pass filters; decades old |
+| Multiband AGC | Go, with rules | See the rules below. Nearest: Dolby EP 2632044 / US 8,521,314 (hierarchical control of gain across wideband and bands) |
+| Loudness and true-peak meters | Go | ITU-R BS.1770, an open standard |
+| Loudness hold | Go, with rules | See the rules below. Nearest: Harman US 9,413,322; DTS US 9,685,921 and US 9,312,829. **A patent attorney should look at these three before anything is sold** |
+| True-peak limiting | Go, one flag | Still one stage (the Dolby patent above). See the Amazon note below |
+| Multiplex power limit | Go | ITU-R BS.412; the Orban filing of 2001 has expired |
+| Speech reading that changes the processing | **Not built** | Dolby EP 2979267 B1 (runs to about 2034) claims classifying audio with confidence values and continuously adjusting a volume leveller, equaliser or similar from them. Its US relatives were not read |
+| `airproc-tune` | Go | See below |
+
+### Rules for the multiband AGC
+
+- The wideband AGC and the band AGCs are two separate stages in series.
+  Neither is told what the other is doing.
+- A band holds only because of its own level. There is no shared gate from
+  the whole programme. (The first version had one; it was taken out.)
+- Coupling is between the bands only, as a limit on how far one may sit from
+  the average.
+- A hold freezes the gain. It never resets it or speeds it up afterwards.
+- No detection of events, onsets or content changes the time constants.
+
+### Rules for the loudness hold
+
+- One wideband gain, from the plain BS.1770 short-term reading.
+- One fixed rate, the same up and down and the same at all times: no fast
+  start, no switching of rates.
+- The only hold is a plain level threshold (25 LU under the target).
+- It is never connected to the speech reading.
+
+### Speech reading
+
+The detector (`include/airproc/classify.h`) is two published methods from
+1996 and 1997 and is shown on the meters. A first version also turned the
+level into the compressors and the FM clipper down by a fixed amount on a
+bare voice. That was taken out before release because of EP 2979267. Two
+others were read and are not what we did: Gracenote US 11,086,591 (needs a
+neural-network classifier and a compressor working to a target volume) and
+Dolby US 8,195,454 (needs per-band minimum tracking and adaptive thresholds
+biased by the speech decision; runs to about March 2029).
+
+Do not connect the reading to any gain, level control or equaliser without
+a new look at EP 2979267 and its relatives, preferably by an attorney.
+
+### The tuning tool
+
+| Patent | What its independent claims need | Does the tool do it? |
+|---|---|---|
+| US 9,654,869 (LANDR, to about 2033) | Automatic mixing in which the processing follows rules, at least one "provided for a plurality of audio tracks" | No. One stereo programme, no rule across tracks, and a search on measurements of the output, not rules driven by features of the input. Note the claim does say "at least one audio track", so being single-programme is not by itself the answer |
+| US 11,069,369 (Sony, to about 2038) | A neural network giving model parameters, and gains got by "subtracting the power spectrum from a target spectrum" | No. No neural network; the eight-band difference from the reference is only one term in a score |
+
+EP 3688756 (the European relative of the Sony patent) was not opened.
+Keep the tool as it is: no multitrack or stems, no learned model, no
+equaliser curve computed straight from a spectrum difference.
+
+### The Amazon limiter patent: open question
+
+US 11,394,356 (Amazon, filed 12 February 2021, to about 2041), "Block-based
+audio limiter". Its title and description are about working in blocks, but
+claim 1 as granted does not say so: maximum amplitude of the samples in a
+time window, found to be over a threshold, a gain from the threshold and
+that maximum, a set of gain values from that gain, output from those gains
+and the samples. Read word for word, an ordinary look-ahead limiter does
+each step, and ours is an ordinary look-ahead limiter. That same breadth is
+the reason to doubt it would stand: look-ahead limiters of this kind were
+published and sold long before 2021. No prior-art search was done here and
+this is not something the project can settle. **Ask a patent attorney about
+this one before selling anything.** Mimi Hearing US 11,496,099 was also
+read: it needs a backward pass over signal blocks and then a forward pass,
+which we do not do.
+
 ## What the clippers rest on
 
 | Part | Basis | Status |
@@ -67,6 +146,8 @@ claims again.
 - Distortion masking by a hearing model is not in AirProc. That is where
   current commercial clippers do their newer work; search again before
   building any of it.
+- The speech reading stays a reading. The multiband AGC and loudness hold
+  keep to the rules in the second screen above.
 - Never look at another processor's code, binaries or presets.
 
 ## Licence

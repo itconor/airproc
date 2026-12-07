@@ -39,6 +39,7 @@ void Processor::apply(const Params& p, bool first) {
     for (int c = 0; c < 2; ++c) {
         for (int k = 0; k < kChains; ++k) {
             hpf_[k][c].setHighpass(fs, p.hpfHz, 0.7071067811865476);
+            rot_[k][c].setup(fs, p.rotator);
             ch_[k].xo[c].setup(fs, p.chain[size_t(k)].crossover);
         }
         pre_[c].setup(kMpxRate, p.preEmphasisUs);
@@ -52,6 +53,12 @@ void Processor::apply(const Params& p, bool first) {
         }
     }
     for (int k = 0; k < kChains; ++k) agc_[k].setup(fs, p.agc);
+    MbAgcParams mb = p.mbagc;                // band targets are kept relative to the AGC target
+    for (double& t : mb.targetDb) t += p.agc.targetDb;
+    for (int k = 0; k < kChains; ++k) ch_[k].mb.setup(fs, mb);
+    trim_[0].setup(p.dabLoud); trim_[1].setup(p.streamLoud);
+    mpxCtl_.setup(p.mpxPower);
+    if (first) for (auto& o : tpDelay_) for (Delay& d : o) d.set(TruePeak::kDelay);
     for (int k = 0; k < kChains; ++k)
         for (int b = 0; b < kBands; ++b) {
             const ChainParams& cp = p.chain[size_t(k)];
@@ -97,6 +104,20 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     long long c0 = clip_[0].clippedCount() + clip_[1].clippedCount(), t0 = clip_[0].totalCount() + clip_[1].totalCount();
     long long cc0 = enc_.clippedCount(), ct0 = enc_.totalCount();
     auto pk = [](float& m, float v) { v = std::fabs(v); if (v > m) m = v; };
+    const bool tp = p_.truePeak;
+    // One output through its limiter: o = 0 DAB, 1 streaming.
+    auto finish = [&](int o, int chain, LookaheadLimiter& lim, float& a, float& b, float& peak) {
+        if (tp) {
+            float t = std::max(tpIn_[o][0].process(a), tpIn_[o][1].process(b));
+            a = tpDelay_[o][0].process(a); b = tpDelay_[o][1].process(b);
+            lim.process(a, b, std::max(t, std::max(std::fabs(a), std::fabs(b))));
+        } else {
+            lim.process(a, b);
+        }
+        pk(peak, a); pk(peak, b);
+        pk(bm_.truePeak[chain], tpOut_[o][0].process(a)); pk(bm_.truePeak[chain], tpOut_[o][1].process(b));
+        if (loud_[chain].process(a, b)) trim_[o].hop(loud_[chain]);
+    };
 
     for (size_t i = 0; i < n; ++i) {
         pk(bm_.inPeak[0], inL[i]);
@@ -105,17 +126,20 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         for (int k = 0; k < kChains; ++k) {
             if (lead[k] != k) { fl_[k] = fl_[lead[k]]; fr_[k] = fr_[lead[k]]; continue; }
             pk(bm_.chainInPeak[k], inLs[k][i]); pk(bm_.chainInPeak[k], inRs[k][i]);
-            fl_[k] = hpf_[k][0].process(inLs[k][i]);
-            fr_[k] = hpf_[k][1].process(inRs[k][i]);
+            fl_[k] = rot_[k][0].process(hpf_[k][0].process(inLs[k][i]));
+            fr_[k] = rot_[k][1].process(hpf_[k][1].process(inRs[k][i]));
+            sp_[k].process(fl_[k], fr_[k]);
             agc_[k].process(fl_[k], fr_[k]);
         }
 
         double sumL[kChains], sumR[kChains];
         for (int k = 0; k < kChains; ++k) {
             ChainState& c = ch_[k];
+            if (!active_[k]) { sumL[k] = sumR[k] = 0; continue; }
             double bl[kBands], br[kBands], accL = 0, accR = 0;
             c.xo[0].process(fl_[k], bl);
             c.xo[1].process(fr_[k], br);
+            c.mb.process(bl, br);
             for (int b = 0; b < kBands; ++b) {
                 c.comp[b].process(bl[b], br[b]);
                 float g = float(c.comp[b].reductionDb());
@@ -132,32 +156,49 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         const double stl = sumL[kChainStream], str = sumR[kChainStream];
 
         // DAB output
-        float gl = float(dl * dabDrive_), gr = float(dr * dabDrive_);
-        dabLim_.process(gl, gr);
-        pk(bm_.dabPeak, gl); pk(bm_.dabPeak, gr);
+        float gl = 0, gr = 0;
+        if (active_[kChainDab]) {
+            double g = dabDrive_ * trim_[0].gain();
+            gl = float(dl * g); gr = float(dr * g);
+            finish(0, kChainDab, dabLim_, gl, gr, bm_.dabPeak);
+        }
         out.dabL.push_back(gl);
         out.dabR.push_back(gr);
 
         // streaming output
-        float fl = float(stl * streamDrive_), fr = float(str * streamDrive_);
-        streamLim_.process(fl, fr);
-        pk(bm_.streamPeak, fl); pk(bm_.streamPeak, fr);
+        float fl = 0, fr = 0;
+        if (active_[kChainStream]) {
+            double g = streamDrive_ * trim_[1].gain();
+            fl = float(stl * g); fr = float(str * g);
+            finish(1, kChainStream, streamLim_, fl, fr, bm_.streamPeak);
+        }
         out.streamL.push_back(fl);
         out.streamR.push_back(fr);
 
         // FM path at 192 kHz
+        if (!active_[kChainFm]) {
+            out.mpx.insert(out.mpx.end(), 4, 0.0f);
+            out.monL.push_back(0); out.monR.push_back(0);
+            continue;
+        }
+        double fmG = fmDrive_ * mpxCtl_.gain();
         upL_.clear(); upR_.clear();
-        up_[0].push(float(sl * fmDrive_), upL_);
-        up_[1].push(float(sr * fmDrive_), upR_);
+        up_[0].push(float(sl * fmG), upL_);
+        up_[1].push(float(sr * fmG), upR_);
         for (size_t k = 0; k < upL_.size(); ++k) {
             float cl = clip_[0].process(pre_[0].pre(upL_[k]));
             float cr = clip_[1].process(pre_[1].pre(upR_[k]));
             float mpx = enc_.process(cl, cr, &rds_);
             pk(bm_.mpxPeak, mpx);
+            if (mpxPow_.process(mpx)) {
+                mpxCtl_.hop(mpxPow_);
+                m_.mpxPowerMaxDbr = std::max(m_.mpxPowerMaxDbr, mpxPow_.dbr60());
+            }
             out.mpx.push_back(mpx);
             float ml = de_[0].de(cl), mr = de_[1].de(cr);
             if (k == 0) {
                 pk(bm_.monPeak, ml); pk(bm_.monPeak, mr);
+                loud_[kChainFm].process(ml, mr);
                 out.monL.push_back(ml); out.monR.push_back(mr);
             }
         }
@@ -166,10 +207,24 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     for (int k = 0; k < kChains; ++k) {
         if (lead[k] != k) {                              // keep the idle front ends in step, so a later split starts clean
             hpf_[k][0] = hpf_[lead[k]][0]; hpf_[k][1] = hpf_[lead[k]][1]; agc_[k] = agc_[lead[k]];
+            rot_[k][0] = rot_[lead[k]][0]; rot_[k][1] = rot_[lead[k]][1]; sp_[k] = sp_[lead[k]];
             bm_.chainInPeak[k] = bm_.chainInPeak[lead[k]];
         }
         bm_.chainAgcDb[k] = float(agc_[k].gainDb());
+        for (int b = 0; b < kBands; ++b) bm_.mbGainDb[k][b] = float(ch_[k].mb.gainDb(b));
+        bm_.loudM[k] = float(loud_[k].momentary());
+        bm_.loudS[k] = float(loud_[k].shortTerm());
+        bm_.speechProb[k] = float(sp_[k].probability());
+        bm_.speech[k] = sp_[k].speech();
+        if (bm_.truePeak[k] > 0) m_.truePeakDb[k] = std::max(m_.truePeakDb[k], linToDb(bm_.truePeak[k]));
     }
+    bm_.trimDb[kChainDab] = float(trim_[0].trimDb());
+    bm_.trimDb[kChainStream] = float(trim_[1].trimDb());
+    bm_.mpxPowerDbr = float(mpxPow_.dbr60());
+    bm_.mpxPowerRedDb = float(mpxCtl_.reductionDb());
+    ++totalHops_;
+    for (int b = 0; b < kBands; ++b) mbSum_[b] += ch_[kChainFm].mb.gainDb(b);
+    if (sp_[kChainFm].speech()) ++speechHops_;
     bm_.agcGainDb = float(agc_[kChainFm].gainDb());
     for (int b = 0; b < kBands; ++b) {
         if (bm_.compGr[kChainFm][b] > m_.compMaxDb[b]) m_.compMaxDb[b] = bm_.compGr[kChainFm][b];
@@ -185,7 +240,22 @@ Meters Processor::meters() const {
     Meters m = m_;
     m.clipFraction = 0.5 * (clip_[0].clippedFraction() + clip_[1].clippedFraction());
     m.compositeClipFraction = enc_.clippedFraction();
+    for (int k = 0; k < kChains; ++k) m.loudness[k] = loud_[k].integrated();
+    m.trimDb[kChainDab] = trim_[0].trimDb();
+    m.trimDb[kChainStream] = trim_[1].trimDb();
+    m.mpxPowerDbr = mpxPow_.dbr60();
+    m.mpxPowerReductionDb = mpxCtl_.reductionDb();
+    for (int b = 0; b < kBands; ++b) m.mbAvgDb[size_t(b)] = totalHops_ ? mbSum_[b] / double(totalHops_) : 0;
+    m.speechShare = totalHops_ ? double(speechHops_) / double(totalHops_) : 0;
     return m;
+}
+
+void Processor::resetLoudness() {
+    for (LoudnessMeter& l : loud_) l.resetIntegrated();
+    for (double& t : m_.truePeakDb) t = -120;
+    m_.mpxPowerMaxDbr = -99;
+    speechHops_ = totalHops_ = 0;
+    for (double& v : mbSum_) v = 0;
 }
 
 } // namespace airproc

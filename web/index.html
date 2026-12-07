@@ -7,14 +7,14 @@
 <style>
 @font-face { font-family: 'Inter'; font-weight: 400 800; font-display: swap; src: url('/assets/inter-latin.woff2') format('woff2'); }
 :root {
-  --bg: #0a1424; --sur: #101d33; --sur2: #16263f; --bor: #213552;
-  --tx: #e9eff8; --mu: #8b9bb5; --acc: #1f6fd6; --acc-hi: #5ba3f7;
-  --ok: #22c55e; --wn: #f59e0b; --al: #ef4444; --r: 12px;
+  --bg: #0e0f10; --sur: #161718; --sur2: #1d1f21; --well: #0a0b0c; --bor: #2a2c30; --bor2: #3a3d42;
+  --tx: #f2f1ee; --mu: #9c9da2; --acc: #ff7a45; --acc-hi: #ff9d73; --ink: #1d0c04;
+  --ok: #3ddc84; --wn: #f5c542; --al: #ff5a5f; --r: 14px;
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--tx); font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
-header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 1px solid var(--bor); background: #0c182b; flex-wrap: wrap; }
+header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 1px solid var(--bor); background: var(--sur); flex-wrap: wrap; }
 .logo { height: 30px; filter: brightness(0) invert(1); }
 .product { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
 .status { color: var(--mu); font-size: 12.5px; display: flex; gap: 14px; align-items: center; }
@@ -43,7 +43,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 18px 22px 40px; }
 .mgroup { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .mgroup .cap { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); white-space: nowrap; }
 .mrow { display: flex; gap: 5px; }
-.meter { width: 16px; height: 150px; background: #07101e; border: 1px solid var(--bor); border-radius: 4px; position: relative; overflow: hidden; }
+.meter { width: 16px; height: 150px; background: var(--well); border: 1px solid var(--bor); border-radius: 4px; position: relative; overflow: hidden; }
 .meter i { position: absolute; left: 0; right: 0; display: block; }
 .meter.up i { bottom: 0; background: linear-gradient(to top, var(--ok) 0 70%, var(--wn) 70% 90%, var(--al) 90%); background-size: 100% 150px; background-position: bottom; }
 .meter.down i { top: 0; background: var(--acc-hi); }
@@ -71,7 +71,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 18px 22px 40px; }
 .ctl label { display: flex; justify-content: space-between; font-size: 12px; color: var(--mu); margin-bottom: 3px; }
 .ctl .row { display: flex; gap: 8px; align-items: center; }
 .ctl input[type=range] { flex: 1; accent-color: var(--acc-hi); min-width: 0; }
-.ctl input[type=number], .text input, .text select { width: 74px; background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctl input[type=number], .text input, .text select { width: 74px; background: var(--well); border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; }
 .ctl input:focus, .text input:focus { outline: none; border-color: var(--acc-hi); }
 .ctl label.toggle { display: flex; justify-content: flex-start; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--tx); margin: 14px 0 0; }
 .toggle input { width: 18px; height: 18px; accent-color: var(--acc-hi); }
@@ -79,7 +79,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 18px 22px 40px; }
 .text label { font-size: 12px; color: var(--mu); }
 .text input, .text select { width: 100%; text-align: left; padding: 7px 9px; color: inherit; font: inherit; }
 .note { color: var(--mu); font-size: 12.5px; margin: 0 0 14px; max-width: 760px; }
-code { background: #0a1526; border: 1px solid var(--bor); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+code { background: var(--well); border: 1px solid var(--bor); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
 .plist { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
 .plist .item { display: flex; justify-content: space-between; align-items: center; background: var(--sur2); border: 1px solid var(--bor); border-radius: 8px; padding: 8px 12px; }
 .report { max-width: 860px; margin-top: 16px; background: var(--sur2); border: 1px solid var(--bor); border-radius: 10px; padding: 14px 16px; }
@@ -103,21 +103,21 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .iolist .pri { color: var(--mu); font-size: 11.5px; font-weight: 600; min-width: 22px; text-transform: uppercase; letter-spacing: .04em; }
 .iolist .lvl { color: var(--mu); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 70px; text-align: right; }
 .badge { border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.badge.ok { background: rgba(34,197,94,.16); color: var(--ok); }
-.badge.bad { background: rgba(239,68,68,.16); color: #f87171; }
-.badge.idle { background: rgba(138,164,200,.14); color: var(--mu); }
+.badge.ok { background: rgba(61,220,132,.14); color: var(--ok); }
+.badge.bad { background: rgba(255,90,95,.14); color: var(--al); }
+.badge.idle { background: rgba(156,157,162,.14); color: var(--mu); }
 .btn:disabled { opacity: .55; cursor: default; }
 .iolist .btn { white-space: nowrap; }
 .flowbar { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
 .flowbar .note { margin: 0 0 0 6px; }
-.note.warn { color: #f87171; }
+.note.warn { color: var(--al); }
 .flow { position: relative; display: grid; grid-template-columns: minmax(250px, 1fr) 190px minmax(540px, 2fr); gap: 0 60px; align-items: start; margin-bottom: 6px; }
 .flow .wires { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
-.flow .wires path { fill: none; stroke: #2a4a7a; stroke-width: 1.5; }
+.flow .wires path { fill: none; stroke: var(--bor2); stroke-width: 1.5; }
 .flow .wires path.live { stroke: var(--ok); stroke-width: 2.5; }
 .flow .wires path.own { stroke: var(--acc-hi); stroke-width: 2; }
 .flow .wires path.live.own { stroke: var(--ok); stroke-width: 2.5; }
-.flow .wires path.dash { stroke-dasharray: 5 5; stroke: #f59e0b; }
+.flow .wires path.dash { stroke-dasharray: 5 5; stroke: var(--wn); }
 .fcol.fmid { align-self: center; }
 .fhead { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--acc-hi); margin: 0 0 8px; }
 .frow { display: grid; grid-template-columns: 240px 1fr; gap: 0 60px; align-items: center; margin-bottom: 16px; }
@@ -132,10 +132,10 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .node .s { color: var(--mu); font-size: 11.5px; margin-top: 1px; overflow-wrap: anywhere; }
 .node .pri { color: var(--mu); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; flex: none; }
 .node .nacts { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 60%; }
-.node .lv { height: 4px; background: #0a1526; border-radius: 2px; margin-top: 8px; overflow: hidden; }
+.node .lv { height: 4px; background: var(--well); border-radius: 2px; margin-top: 8px; overflow: hidden; }
 .node .lv i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 2px; transition: width .25s linear; }
 .node .takes { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--mu); margin-top: 8px; }
-.node .takes select { flex: 1; min-width: 0; background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; color: var(--tx); font: inherit; font-size: 12px; }
+.node .takes select { flex: 1; min-width: 0; background: var(--well); border: 1px solid var(--bor); border-radius: 6px; padding: 4px 6px; color: var(--tx); font: inherit; font-size: 12px; }
 .node.sw .btn { margin-top: 8px; }
 .fouts .note.none { margin: 0 0 8px; }
 .btn.sm { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
@@ -146,18 +146,83 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .step { font-size: 14px; font-weight: 700; margin: 24px 0 12px; padding-top: 16px; border-top: 1px solid var(--bor); }
 .step.first { margin-top: 0; padding-top: 0; border-top: 0; }
 .srcrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.srcrow select { background: #0a1526; border: 1px solid var(--bor); border-radius: 6px; padding: 6px 8px; color: var(--tx); font: inherit; min-width: 260px; }
+.srcrow select { background: var(--well); border: 1px solid var(--bor); border-radius: 6px; padding: 6px 8px; color: var(--tx); font: inherit; min-width: 260px; }
 .srcrow .note { margin: 0; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .chips .note { margin: 0; }
 .chip { background: var(--sur2); border: 1px solid var(--bor); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; }
-.note.start { color: var(--tx); background: rgba(23,168,255,.10); border: 1px solid var(--acc-hi); border-radius: 8px; padding: 10px 12px; }
+.note.start { color: var(--tx); background: rgba(255,122,69,.08); border: 1px solid var(--acc-hi); border-radius: 8px; padding: 10px 12px; }
 #meterWrap { border-bottom: 1px solid var(--bor); }
 #meterWrap .cardhead .note { margin: 0 0 0 12px; }
 .events { white-space: pre-wrap; font-size: 12.5px; color: var(--mu); font-variant-numeric: tabular-nums; max-width: 860px; }
 .saverow { display: flex; gap: 8px; max-width: 520px; margin-top: 16px; }
-.saverow input { flex: 1; background: #0a1526; border: 1px solid var(--bor); border-radius: 8px; padding: 7px 10px; }
+.saverow input { flex: 1; background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 7px 10px; }
 #msg { color: var(--mu); font-size: 12.5px; margin-top: 10px; min-height: 18px; }
+
+/* ---- look: graphite and coral ---- */
+body { background: var(--bg); }
+header { position: sticky; top: 0; z-index: 20; background: rgba(14,15,16,.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding: 12px 24px; }
+.product { font-weight: 800; font-size: 18px; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; }
+.product::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--acc); box-shadow: 0 0 14px rgba(255,122,69,.55); }
+.status span { white-space: nowrap; }
+main { padding: 22px 24px 48px; }
+.card { border-radius: var(--r); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 12px 32px rgba(0,0,0,.28); }
+.card h2 { color: var(--tx); font-size: 12px; letter-spacing: .06em; }
+.seg { border-radius: 10px; background: var(--well); padding: 3px; gap: 2px; }
+.seg button { border-radius: 7px; padding: 5px 12px; transition: background .15s, color .15s; }
+.seg button:hover { color: var(--tx); }
+.seg button.on { background: var(--sur2); color: var(--tx); box-shadow: 0 0 0 1px var(--bor2); }
+.btn { background: var(--acc); color: var(--ink); border-radius: 9px; transition: filter .15s, background .15s, border-color .15s; }
+.btn:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; border: 1px solid var(--bor2); color: var(--tx); }
+.btn.ghost:hover { background: var(--sur2); filter: none; }
+.btn.live { background: var(--ok); color: #05210f; }
+.btn:focus-visible, .tabs button:focus-visible, .seg button:focus-visible, .tip:focus-visible { outline: 2px solid var(--acc-hi); outline-offset: 2px; }
+.tabs { gap: 4px; padding: 10px 12px; }
+.tabs button { border: 0; border-radius: 9px; padding: 7px 14px; transition: background .15s, color .15s; }
+.tabs button:hover { color: var(--tx); background: var(--sur2); }
+.tabs button.on { color: var(--ink); background: var(--acc); }
+.panel { padding: 22px 20px; }
+.grid { gap: 16px 32px; }
+.band { border-radius: 12px; padding: 14px; }
+.band h3 { font-size: 13.5px; }
+.sub, .fhead { color: var(--mu); }
+.step { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.note { line-height: 1.55; }
+.meter { width: 14px; border-radius: 7px; border-color: transparent; background: var(--well); box-shadow: inset 0 0 0 1px var(--bor); }
+.meter.down i, .meter.mid i { background: var(--acc-hi); }
+.meter.down.lim i { background: var(--wn); }
+.mgroup .cap { display: flex; align-items: center; gap: 5px; }
+.ctl label { align-items: center; font-size: 12.5px; }
+.ctl label .lab { display: inline-flex; align-items: center; gap: 6px; }
+.ctl label .unit { color: var(--mu); opacity: .8; font-size: 11.5px; }
+.ctl input[type=number], .text input, .text select, .srcrow select, .saverow input, .node .takes select { border-radius: 8px; transition: border-color .15s; }
+.ctl input[type=number]:hover, .text input:hover { border-color: var(--bor2); }
+.ctl input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; cursor: pointer; }
+.ctl input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--bor2); }
+.ctl input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--bor2); }
+.ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--tx); border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.5); transition: background .15s, transform .15s; }
+.ctl input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--tx); border: 0; }
+.ctl input[type=range]:hover::-webkit-slider-thumb, .ctl input[type=range]:active::-webkit-slider-thumb { background: var(--acc); transform: scale(1.15); }
+.ctl input[type=range]:hover::-moz-range-thumb { background: var(--acc); }
+.toggle input { -webkit-appearance: none; appearance: none; flex: none; width: 34px; height: 20px; border-radius: 10px; background: var(--bor2); position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--tx); transition: transform .15s; }
+.toggle input:checked { background: var(--acc); }
+.toggle input:checked::after { transform: translateX(14px); background: #fff; }
+.node, .plist .item, .iolist .item, .report, .fform { border-radius: 12px; }
+.node.chain { border-left: 3px solid var(--acc); }
+.fform { border-color: var(--bor2); }
+.chip { background: var(--well); }
+::selection { background: rgba(255,122,69,.35); }
+* { scrollbar-color: var(--bor2) transparent; }
+
+/* ---- explanations ---- */
+.tip { flex: none; width: 15px; height: 15px; padding: 0; border-radius: 50%; border: 1px solid var(--bor2); background: transparent; color: var(--mu); font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; cursor: help; transition: color .15s, border-color .15s, background .15s; }
+.tip:hover, .tip.on { color: var(--ink); background: var(--acc-hi); border-color: var(--acc-hi); }
+#tipbox { position: fixed; z-index: 50; max-width: 300px; background: #26282b; color: var(--tx); border: 1px solid var(--bor2); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 10px 30px rgba(0,0,0,.5); pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s; text-transform: none; letter-spacing: 0; font-weight: 400; }
+#tipbox.on { opacity: 1; transform: none; }
+#tipbox b { display: block; font-weight: 600; margin-bottom: 3px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -224,7 +289,9 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
   }
   function group(title, sub) {
     var g = el('div', 'mgroup');
-    g.appendChild(el('div', 'cap', title));
+    var cap = el('div', 'cap', title), mt = METER_TIPS[title.indexOf('Band ') === 0 ? 'Band' : title];
+    if (mt) cap.appendChild(tipButton(mt, title));
+    g.appendChild(cap);
     var row = el('div', 'mrow');
     g.appendChild(row);
     var v = el('div', 'mval', '');
@@ -244,6 +311,7 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     sep();
     for (var b = 0; b < 5; b++) {
       g = group('Band ' + (b + 1), 'dB reduction');
+      var ba = meter(g.row, 'a' + b, 'mid', 'Multiband AGC gain'); var bm = el('div', 'mark'); bm.style.top = '50%'; ba.appendChild(bm);
       meter(g.row, 'c' + b, 'down', 'Compressor'); meter(g.row, 'l' + b, 'down lim', 'Limiter'); V['b' + b] = g.val;
     }
     G.sepClip = sep();
@@ -256,6 +324,10 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     meter(g.row, 'stream', 'up'); V.stream = g.val;
     g = group('MPX', '% modulation'); G.mpx = g.box;
     var x = meter(g.row, 'mpx', 'up'); mk = el('div', 'mark'); mk.style.bottom = (100 / 120 * 100) + '%'; x.appendChild(mk); V.mpx = g.val;
+    sep();
+    g = group('Loudness', 'LUFS, 3 s'); G.loud = g.box;
+    meter(g.row, 'loud', 'up', 'Short-term loudness'); V.loud = g.val;
+    g = group('Detail', ''); V.detail = g.val; g.row.style.display = 'none'; g.val.style.textAlign = 'left'; g.val.style.lineHeight = '1.7'; g.val.style.whiteSpace = 'pre';
   }
   function setUp(id, frac) { M[id].bar.style.height = Math.max(0, Math.min(1, frac)) * 100 + '%'; }
   function dbFrac(db) { return (db + 60) / 60; }
@@ -272,6 +344,9 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     V.agc.textContent = (agc >= 0 ? '+' : '') + agc.toFixed(1);
     var ch = m.chains[meterChain];
     for (var b = 0; b < 5; b++) {
+      var mg = Math.max(-12, Math.min(12, ch.mb[b])), mbar = M['a' + b].bar;
+      mbar.style.top = (mg >= 0 ? 50 - mg / 12 * 50 : 50) + '%'; mbar.style.height = Math.abs(mg) / 12 * 50 + '%';
+      M['a' + b].box.title = 'Multiband AGC gain ' + (ch.mb[b] >= 0 ? '+' : '') + ch.mb[b].toFixed(1) + ' dB';
       setUp('c' + b, ch.comp[b] / 20); setUp('l' + b, ch.limit[b] / 20);
       V['b' + b].textContent = ch.comp[b].toFixed(1) + ' / ' + ch.limit[b].toFixed(1);
     }
@@ -284,6 +359,12 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     setUp('mpx', m.mpx / 120);
     V.mpx.textContent = hold.mpx.toFixed(1);
     V.mpx.className = 'mval' + (hold.mpx > 102 ? ' over' : '');
+    setUp('loud', (ch.loudS + 40) / 40);
+    V.loud.textContent = ch.loudS > -69 ? ch.loudS.toFixed(1) : '-';
+    var lines = [(ch.speech ? 'Speech' : 'Music') + '  (' + Math.round(100 * ch.speechProb) + ' % voice)'];
+    if (meterChain === 'fm') lines.push('MPX power ' + (m.mpxPower > -90 ? (m.mpxPower >= 0 ? '+' : '') + m.mpxPower.toFixed(1) + ' dBr' : '-') + (m.mpxPowerRed > 0.05 ? '  held back ' + m.mpxPowerRed.toFixed(1) + ' dB' : ''));
+    else lines.push('True peak ' + (ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-') + (Math.abs(ch.trim) > 0.05 ? '   loudness trim ' + (ch.trim >= 0 ? '+' : '') + ch.trim.toFixed(1) + ' dB' : ''));
+    V.detail.textContent = lines.join('\n');
     $('cpu').textContent = 'CPU ' + m.cpu.toFixed(0) + '%' + (m.xruns ? '   Audio dropouts: ' + m.xruns : '');
   }
   var fails = 0;
@@ -294,6 +375,118 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
       if (++fails > 3) { $('dot').className = 'dot'; $('conn').textContent = 'Not connected'; }
     }).then(function () { setTimeout(pollMeters, 80); });
   }
+
+  // ---------------------------------------------------------- explanations
+  // Plain words for every control: what it does, and which way to turn it.
+  var TIPS = {
+    'input.hpf': 'Removes rumble below this frequency. Nobody hears it, but it uses up loudness. 30 Hz suits most stations.',
+    'rotator.enabled': 'Evens out lopsided waveforms, which most voices have, so the limiters and the clipper have less to do. It does not change level or tone. Leave it on.',
+    'rotator.freq': 'Where the rotator does most of its work. 200 Hz suits voices and rarely needs changing.',
+    'agc.enabled': 'A slow hand on the fader: turns quiet sources up and loud ones down so everything reaches the bands at about the same level.',
+    'agc.target': 'The level the AGC aims for going into the five bands. Higher drives the compressors harder for a denser sound; lower leaves it more open.',
+    'agc.gate': 'Below this input level the AGC stops moving, so pauses and fades are not turned up into hiss.',
+    'agc.maxGain': 'The most the AGC may turn a quiet source up.',
+    'agc.minGain': 'The most the AGC may turn a loud source down.',
+    'agc.rise': 'How slowly the gain comes up when the programme is quiet. Longer sounds more natural but takes longer to bring a quiet record up.',
+    'agc.fall': 'How quickly the gain comes down when the programme is loud.',
+    'mbagc.enabled': 'Slowly steers each of the five bands to its own level, so a dull record and a bright one sound closer to each other.',
+    'mbagc.range': 'How far any one band may be turned up or down. More evens out records more, and changes their own sound more.',
+    'mbagc.coupling': 'How far one band may sit from the average of the five. Small keeps the original balance; large lets the bands move freely.',
+    'mbagc.rise': 'How slowly a band comes up when it is low.',
+    'mbagc.fall': 'How quickly a band comes down when it is high.',
+    'mbagc.bandGate': 'A band this far below its level is treated as empty and left alone, so hiss is not pulled up under a bare voice.',
+    'fm.preemphasis': 'The treble boost every FM transmitter uses: 50 in Europe and most of the world, 75 in the Americas and South Korea. Use 0 only if the transmitter adds it itself.',
+    'fm.drive': 'How hard the final clipper works. More is louder and less clean. Watch the Clipper meter: a few percent is typical, well over ten is heavy.',
+    'fm.lfCancel': 'Takes out the bass distortion the clipper would add. 1 is the cleanest bass; lower lets a little more level through.',
+    'fm.iterations': 'How many times the clipper tidies up its own overshoots. More holds the peaks tighter and uses more processor time.',
+    'fm.bs412': 'Keeps the power of the FM signal over any 60 seconds under the legal limit some countries have. Costs several dB of loudness. Leave off where the rule does not apply.',
+    'fm.bs412Target': 'The limit to hold. 0 dBr is the usual rule.',
+    'mpx.stereo': 'Sends a stereo signal. Off gives mono, which carries further on a weak transmitter.',
+    'mpx.pilot': 'Level of the 19 kHz tone that tells receivers the station is stereo. 9 % is the standard.',
+    'mpx.rds': 'Sends the station name and text to radio displays.',
+    'mpx.rdsLevel': 'How much of the signal RDS takes. 3 to 5 % is usual: more decodes better in weak reception, less leaves more room for audio.',
+    'mpx.compositeClip': 'A last clip of the whole FM signal for a little more loudness. It keeps the stereo pilot and RDS clean.',
+    'mpx.compositeDrive': 'How hard the composite clipper works. Small amounts only: under 1 dB is nearly free, more adds distortion.',
+    'out.truePeak': 'Holds the ceiling for the peaks between the samples as well as the samples themselves, so the encoder that follows does not overshoot. Leave it on.',
+    'stream.loudness': 'Slowly trims the output so the programme stays at the target loudness, song after song.',
+    'stream.target': 'The loudness to hold. Streaming services use about -14 to -16 LUFS.',
+    'stream.loudnessRange': 'How far the trim may turn the output up or down.',
+    'dab.loudness': 'Slowly trims the output so the programme stays at the target loudness, song after song.',
+    'dab.target': 'The loudness to hold. DAB guidance is often -18 LUFS; ask the multiplex operator.',
+    'dab.loudnessRange': 'How far the trim may turn the output up or down.',
+    'stream.drive': 'Extra level into the limiter. More is louder and flatter.',
+    'stream.ceiling': 'The highest peak the output may reach. -1 to -2 dB leaves room for MP3 and AAC encoders.',
+    'dab.drive': 'Extra level into the limiter. More is louder and flatter.',
+    'dab.ceiling': 'The highest peak the output may reach. -2 dB is a safe choice for a DAB+ encoder.',
+    'rds.pi': 'The four-character code that identifies the station to radios. It is issued by your regulator; do not make one up for a licensed service.',
+    'rds.pty': 'The kind of programme, as a number radios can search on (10 is pop music in Europe).',
+    'rds.ps': 'The name shown on the radio display. Eight characters at most.',
+    'rds.rt': 'The longer line of text radios show when no track title is being sent.',
+    'silenceDb': 'An input quieter than this counts as silent.',
+    'silenceSecs': 'How long an input has to be silent before the next one is put on air.',
+    'returnSecs': 'How long a returned input has to carry audio before it is put back on air.'
+  };
+  var BAND_TIPS = {
+    'comp.threshold': 'The level where this band’s compressor starts turning down. Lower compresses more of the time, for a denser sound.',
+    'comp.ratio': 'How firmly the compressor holds the level. 2:1 is gentle; 6:1 and over is tight.',
+    'comp.attack': 'How quickly the compressor reacts to something loud. Slower lets more punch through.',
+    'comp.release': 'How quickly the compressor lets go afterwards. Faster is louder and busier; slower is smoother.',
+    'comp.makeup': 'Gain added after the compressor to make up for what it took off.',
+    'limit.threshold': 'The level this band may not go over. Catches what the compressor is too slow for.',
+    'limit.attack': 'How quickly the limiter clamps down. Very fast is safest and can sound harder.',
+    'limit.release': 'How quickly the limiter lets go. Too fast can sound gritty in the bass.',
+    'mix': 'How much of this band goes into the final mix. This is the tone control: bands 1 and 2 are bass, 3 is the middle, 4 and 5 are presence and top.'
+  };
+  var METER_TIPS = {
+    'Input': 'The level coming in, left and right. It should move, and should not sit in the red.',
+    'AGC': 'What the AGC is doing: up from the middle is turning the programme up, down is turning it down.',
+    'Band': 'Thin bar: the multiband AGC steering this band up or down. Then how much the compressor (orange) and the limiter (yellow) are taking off. More is denser.',
+    'Clipper': 'How much of the time the final clipper and the composite clipper are working. A few percent is typical.',
+    'DAB output': 'The level going to the DAB output. It stops at the ceiling.',
+    'Stream output': 'The level going to the streaming output. It stops at the ceiling.',
+    'MPX': 'FM modulation. The line is 100 %, the legal maximum.',
+    'Loudness': 'How loud this output is to the ear over the last three seconds (ITU-R BS.1770).',
+    'Detail': 'Whether the programme looks like a bare voice or music (a reading only), and the true peak, loudness trim or multiplex power for this output.'
+  };
+  function tipFor(key) {
+    if (TIPS[key]) return TIPS[key];
+    var m = /\.band\.\d\.(.+)$/.exec(key);
+    if (m && BAND_TIPS[m[1]]) return BAND_TIPS[m[1]];
+    m = /^mbagc\.band\.(\d)$/.exec(key);
+    if (m) return 'The level band ' + m[1] + ' is steered towards, relative to the AGC target. Raise it for more of this band in every record.';
+    m = /\.xover\.(\d)$/.exec(key);
+    if (m) return 'The frequency where band ' + m[1] + ' ends and band ' + (+m[1] + 1) + ' begins. The defaults suit most music.';
+    return '';
+  }
+  var tipBox = null, tipFrom = null;
+  function hideTip() { if (tipBox) tipBox.className = ''; if (tipFrom) tipFrom.classList.remove('on'); tipFrom = null; }
+  function showTip(b) {
+    if (!tipBox) { tipBox = el('div'); tipBox.id = 'tipbox'; tipBox.setAttribute('role', 'tooltip'); document.body.appendChild(tipBox); }
+    hideTip(); tipFrom = b; b.classList.add('on');
+    tipBox.textContent = '';
+    if (b.dataset.head) tipBox.appendChild(el('b', null, b.dataset.head));
+    tipBox.appendChild(document.createTextNode(b.dataset.tip));
+    var r = b.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight;
+    var x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    var y = r.bottom + 8 + h > window.innerHeight ? r.top - h - 8 : r.bottom + 8;
+    tipBox.style.left = x + 'px'; tipBox.style.top = Math.max(8, y) + 'px';
+    tipBox.className = 'on';
+  }
+  function tipButton(text, head) {
+    var b = el('button', 'tip', '?');
+    b.type = 'button'; b.dataset.tip = text; if (head) b.dataset.head = head;
+    b.setAttribute('aria-label', (head ? head + ': ' : '') + text);
+    b.addEventListener('mouseenter', function () { showTip(b); });
+    b.addEventListener('mouseleave', hideTip);
+    b.addEventListener('focus', function () { showTip(b); });
+    b.addEventListener('blur', hideTip);
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); showTip(b); });
+    return b;
+  }
+  function withTip(node, key, head) { var t = tipFor(key); if (t) node.appendChild(tipButton(t, head)); return node; }
+  window.addEventListener('scroll', hideTip, true);
+  document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('.tip')) hideTip(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideTip(); });
 
   // -------------------------------------------------------------- controls
   var pending = {}, timer = null;
@@ -312,12 +505,13 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
       var t = el('label', 'toggle'), cb = el('input');
       cb.type = 'checkbox'; cb.checked = v >= 0.5;
       cb.addEventListener('change', function () { send(def.key, cb.checked ? 1 : 0); });
-      t.appendChild(cb); t.appendChild(el('span', null, def.label));
+      t.appendChild(cb); t.appendChild(el('span', null, def.label)); withTip(t, def.key, def.label);
       inputs[def.key] = { set: function (x) { cb.checked = x >= 0.5; } };
       var w = el('div', 'ctl'); w.appendChild(t); return w;
     }
     var c = el('div', 'ctl'), lab = el('label');
-    lab.appendChild(el('span', null, def.label)); lab.appendChild(el('span', null, def.unit));
+    var ls = el('span', 'lab'); ls.appendChild(el('span', null, def.label)); withTip(ls, def.key, def.label);
+    lab.appendChild(ls); lab.appendChild(el('span', 'unit', def.unit));
     var row = el('div', 'row'), rng = el('input'), nb = el('input');
     rng.type = 'range'; nb.type = 'number';
     [rng, nb].forEach(function (i) { i.min = def.min; i.max = def.max; i.step = def.step; i.value = v; });
@@ -333,7 +527,8 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     return c;
   }
   function textField(label, key, value, max, hint) {
-    var t = el('div', 'text'), l = el('label', null, label), i = el('input');
+    var t = el('div', 'text'), l = el('label', 'lab', label), i = el('input');
+    l.style.display = 'flex'; l.style.gap = '6px'; l.style.alignItems = 'center'; withTip(l, key, label);
     i.type = 'text'; i.value = value; if (max) i.maxLength = max; if (hint) i.placeholder = hint;
     i.addEventListener('change', function () { send(key, i.value); });
     t.appendChild(l); t.appendChild(i);
@@ -391,6 +586,9 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
         p.appendChild(el('div', 'step', '3  Pre-emphasis and clipper'));
         p.appendChild(el('p', 'note', 'Clipper drive sets how hard the final clipper works: more is louder and less clean. Watch the Clipper meter; a few percent is typical, well over ten is heavy.'));
         p.appendChild(gridOf(['FM']));
+        p.appendChild(el('div', 'sub', 'Multiplex power'));
+        p.appendChild(el('p', 'note', 'Some countries limit the power of the FM multiplex signal over any 60 seconds (ITU-R BS.412; the limit is normally 0 dBr). With this on, the level into the clipper is turned down as far as needed to stay under the limit. Leave it off where the rule does not apply: it costs several dB of loudness.'));
+        p.appendChild(gridOf(['FM power']));
         p.appendChild(el('div', 'step', '4  Stereo encoder'));
         p.appendChild(gridOf(['Stereo & RDS']));
         p.appendChild(el('p', 'note', 'The station name and radiotext carried by RDS are on the Station page.'));
@@ -398,6 +596,11 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
         p.appendChild(el('div', 'step', '3  Drive and limiter'));
         p.appendChild(el('p', 'note', c === 'dab' ? 'A drive into a look-ahead limiter with its own ceiling. No pre-emphasis and no clipping, which suits a DAB+ encoder.' : 'A drive into a look-ahead limiter with its own ceiling, ready for a streaming encoder or an Icecast output.'));
         p.appendChild(gridOf([nm]));
+        p.appendChild(el('div', 'sub', 'Loudness'));
+        p.appendChild(el('p', 'note', 'With "hold loudness" on, a slow trim before the limiter keeps the programme loudness (ITU-R BS.1770, the measure streaming services and DAB guidelines use) at the target. The trim range is how far it may move. "Limit to true peak" makes the ceiling hold between the samples as well as on them; it applies to DAB and streaming together.'));
+        var lg = el('div', 'grid');
+        byGroup('Loudness').forEach(function (d) { if (d.key.indexOf(c + '.') === 0 || d.key.indexOf('out.') === 0) lg.appendChild(control(d)); });
+        p.appendChild(lg);
       }
       p.appendChild(el('div', 'step', (c === 'fm' ? '5' : '4') + '  Outputs'));
       var chips = el('div', 'chips'); chips.id = 'outs_' + c; p.appendChild(chips);
@@ -418,7 +621,7 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
       var g = el('div', 'grid');
       [['silenceDb', 'Silent below', 'dBFS', -80, -20, 1], ['silenceSecs', 'Switch away after', 's', 2, 120, 1], ['returnSecs', 'Switch back after', 's', 1, 120, 1]].forEach(function (d) {
         var c = el('div', 'ctl'), lab = el('label'), nb = el('input');
-        lab.appendChild(el('span', null, d[1])); lab.appendChild(el('span', 'unit', d[2]));
+        var ls = el('span', 'lab'); ls.appendChild(el('span', null, d[1])); withTip(ls, d[0], d[1]); lab.appendChild(ls); lab.appendChild(el('span', 'unit', d[2]));
         nb.type = 'number'; nb.min = d[3]; nb.max = d[4]; nb.step = d[5]; nb.id = 'rt_' + d[0];
         nb.addEventListener('change', function () { post('/api/inputs/set?' + d[0] + '=' + encodeURIComponent(nb.value)).then(pollInputs); });
         c.appendChild(lab); c.appendChild(nb); g.appendChild(c);
@@ -431,6 +634,9 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
     ['Input & AGC', function (p) {
       p.appendChild(el('p', 'note', 'The first stage of every chain: a high-pass filter, then a slow gated AGC that evens out level between sources. One set of settings; a chain that has an input of its own runs its own copy of them.'));
       p.appendChild(gridOf(['Input', 'AGC']));
+      p.appendChild(el('div', 'sub', 'Multiband AGC'));
+      p.appendChild(el('p', 'note', 'After the AGC, each of the five bands is steered slowly towards a level of its own, so a dull record and a bright one go into the compressors with about the same balance. The band levels are relative to the AGC target level. Range is how far a band may be moved; band coupling is how far it may sit from the average of the five. A band that is nearly empty is left where it is. The thin meter at the left of each band shows what it is doing.'));
+      p.appendChild(gridOf(['Multiband AGC']));
     }],
     ['FM', chainPage('fm')],
     ['DAB', chainPage('dab')],
