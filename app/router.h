@@ -53,6 +53,10 @@ public:
     }
     std::string track() { std::lock_guard<std::mutex> g(mu_); return track_; }
     int files() { std::lock_guard<std::mutex> g(mu_); return files_; }
+    // Half a second or more decoded and waiting: it could go to air now.
+    bool ready() { return ring_.avail() >= 48000; }
+    // Why it cannot play, when it cannot: no files, or the last file would not open.
+    std::string problem() { std::lock_guard<std::mutex> g(mu_); return problem_; }
     const std::string& dir() const { return dir_; }
 
     static std::vector<std::string> list(const std::string& dir) {
@@ -78,7 +82,7 @@ private:
         std::vector<float> buf(2048 * 2);
         while (!stop_) {
             std::vector<std::string> v = list(dir_);
-            { std::lock_guard<std::mutex> g(mu_); files_ = int(v.size()); if (v.empty()) track_.clear(); }
+            { std::lock_guard<std::mutex> g(mu_); files_ = int(v.size()); if (v.empty()) { track_.clear(); problem_ = "no MP3, WAV or FLAC files in " + dir_; } }
             if (v.empty()) { for (int i = 0; i < 20 && !stop_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100)); continue; }
             auto it = std::upper_bound(v.begin(), v.end(), last);
             std::string name = it == v.end() ? v.front() : *it;
@@ -87,18 +91,25 @@ private:
             ma_decoder d;
             if (ma_decoder_init_file((dir_ + "/" + name).c_str(), &c, &d) != MA_SUCCESS) {
                 std::fprintf(stderr, "backup: cannot read %s, skipping\n", name.c_str());
+                { std::lock_guard<std::mutex> g(mu_); problem_ = "cannot read " + name; }
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
                 continue;
             }
             { std::lock_guard<std::mutex> g(mu_); track_ = name; }
+            bool gotAny = false;
             while (!stop_) {
                 if (kCap - ring_.avail() < buf.size()) { std::this_thread::sleep_for(std::chrono::milliseconds(15)); continue; }
                 ma_uint64 got = 0;
                 ma_decoder_read_pcm_frames(&d, buf.data(), 2048, &got);
                 if (!got) break;
                 ring_.write(buf.data(), size_t(got) * 2);
+                if (!gotAny) { gotAny = true; std::lock_guard<std::mutex> g(mu_); problem_.clear(); }
             }
             ma_decoder_uninit(&d);
+            if (!gotAny) {                              // opened, but no audio came out of it
+                { std::lock_guard<std::mutex> g(mu_); problem_ = "no audio in " + name; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            }
         }
     }
 
@@ -107,7 +118,7 @@ private:
     std::atomic<bool> stop_{false};
     SampleRing ring_;
     std::mutex mu_;
-    std::string track_;
+    std::string track_, problem_;
     int files_ = 0;
     std::vector<float> tmp_;
 };
@@ -131,6 +142,8 @@ public:
         std::vector<std::string> events;
         Settings settings;
         std::string onAir, backupTrack;
+        bool backupFailed = false;  // the backup folder cannot deliver audio (on air: it has run dry)
+        std::string backupProblem;  // why, when it is known
         int chainNow[3] = {-1, -1, -1};   // what each chain is really fed from: -1 = the on-air programme
         int backupFiles = -1;       // -1 = no backup folder
     };
@@ -188,11 +201,15 @@ public:
         bool needBackup = backup_ && (want == backupIdx || cur_ == backupIdx);
         if (needBackup) {
             bl_.resize(n); br_.resize(n);
-            backup_->pull(bl_.data(), br_.data(), n);
+            if (backup_->pull(bl_.data(), br_.data(), n)) backupDry_ = 0;
+            else backupDry_ += dt;
             float pk = 0;
             for (size_t i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(bl_[i]), std::fabs(br_[i])));
             backupLevel_ = std::max(pk, backupLevel_ * 0.97f);
-        } else backupLevel_ = 0;
+        } else {
+            backupLevel_ = 0;
+            if (backup_) { if (backup_->ready()) backupDry_ = 0; else backupDry_ += dt; }
+        }
 
         auto src = [&](int idx, bool right) -> const float* {
             if (idx == backupIdx) return right ? br_.data() : bl_.data();
@@ -229,7 +246,9 @@ public:
             Row& row = snap_.back();
             row.name = "Backup folder"; row.kind = "backup";
             row.levelDb = backupLevel_ < 1e-6f ? -120.0 : 20.0 * std::log10(double(backupLevel_));
-            row.silentFor = 0; row.failed = false; row.onAir = cur_ == backupIdx;
+            // Judged by whether the player delivers audio, not by its level, so a
+            // quiet start to a good track is not a fault.
+            row.silentFor = 0; row.failed = backupDry_ >= 2.0; row.onAir = cur_ == backupIdx;
         }
     }
 
@@ -269,7 +288,11 @@ public:
         st.settings = s_;
         for (int k = 0; k < 3; ++k) st.chainNow[k] = chainNow_[k];
         for (const Row& row : st.rows) if (row.onAir) st.onAir = row.name;
-        if (backup_) { st.backupTrack = backup_->track(); st.backupFiles = backup_->files(); }
+        if (backup_) {
+            st.backupTrack = backup_->track(); st.backupFiles = backup_->files();
+            st.backupFailed = !snap_.empty() && snap_.back().failed;
+            if (st.backupFailed) { st.backupProblem = backup_->problem(); if (st.backupProblem.empty()) st.backupProblem = "it is not delivering audio"; }
+        }
         return st;
     }
 
@@ -304,6 +327,7 @@ private:
     BackupPlayer* backup_ = nullptr;
     std::vector<float> bl_, br_;
     float backupLevel_ = 0;
+    double backupDry_ = 0;                              // seconds the backup player has had nothing to give
     int cur_ = 0;
     int chainCur_[3] = {-1, -1, -1}, chainNow_[3] = {-1, -1, -1};
     std::vector<float> cl_[3], cr_[3];

@@ -1147,7 +1147,9 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
     } else if (p == "/api/audio") {
         std::string s = req.param("src");
         int src = s == "in" ? Engine::kInput : s == "stream" ? Engine::kStream : s == "dab" ? Engine::kDab : Engine::kFm;
-        if (s == "micmix") src = Engine::kMicMix;
+        if (s == "in-dab") src = Engine::kInDab;            // the unprocessed input of that chain, for Hold to compare
+        else if (s == "in-stream") src = Engine::kInStream;
+        else if (s == "micmix") src = Engine::kMicMix;
         else if (s.size() == 4 && s.compare(0, 3, "mic") == 0 && s[3] >= '1' && s[3] <= '4') src = Engine::kMic1 + (s[3] - '1');
         else if (s.size() == 6 && s.compare(0, 5, "micin") == 0 && s[5] >= '1' && s[5] <= '4') src = Engine::kMicIn1 + (s[5] - '1');
         long long from = std::atoll(req.param("from").c_str());
@@ -1172,7 +1174,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             o += std::string(i ? "," : "") + "{\"name\":" + jsonStr(r.name) + ",\"kind\":" + jsonStr(r.kind) + ",\"level\":" + num(r.levelDb) +
                  ",\"silentFor\":" + num(r.silentFor) + ",\"failed\":" + (r.failed ? "true" : "false") + ",\"onAir\":" + (r.onAir ? "true" : "false") + "}";
         }
-        o += "],\"backup\":{\"files\":" + std::to_string(st.backupFiles) + ",\"track\":" + jsonStr(st.backupTrack) + "},\"outputs\":[";
+        o += "],\"backup\":{\"files\":" + std::to_string(st.backupFiles) + ",\"track\":" + jsonStr(st.backupTrack) +
+             ",\"failed\":" + (st.backupFailed ? "true" : "false") + ",\"problem\":" + jsonStr(st.backupProblem) + "},\"outputs\":[";
         {
             std::vector<AudioIo::OutInfo> outs = S->io.outputs();
             for (size_t i = 0; i < outs.size(); ++i)
@@ -1229,7 +1232,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         if (s == "mpx") res.body = insight::mpxSpectrumJson(app.engine->recentMpx());
         else {
             int src = s == "stream" ? Engine::kStream : s == "dab" ? Engine::kDab : Engine::kFm;
-            res.body = "{\"in\":" + insight::audioSpectrumJson(app.engine->recent(Engine::kInput, 2)) + ",\"out\":" + insight::audioSpectrumJson(app.engine->recent(src, 2)) + "}";
+            int in = s == "stream" ? Engine::kInStream : s == "dab" ? Engine::kInDab : Engine::kInput;
+            res.body = "{\"in\":" + insight::audioSpectrumJson(app.engine->recent(in, 2)) + ",\"out\":" + insight::audioSpectrumJson(app.engine->recent(src, 2)) + "}";
         }
     } else if (p == "/api/events") {
         res.body = "{\"now\":" + std::to_string(static_cast<long long>(std::time(nullptr))) + ",\"events\":" + app.events.json() + "}";
@@ -2336,6 +2340,10 @@ int main(int argc, char** argv) {
                     onAir = st.onAir;
                     if (!st.rows.empty() && onAir.empty()) now["air"] = {2, "Nothing is on air: every input is silent or has failed"};
                     else if (onAir == "Backup folder") now["air"] = {1, "The backup folder is on air: the inputs are silent or have failed"};
+                    if (st.backupFailed) {
+                        if (onAir == "Backup folder") now["backup"] = {2, "The backup folder is on air but cannot play (" + st.backupProblem + "): listeners hear silence"};
+                        else now["backup"] = {1, "The backup folder cannot play (" + st.backupProblem + ")"};
+                    }
                     for (const Router::Row& r : st.rows) if (r.failed && r.name != "Backup folder") now["in:" + r.name] = {1, "Input failed: " + r.name};
                     for (const std::string& n : S->io.closedOutputs()) now["out:" + n] = {2, "Output not open: " + n};
                     for (auto& ice : S->iceOuts) if (!ice->sending()) now["ice:" + ice->label()] = {2, "Not sending to " + ice->label()};

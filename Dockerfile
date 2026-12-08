@@ -14,7 +14,7 @@ WORKDIR /src
 COPY . .
 RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release -DAIRPROC_WEB_DIR=web \
  && cmake --build /build -j"$(nproc)" \
- && /build/airproc_selftest | grep -v '^ok'
+ && { /build/airproc_selftest > /build/selftest.log; rc=$?; grep -v '^ok' /build/selftest.log; exit $rc; }
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl tzdata \

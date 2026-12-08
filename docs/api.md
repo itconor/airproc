@@ -77,8 +77,8 @@ writes.
 |---|---|
 | `GET /api/meters` | levels, loudness, true peak and gain reduction per band for FM, DAB and streaming |
 | `GET /api/history?chain=fm\|dab\|stream&since=T` | one reading a second for the last hour: input peak, loudness, gain reduction, AGC gain |
-| `GET /api/spectrum?src=fm\|dab\|stream` | sixth-octave levels of the input and of that output; `src=mpx` gives the FM multiplex in 500 Hz steps to 80 kHz |
-| `GET /api/audio?src=in\|fm\|dab\|stream&from=N` | 0.1 s blocks of 48 kHz 16-bit stereo, for the page's Listen button |
+| `GET /api/spectrum?src=fm\|dab\|stream` | sixth-octave levels of that chain's input and of its output; `src=mpx` gives the FM multiplex in 500 Hz steps to 80 kHz |
+| `GET /api/audio?src=in\|fm\|dab\|stream&from=N` | 0.1 s blocks of 48 kHz 16-bit stereo, for the page's Listen button. `in` is the FM chain's unprocessed input; `in-dab` and `in-stream` are the other two chains' |
 
 ## Events and alerts
 

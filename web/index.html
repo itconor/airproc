@@ -1890,6 +1890,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         row.name = 'Backup folder';
         row.sub = d.backup.files > 0 ? d.backup.files + ' file' + (d.backup.files === 1 ? '' : 's') + (d.backup.track ? (inp.onAir ? ', playing ' : ', next up ') + d.backup.track : '') : 'No audio files in it';
         if (!inp.onAir) { row.badge = 'Ready'; row.cls = 'idle'; row.level = -120; }
+        if (d.backup.failed) { row.badge = inp.onAir ? 'On air, no audio' : 'Cannot play'; row.cls = 'bad'; row.sub = d.backup.problem || row.sub; }
         m.backup = row;
       } else m.inputs.push(row);
     });
@@ -2161,13 +2162,16 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         }).catch(function () { upBtn.disabled = false; upNote.textContent = 'The upload did not get through. If the processor is behind a web proxy, the proxy may limit upload size.'; });
       });
       var fDev = field('Sound card', dev), fAddr = field('Multicast address and port', addr), fCh = field('Channel number', ch), fUrl = field('Stream address', url), fPath = field('File', path); fPath.appendChild(upBtn); fPath.appendChild(up); fPath.appendChild(upNote);
-      var showIn = function () { show(fDev, kind.value === 'device'); show(fAddr, kind.value === 'aes67'); show(fCh, kind.value === 'livewire'); show(fUrl, kind.value === 'web'); show(fPath, kind.value === 'file'); };
+      var nfmt = selectOf([['', 'Worked out from the stream'], ['/l24', '24-bit (L24)'], ['/l16', '16-bit (L16)']]), fFmt = field('Sample format', nfmt);
+      fFmt.appendChild(el('p', 'note', 'Leave it to be worked out unless the Overview shows a format that does not match the sender. The format it found is shown under the input.'));
+      var showIn = function () { show(fDev, kind.value === 'device'); show(fAddr, kind.value === 'aes67'); show(fCh, kind.value === 'livewire'); show(fUrl, kind.value === 'web'); show(fPath, kind.value === 'file'); show(fFmt, kind.value === 'aes67' || kind.value === 'livewire'); };
       kind.addEventListener('change', showIn); showIn();
-      [field('Kind of input', kind), fDev, fAddr, fCh, fUrl, fPath].forEach(function (f) { g.appendChild(f); });
+      [field('Kind of input', kind), fDev, fAddr, fCh, fFmt, fUrl, fPath].forEach(function (f) { g.appendChild(f); });
       var add = el('button', 'btn', 'Add input');
       add.addEventListener('click', function () {
         var k = kind.value, spec = k === 'device' ? 'device:' + dev.value : k === 'aes67' ? 'aes67:' + addr.value.trim() : k === 'livewire' ? 'livewire:' + ch.value.trim() : k === 'web' ? url.value.trim() : 'file:' + path.value.trim();
         if ((k === 'aes67' && !addr.value.trim()) || (k === 'livewire' && !ch.value.trim()) || (k === 'file' && !path.value.trim())) { suMsg = 'Fill in the box first.'; drawBar(); return; }
+        if ((k === 'aes67' || k === 'livewire') && !/\/l(16|24)/i.test(spec)) spec += nfmt.value;
         if (k === 'web' && !/^https?:\/\/./.test(spec)) { suMsg = 'A web stream address starts with http:// or https://'; drawBar(); return; }
         SU.inputs.push(spec); form = null; changed();
       });
@@ -2361,7 +2365,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   });
   (function () {                                // held down: the unprocessed input; let go: back to what was chosen
     var was = null, c = $('cmp');
-    var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = 'in'; c.classList.add('held'); c.textContent = 'Unprocessed'; };
+    var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = src === 'dab' ? 'in-dab' : src === 'stream' ? 'in-stream' : 'in'; c.classList.add('held'); c.textContent = 'Unprocessed'; };
     var up = function () { if (was === null) return; src = was; was = null; c.classList.remove('held'); c.textContent = 'Hold to compare'; };
     c.addEventListener('pointerdown', down); c.addEventListener('keydown', down);
     ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(function (n) { c.addEventListener(n, up); });

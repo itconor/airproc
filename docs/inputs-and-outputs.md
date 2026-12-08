@@ -73,10 +73,18 @@ Both are RTP carrying uncompressed PCM at 48 kHz.
     airproc --input livewire:1234 --input aes67:239.69.83.1 --backup-dir /srv/backup \
         --output dab:aes67:239.69.83.2:5004 --output fm:livewire:1235 --net-interface 10.0.0.20
 
-- The receiver works out the packet format from the packet size (Livewire
-  live and standard streams, AES67 1 ms, 16 or 24 bit). `/l16`, `/l24` or
-  `/ch<n>` on the end of the address force it. Only the first two channels
-  of a wider stream are used.
+- The receiver makes a first guess at the format from the packet size
+  (Livewire live and standard streams, AES67 1 ms, 16 or 24 bit), then
+  checks it against the RTP timestamps, which count samples: three packets
+  in a row tell it how many frames each one holds, and so how many bytes a
+  sample is. That settles sizes that fit both, such as 192 bytes (16-bit
+  stereo in 1 ms, or 24-bit stereo in 0.667 ms). The format it settled on
+  is shown under the input on the Overview and in the log.
+- If that is still wrong, choose 16-bit or 24-bit under "Sample format"
+  when adding the input, or put `/l16` or `/l24` on the end of the address
+  (`aes67:239.69.83.1:5004/l16`). `/ch<n>` gives the number of channels in
+  the stream. Only the first two channels of a wider stream are used.
+  Formats announced by SAP are not read yet.
 - It follows one sender at a time, drops duplicate packets and counts lost ones.
 - Outputs are 24-bit stereo, 1 ms packets for AES67 and 5 ms for Livewire.
   Multicast outputs are announced by SAP; `GET /api/sdp?n=0` gives the

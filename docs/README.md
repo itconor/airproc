@@ -2,6 +2,7 @@
 
 | Page | What it covers |
 |---|---|
+| [Your first ten minutes](first-ten-minutes.md) | A walkthrough with a laptop and two recordings: process a programme, compare, and hear your first failover to backup audio |
 | [Getting started](getting-started.md) | Installing a package, the first run, setting up inputs and outputs, a tour of the page |
 | [Inputs and outputs](inputs-and-outputs.md) | Sound cards, files, web streams, AES67 / Livewire, PTP, Icecast, the silence switch-over, routing a chain to its own input |
 | [Processing](processing.md) | The signal chain stage by stage, the FM, DAB and streaming chains, loudness, presets, the schedule, tuning to a target, importing settings |

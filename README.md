@@ -70,6 +70,7 @@ See [docs/building.md](docs/building.md) for Windows and packages.
 
 | | |
 |---|---|
+| [Your first ten minutes](docs/first-ten-minutes.md) | a laptop, two recordings, your first failover |
 | [Getting started](docs/getting-started.md) | install, first run, a tour of the page |
 | [Inputs and outputs](docs/inputs-and-outputs.md) | sound cards, AES67, Livewire, PTP, web streams, Icecast, the silence switch-over |
 | [Processing](docs/processing.md) | the signal chain, presets, the schedule, `airproc-tune`, importing Stereo Tool settings |

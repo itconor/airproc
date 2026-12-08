@@ -111,6 +111,24 @@ inline Format detect(size_t psz, int pt) {
     return {3, 2, "unknown"};
 }
 
+// The size alone can mislead: 192 bytes is 16-bit stereo in 1 ms or 24-bit
+// stereo in 0.667 ms.  The RTP timestamp settles it, because it counts
+// samples: the step from one packet to the next is the frames in a packet.
+// False when the step does not fit the size (then the size guess stands).
+inline bool fromStep(size_t psz, uint32_t frames, const Format& bySize, Format& f) {
+    if (frames == 0 || frames > 2400 || psz % frames) return false;
+    size_t per = psz / frames;                          // bytes in one frame, all channels
+    if (per == size_t(bySize.bytes * bySize.ch)) { f = bySize; return true; }   // it agrees: keep the size's name
+    if (per % 3 == 0 && per / 3 <= 16) f = {3, int(per / 3), ""};
+    else if (per % 2 == 0 && per / 2 <= 16) f = {2, int(per / 2), ""};
+    else return false;
+    char b[80];
+    std::snprintf(b, sizeof b, "%d-bit %s, %.3g ms", f.bytes * 8,
+                  f.ch == 1 ? "mono" : f.ch == 2 ? "stereo" : (std::to_string(f.ch) + " channels").c_str(), double(frames) / 48.0);
+    f.name = b;
+    return true;
+}
+
 }  // namespace netaudio
 
 // Receives one stream and hands it to the input router as 48 kHz stereo.
@@ -192,6 +210,9 @@ private:
         int lastSeq = -1;
         size_t lastSize = 0;
         int lastPt = -1;
+        uint32_t stepSeen = 0;
+        int stepRun = 0;
+        bool byStep = false;
         netaudio::Format f;
         uint32_t ssrc = 0;
         auto lastGood = std::chrono::steady_clock::now() - std::chrono::hours(1);
@@ -217,17 +238,39 @@ private:
                 if (now - lastGood < std::chrono::seconds(1)) continue;
                 ssrc = from;
                 lastSeq = -1;
+                lastSize = 0;                              // a new sender: work its format out again
             }
             lastGood = now;
+            const uint32_t ts = (uint32_t(pkt[4]) << 24) | (uint32_t(pkt[5]) << 16) | (uint32_t(pkt[6]) << 8) | pkt[7];
+            uint32_t step = 0;                             // frames since the packet before, when it was the one before
             if (lastSeq >= 0) {
                 int ahead = (seq - lastSeq) & 0xFFFF;
                 if (ahead == 0 || ahead > 0xFC00) continue;    // a second copy or a late packet: already played past it
                 if (ahead > 1 && ahead < 1000) lost_ += ahead - 1;
+                if (ahead == 1) step = ts - lastTs_.load();
             }
             lastSeq = seq;
-            lastTs_ = (uint32_t(pkt[4]) << 24) | (uint32_t(pkt[5]) << 16) | (uint32_t(pkt[6]) << 8) | pkt[7];
+            lastTs_ = ts;
             lastAt_ = PtpClock::localNs();
-            if (psz != lastSize || pt != lastPt) {
+            // The size gives a first guess at once; three timestamp steps that
+            // agree confirm it or correct it (unless the address forces a format).
+            bool fresh = psz != lastSize || pt != lastPt;
+            if (fresh) { stepSeen = 0; stepRun = 0; byStep = false; }
+            if (!fresh && !byStep && step && pt != 10 && pt != 11 && !spec_.forceBytes && !spec_.forceCh) {
+                stepRun = step == stepSeen ? stepRun + 1 : 1;
+                stepSeen = step;
+                netaudio::Format g;
+                if (stepRun >= 3 && netaudio::fromStep(psz, step, netaudio::detect(psz, pt), g)) {
+                    byStep = true;
+                    if (g.bytes != f.bytes || g.ch != f.ch) {
+                        f = g;
+                        { std::lock_guard<std::mutex> lk(mu_); format_ = f.name; }
+                        std::printf("%s: the timestamps say %s, not what the packet size suggested (payload type %d, %zu bytes)\n", spec_.label.c_str(), f.name.c_str(), pt, psz);
+                        std::fflush(stdout);
+                    }
+                }
+            }
+            if (fresh) {
                 lastSize = psz; lastPt = pt;
                 f = netaudio::detect(psz, pt);
                 if (spec_.forceBytes) f.bytes = spec_.forceBytes;

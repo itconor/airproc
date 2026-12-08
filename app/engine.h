@@ -11,7 +11,7 @@
 
 class Engine {
 public:
-    enum Source { kInput = 0, kFm = 1, kStream = 2, kDab = 3, kMicIn1 = 4, kMic1 = 8, kMicMix = 12, kSources = 13 };   // 4..7 microphones before processing, 8..11 after
+    enum Source { kInput = 0, kFm = 1, kStream = 2, kDab = 3, kMicIn1 = 4, kMic1 = 8, kMicMix = 12, kInDab = 13, kInStream = 14, kSources = 15 };   // 4..7 microphones before processing, 8..11 after; kInput is the FM chain's input, 13 and 14 the DAB and Streaming chains'
     static constexpr int kBlockFrames = 4800;      // 0.1 s monitor blocks
     static constexpr int kKeepBlocks = 40;         // 4 s kept
 
@@ -154,6 +154,8 @@ public:
         proc_.process(ls, rs, n, out);
         for (size_t i = 0; i < n; ++i) {
             push(kInput, l[i], r[i]);
+            push(kInDab, ls[airproc::kChainDab][i], rs[airproc::kChainDab][i]);
+            push(kInStream, ls[airproc::kChainStream][i], rs[airproc::kChainStream][i]);
             push(kFm, out.monL[i], out.monR[i]);
             push(kStream, out.streamL[i], out.streamR[i]);
             push(kDab, out.dabL[i], out.dabR[i]);
