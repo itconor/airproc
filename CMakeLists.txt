@@ -57,6 +57,23 @@ endif()
 set(AIRPROC_WEB_DIR "${CMAKE_SOURCE_DIR}/web" CACHE STRING "Fallback folder for the web page")
 target_compile_definitions(airproc_app PRIVATE AIRPROC_WEB_DIR="${AIRPROC_WEB_DIR}")
 
+# The presets in presets/ are built into the program, which puts any it has not
+# put there before into a station's preset list when it starts.  A new or
+# changed file there makes CMake configure again.
+file(GLOB AIRPROC_SHIPPED_PRESETS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/presets/*.preset")
+list(SORT AIRPROC_SHIPPED_PRESETS)
+set(_shipped "")
+foreach(_f IN LISTS AIRPROC_SHIPPED_PRESETS)
+  get_filename_component(_n "${_f}" NAME)
+  string(REGEX REPLACE "\\.preset$" "" _n "${_n}")
+  file(READ "${_f}" _body)
+  string(APPEND _shipped "{\"${_n}\", R\"AIRPROC_PRESET(${_body})AIRPROC_PRESET\"},\n")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_f}")
+endforeach()
+file(WRITE "${CMAKE_BINARY_DIR}/shipped_presets.inc.new" "${_shipped}")
+configure_file("${CMAKE_BINARY_DIR}/shipped_presets.inc.new" "${CMAKE_BINARY_DIR}/generated/shipped_presets.inc" COPYONLY)
+target_include_directories(airproc_app PRIVATE "${CMAKE_BINARY_DIR}/generated")
+
 # The git commit, shown on the About page.  Read when CMake configures; a new
 # commit makes it configure again.  A source copy without .git gets none,
 # unless one is given with -DAIRPROC_COMMIT=abc1234 (the Docker build does).

@@ -23,6 +23,7 @@
 #include <iostream>
 #include <list>
 #include <memory>
+#include <set>
 #include <sstream>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -64,6 +65,27 @@ static bool writeFileAtomic(const std::string& path, const std::string& data) {
     std::error_code ec;
     std::filesystem::rename(std::filesystem::path(tmp), std::filesystem::path(path), ec);   // replaces an existing file on every platform
     return !ec;
+}
+// The presets that come with AirProc (the presets/ folder, built in by CMake).
+static const std::pair<const char*, const char*> kShippedPresets[] = {
+#include "shipped_presets.inc"
+    {nullptr, nullptr}};
+
+// Puts each preset that comes with AirProc into the preset list once.  The names
+// already put there are kept in ".shipped", so one the user deleted stays deleted,
+// and a preset of their own with the same name is never written over.
+static void installShippedPresets(const std::string& dir) {
+    std::string done, add;
+    readFile(dir + "/.shipped", done);
+    std::set<std::string> had;
+    { std::istringstream in(done); std::string line; while (std::getline(in, line)) if (!line.empty()) had.insert(line); }
+    for (const auto* p = kShippedPresets; p->first; ++p) {
+        if (had.count(p->first)) continue;
+        std::string path = dir + "/" + p->first + ".preset", existing;
+        if (!readFile(path, existing) && !writeFileAtomic(path, p->second)) continue;   // try again next start
+        add += std::string(p->first) + "\n";
+    }
+    if (!add.empty()) writeFileAtomic(dir + "/.shipped", done + (done.empty() || done.back() == '\n' ? "" : "\n") + add);
 }
 static std::string cleanName(const std::string& s) {
     std::string o;
@@ -2177,6 +2199,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(std::filesystem::path(app.presetDir()), ec);
         std::filesystem::create_directories(std::filesystem::path(app.micPresetDir()), ec);
         std::filesystem::create_directories(std::filesystem::path(app.micSessionDir()), ec);
+        installShippedPresets(app.presetDir());
     }
     app.secrets.open(app.dataDir, app.dataDir == defaultDataDir ? std::string() : app.dataDir);
     std::string saved;

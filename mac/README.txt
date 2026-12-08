@@ -55,5 +55,6 @@ The sound-card code is miniaudio (public domain or
 MIT-0) and the font is Inter (SIL Open Font License, in web/assets).
 ffmpeg is a separate program; see the "ffmpeg-licence" folder.
 
-The presets folder holds ready-made settings. Christmas.preset is for streaming
-a Christmas playlist; load it with the page's preset import.
+The presets folder holds ready-made settings, and they are in the page's
+preset list from the first start: Christmas for streaming a Christmas
+playlist, Hit Music for a dense, loud CHR or hit-music sound.

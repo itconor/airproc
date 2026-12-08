@@ -145,5 +145,6 @@ replace it with any other ffmpeg.exe.
 Third-party inside AirProc: miniaudio (public domain / MIT-0), Inter font
 (SIL OFL).
 
-The presets folder holds ready-made settings. Christmas.preset is for streaming
-a Christmas playlist; load it with the page's preset import.
+The presets folder holds ready-made settings, and they are in the page's
+preset list from the first start: Christmas for streaming a Christmas
+playlist, Hit Music for a dense, loud CHR or hit-music sound.
