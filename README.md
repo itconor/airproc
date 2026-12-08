@@ -40,10 +40,13 @@ in Docker, and is set up and tuned from a web page.
 
 Early test builds. What has been run for real: Linux servers taking web
 streams in, through the streaming chain, out to Icecast, around the clock,
-with the page behind an https proxy. What has not: sound cards and AES67 /
-Livewire on real broadcast hardware (only against the test backend and the
-network tests), the FM and DAB chains on air, and server takeover with real
-audio. The defaults were set by measurement, not by listening.
+with the page behind an https proxy. Livewire with an Axia xNode (Analog
+4x4): its PTP followed as grandmaster, AirProc's output played out of its
+analog line output, and its AES67-mode stream received (see
+[Inputs and outputs](docs/inputs-and-outputs.md#tested-with-an-axia-xnode)).
+What has not: sound cards, other AES67 equipment, the FM and DAB chains on
+air, and server takeover with real audio. The defaults were set by
+measurement, not by listening.
 
 ## Getting it
 

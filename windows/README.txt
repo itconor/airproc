@@ -114,8 +114,8 @@ Known limits of this build
 - File and folder names with characters outside your Windows language's own
   character set may not open.
 - A 192 kHz MPX output needs a sound card that really runs at 192 kHz.
-- AES67, Livewire, PTP and Icecast have only been tested against stand-ins,
-  not real equipment or a real server.
+- Icecast, and Livewire and PTP with an Axia xNode, have been tested on
+  Linux, not yet on Windows. Other AES67 equipment has not been tested.
 - The page is plain http, so the password crosses the network unencrypted.
   Fine on a station network or through a VPN; for the internet, put an https
   reverse proxy in front: HTTPS.txt says how.

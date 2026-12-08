@@ -112,11 +112,30 @@ Both are RTP carrying uncompressed PCM at 48 kHz.
   are not resampled yet: they slip a few milliseconds when the clocks have
   drifted that far.
 
-Livewire equipment that is not in AES67 mode uses Axia's own clock and
-channel advertisements, which are not implemented.
+AirProc does not take part in Axia's own clock or channel advertisements:
+it follows PTP, and channels are given by number on both sides.
 
-**Not tested against hardware**: only between copies of AirProc and in the
-network tests (`airproc_nettest`).
+### Tested with an Axia xNode
+
+An Axia xNode Analog 4x4 (firmware 2.4.7) on the same network as an Ubuntu
+virtual machine running AirProc:
+
+- **PTP**: the xNode set to "PTP/IEEE 1588 ARB clock class 248 + Livewire
+  primary master", domain 0. AirProc followed it as grandmaster with 5 to
+  8 µs of jitter, and found it again within 3 seconds of its outputs being
+  restarted.
+- **Output to the xNode**: a Livewire output on channel 102, with an xNode
+  destination set to that channel, played out of the xNode's analog line
+  output. The page showed the output PTP-locked, correcting by 2 to 3 ppm.
+- **Input from the xNode**: an xNode source on channel 101 in AES67 mode
+  (1 ms packets) was received as AES67 24-bit stereo, 1 ms. Nothing was
+  plugged into the xNode's analog input, so only silence came through it.
+
+On the virtual machine, outputs slipped when the host took the machine's
+processor away for more than the output buffer; a reservation, a higher
+priority and a larger buffer (see above) dealt with it. The xNode's own
+Livewire standard streams (5 ms) have not been tried, nor any other Axia or
+AES67 equipment.
 
 ## PTP
 
