@@ -1289,7 +1289,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       change(d);
       var body = d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
         .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
-        .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
+        .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
       return post('/api/io', body).then(function (r) {
         MIC.msg = r.ok ? 'Applied. Inputs and outputs are restarting.' : 'Not applied: ' + (r.error || 'the processor refused it') + '.';
         if (r.ok) MIC.form = null;
@@ -1966,10 +1966,18 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     bar.appendChild(go); bar.appendChild(undo); bar.appendChild(net);
     bar.appendChild(el('span', 'note', suMsg || 'Editing a draft. Nothing changes until you press Apply; the audio then stops for about a second.'));
   }
+  // The network interfaces this computer has, for the AES67 / Livewire
+  // interface: usually not the one the page is reached on.
+  function ifaceOptions(d) {
+    var o = [['', 'Chosen automatically (the default route)']], seen = {};
+    (d.interfaces || []).forEach(function (f) { seen[f.addr] = 1; o.push([f.addr, f.name + ' \u2013 ' + f.addr]); });
+    if (d.netInterface && !seen[d.netInterface]) o.push([d.netInterface, d.netInterface + ' (not on this computer now)']);
+    return o;
+  }
   function applySetup() {
     var body = SU.inputs.map(function (x) { return 'input=' + x; }).concat(SU.outputs.map(function (x) { return 'output=' + x; }))
       .concat(['routeFm=' + SU.route.fm, 'routeDab=' + SU.route.dab, 'routeStream=' + SU.route.stream, 'backup=' + SU.backup, 'netInterface=' + SU.netInterface,
-               'netTtl=' + SU.netTtl, 'ptp=' + (SU.ptp ? 1 : 0), 'ptpDomain=' + SU.ptpDomain]).join('\n') + '\n';
+               'netTtl=' + SU.netTtl, 'netBuffer=' + (SU.netBuffer || 150), 'ptp=' + (SU.ptp ? 1 : 0), 'ptpDomain=' + SU.ptpDomain]).join('\n') + '\n';
     post('/api/io', body).then(function (r) {
       if (!r.ok) { suMsg = 'Not applied: ' + r.error; drawBar(); return; }
       editing = false; form = null; SU = null; suMsg = 'Applied. Inputs and outputs are restarting.'; drawForm(); drawBar();
@@ -2329,12 +2337,12 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       acts.appendChild(save);
     } else {
       card.appendChild(el('h3', null, 'Backup folder and audio network'));
-      var bk = inputOf(SU.backup, 'Full path to a folder of MP3, WAV or FLAC files (empty for none)'), nif = inputOf(SU.netInterface, 'Empty = chosen automatically'), ttl = inputOf(SU.netTtl, '', 'number');
+      var bk = inputOf(SU.backup, 'Full path to a folder of MP3, WAV or FLAC files (empty for none)'), nif = selectOf(ifaceOptions(SU), SU.netInterface || ''), ttl = inputOf(SU.netTtl, '', 'number'), nbuf = inputOf(SU.netBuffer || 150, '', 'number');
       var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], SU.ptp ? '1' : '0'), dom = inputOf(SU.ptpDomain, '', 'number');
-      [field('Backup folder, played when every input is silent', bk), field("This computer's address on the audio network", nif), field('Multicast hops (TTL)', ttl), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
+      [field('Backup folder, played when every input is silent', bk), field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
       var ok = el('button', 'btn', 'Keep these');
       ok.addEventListener('click', function () {
-        SU.backup = bk.value.trim(); SU.netInterface = nif.value.trim(); SU.netTtl = parseInt(ttl.value, 10) || 16; SU.ptp = ptp.value === '1'; SU.ptpDomain = parseInt(dom.value, 10) || 0;
+        SU.backup = bk.value.trim(); SU.netInterface = nif.value.trim(); SU.netTtl = parseInt(ttl.value, 10) || 16; SU.netBuffer = Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)); SU.ptp = ptp.value === '1'; SU.ptpDomain = parseInt(dom.value, 10) || 0;
         form = null; changed();
       });
       acts.appendChild(ok);

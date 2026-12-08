@@ -33,7 +33,11 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include <iphlpapi.h>
 #include <timeapi.h>
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
 #endif
 
 struct NetSpec {
@@ -88,6 +92,48 @@ inline in_addr addrOf(const std::string& ip) {
     in_addr a{};
     if (ip.empty() || ::inet_pton(AF_INET, ip.c_str(), &a) != 1) a.s_addr = htonl(INADDR_ANY);
     return a;
+}
+
+// This computer's IPv4 interfaces that are up, for picking the one on the
+// audio network (which is often not the one the page is reached on).
+struct Iface { std::string name, addr; };
+inline std::vector<Iface> interfaces() {
+    std::vector<Iface> out;
+#ifdef _WIN32
+    ULONG len = 16384;
+    std::vector<unsigned char> buf;
+    for (int tries = 0; tries < 3; ++tries) {
+        buf.resize(len);
+        ULONG r = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr,
+                                       reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &len);
+        if (r == ERROR_BUFFER_OVERFLOW) continue;
+        if (r != NO_ERROR) return out;
+        for (auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()); a; a = a->Next) {
+            if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            char name[256] = "";
+            WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1, name, sizeof name, nullptr, nullptr);
+            for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
+                if (u->Address.lpSockaddr->sa_family != AF_INET) continue;
+                char b[32] = "";
+                ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr, b, sizeof b);
+                out.push_back({name, b});
+            }
+        }
+        break;
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (::getifaddrs(&list) != 0) return out;
+    for (ifaddrs* i = list; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+        if (!(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
+        char b[32] = "";
+        ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(i->ifa_addr)->sin_addr, b, sizeof b);
+        out.push_back({i->ifa_name ? i->ifa_name : "", b});
+    }
+    ::freeifaddrs(list);
+#endif
+    return out;
 }
 
 // What a payload of this size holds.  Sizes are those used by Livewire and
@@ -386,8 +432,13 @@ private:
 class RtpSender {
 public:
     // rate/ch: 48000/2 for audio, 192000/1 for composite MPX.  ptp may be null.
-    RtpSender(const NetSpec& spec, const std::string& iface, int source, const std::string& sourceName, unsigned rate, unsigned ch, int ttl, PtpClock* ptp = nullptr)
-        : spec_(spec), iface_(iface), source_(source), sourceName_(sourceName), rate_(rate), ch_(ch), ttl_(ttl), ptp_(ptp), ring_(size_t(rate) * ch / 2) {
+    // bufferMs: how much audio is kept between the processing loop and the
+    // wire, so a processing loop that is held up for less than that (a busy
+    // computer, a virtual machine losing its CPU for a moment) does not cut the
+    // stream.  It is also the delay this output adds.
+    RtpSender(const NetSpec& spec, const std::string& iface, int source, const std::string& sourceName, unsigned rate, unsigned ch, int ttl, PtpClock* ptp = nullptr, int bufferMs = 150)
+        : spec_(spec), iface_(iface), source_(source), sourceName_(sourceName), rate_(rate), ch_(ch), ttl_(ttl), ptp_(ptp),
+          buf_(std::max(20, std::min(1000, bufferMs)) / 1000.0), ring_(size_t(double(rate) * ch * std::max(0.5, 4 * buf_))) {
         pktFrames_ = spec.livewire ? rate / 200 : rate / 1000;
     }
 
@@ -441,7 +492,9 @@ public:
         float m = peak_.load(std::memory_order_relaxed);
         for (size_t i = 0; i < samples; ++i) { float v = std::fabs(p[i]); if (v > m) m = v; }
         peak_.store(m, std::memory_order_relaxed);
-        if (!ring_.write(p, samples)) ++xruns_;                       // sender thread stalled: drop this block
+        int64_t now = PtpClock::localNs(), last = lastWrite_.exchange(now);
+        if (last && now - last > maxWriteGap_.load(std::memory_order_relaxed)) maxWriteGap_.store(now - last, std::memory_order_relaxed);
+        if (!ring_.write(p, samples)) { ++xruns_; slipNote("ring full, block dropped", 0, 0); }   // sender thread stalled
     }
 
     // Session description for receivers that want one typed or pasted in.
@@ -482,12 +535,18 @@ private:
         int64_t sample = 0;                                           // first sample of the next packet on the grandmaster's timeline
         bool primed = false, onPtp = false;
         unsigned ptpGen = 0;
-        // Fill control: hold about 40 ms between the processing loop and the wire.
-        // The level it settles at in its first two seconds becomes the level it holds.
-        double target = 0.040;
-        const double high = 0.200;
+        // Fill control: hold buf_ between the processing loop and the wire.  The
+        // level it settles at in its first two seconds becomes the level it holds.
+        double target = buf_;
+        const double high = std::max(0.200, 3 * buf_), burstMargin = std::max(0.025, buf_ / 2);
         int settle = 0;                                               // packets left of that measuring time
         double fillAvg = target, integ = 0, ratio = 1.0;
+        // A held-up processing loop: the packets it missed go out as silence (one
+        // slip), and the late audio, when it comes, is skipped for that long, so
+        // the stream carries on where it should be with no second cut.
+        bool dry = false;
+        size_t owed = 0;                                              // frames sent as silence, still to skip
+        int64_t dryEnd = 0;
         const double pktSecs = double(pktFrames_) / rate_;
         const int64_t stepNs = 1000000000LL * pktFrames_ / rate_;
         int64_t next = PtpClock::localNs(), nextAnnounce = next;
@@ -515,6 +574,10 @@ private:
             }
             if (spec_.multicast() && now >= nextAnnounce) { announce(); nextAnnounce = now + 30000000000LL; }
             if (next > now) std::this_thread::sleep_until(std::chrono::steady_clock::time_point(std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::nanoseconds(next))));
+            {   // how late this packet leaves, for the slip notes
+                int64_t late = PtpClock::localNs() - next;
+                if (late > maxSendLate_.load(std::memory_order_relaxed)) maxSendLate_.store(late, std::memory_order_relaxed);
+            }
 
             // ---- audio for it, resampled so the ring neither empties nor fills
             double fill = (double(ring_.avail() / ch_) + double(rs.have())) / rate_;
@@ -523,37 +586,51 @@ private:
                 ring_.drop(std::min(extra, ring_.avail() / ch_) * ch_);
                 fill = (double(ring_.avail() / ch_) + double(rs.have())) / rate_;
                 primed = true; fillAvg = fill; integ = 0; ratio = 1.0;
-                target = 0.040;
+                target = buf_;
                 settle = int(2.0 / pktSecs);
+            }
+            if (primed && owed > 0) {                                 // the late audio after a dry spell
+                if (fill > target) {
+                    size_t skip = std::min({owed, size_t((fill - target) * rate_), ring_.avail() / ch_});
+                    ring_.drop(skip * ch_);
+                    owed -= skip;
+                    fill = (double(ring_.avail() / ch_) + double(rs.have())) / rate_;
+                    fillAvg = fill;
+                }
+                if (!dry && now - dryEnd > 2000000000LL) owed = 0;  // it never came: the processing skipped it
             }
             if (primed && fill > high) {                              // far too much queued: drop back to the target
                 size_t drop = size_t((fill - target) * rate_);
                 size_t fromRing = std::min(drop, ring_.avail() / ch_);
                 ring_.drop(fromRing * ch_);
                 ++xruns_;
-                fillAvg = target = 0.040; integ = 0;
+                slipNote("over " + std::to_string(int(high * 1000)) + " ms queued, dropped back", fill, target);
+                fillAvg = target = buf_; integ = 0;
                 settle = int(2.0 / pktSecs);
             }
             bool have = false;
-            if (primed && settle > 0) {                               // measuring: no correction yet
+            if (primed && dry) {
+                // no measuring while it is dry: the dip is not drift
+            } else if (primed && settle > 0) {                        // measuring: no correction yet
                 fillAvg += (fill - fillAvg) * (pktSecs / 0.5);
-                if (--settle == 0) target = fillAvg < 0.020 ? 0.020 : (fillAvg > 0.080 ? 0.080 : fillAvg);
+                if (--settle == 0) target = std::max(buf_ / 2, std::min(buf_ * 2, fillAvg));
             } else if (primed) {
                 fillAvg += (fill - fillAvg) * (pktSecs / 1.0);        // one-second average
-                if (fillAvg - target > 0.025) {                       // a burst left far more queued than drift ever would:
+                if (fillAvg - target > burstMargin) {                 // a burst left far more queued than drift ever would:
                     size_t drop = size_t((fill - target) * rate_);    // go back to the target now, not over minutes
+                    double avgWas = fillAvg, targetWas = target;
                     ring_.drop(std::min(drop, ring_.avail() / ch_) * ch_);
-                    fillAvg = target = 0.040;
+                    fillAvg = target = buf_;
                     settle = int(2.0 / pktSecs);
-                    if (now - began > 10000000000LL) ++xruns_;        // not counted while everything is still starting
+                    if (now - began > 10000000000LL) { ++xruns_; slipNote("burst: 1 s average " + std::to_string(int(avgWas * 1000)) + " ms, dropped back", fill, targetWas); }   // not counted while everything is still starting
                 }
             }
             if (primed) {
-                double err = settle > 0 ? 0.0 : fillAvg - target;     // seconds too full
+                double err = settle > 0 || dry ? 0.0 : fillAvg - target;     // seconds too full
                 // Slow on purpose: a sound card is within about 100 ppm of true, and
                 // the correction must stay small enough not to move the 19 kHz
                 // pilot of a composite output (20 ms of error = 200 ppm).
-                integ += err * pktSecs * 0.000025;
+                if (!dry) integ += err * pktSecs * 0.000025;
                 if (integ > 0.0004) integ = 0.0004; else if (integ < -0.0004) integ = -0.0004;
                 ratio = 1.0 + err * 0.01 + integ;
                 if (ratio > 1.0006) ratio = 1.0006; else if (ratio < 0.9994) ratio = 0.9994;
@@ -563,8 +640,13 @@ private:
                     in.resize(more * ch_);
                     if (ring_.read(in.data(), more * ch_)) rs.feed(in.data(), more);
                 }
-                if (rs.have() >= want) { rs.make(pcm.data(), pktFrames_, ratio); have = true; }
-                else { primed = false; ++xruns_; rs.clear(); }       // ran dry
+                if (rs.have() >= want) {
+                    rs.make(pcm.data(), pktFrames_, ratio); have = true;
+                    if (dry) { dry = false; dryEnd = now; }
+                } else {                                              // ran dry: silence for now, one slip for the whole spell
+                    if (!dry) { dry = true; ++xruns_; slipNote("ran dry", fill, target); }
+                    owed = std::min(owed + pktFrames_, size_t(rate_));
+                }
             }
             if (!have) std::fill(pcm.begin(), pcm.end(), 0.0f);       // keep the stream running with silence
             ppm_ = (ratio - 1.0) * 1e6;
@@ -613,6 +695,7 @@ private:
     unsigned rate_, ch_, pktFrames_ = 48;
     int ttl_;
     PtpClock* ptp_;
+    double buf_;                                                      // seconds held between processing and the wire
     SampleRing ring_;
     sock_t fd_ = kBadSock;
     sockaddr_in dest_{};
@@ -622,5 +705,15 @@ private:
     std::atomic<double> ppm_{0};
     uint32_t ssrc_ = 0;
     std::atomic<long long> xruns_{0}, packets_{0};
+    // Slip notes: one log line per slip saying which kind it was, so a slip
+    // can be traced to the processing loop (gap between blocks) or to this
+    // thread (woke late).  Both maxima restart after each note.
+    std::atomic<int64_t> lastWrite_{0}, maxWriteGap_{0};
+    std::atomic<int64_t> maxSendLate_{0};
+    void slipNote(const std::string& what, double fill, double target) {
+        std::fprintf(stderr, "%s: slip (%s), queued %.1f ms, target %.1f ms, longest gap between processing blocks %.1f ms, sender up to %.1f ms late\n",
+                     spec_.label.c_str(), what.c_str(), fill * 1000, target * 1000, maxWriteGap_.exchange(0) / 1e6, maxSendLate_.exchange(0) / 1e6);
+        std::fflush(stderr);
+    }
     mutable std::atomic<float> peak_{0};
 };

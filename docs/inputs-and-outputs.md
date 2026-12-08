@@ -91,8 +91,21 @@ Both are RTP carrying uncompressed PCM at 48 kHz.
   session description of the first network output. `mpx:aes67:…` sends the
   composite as 192 kHz mono.
 - `--net-interface` is this computer's address on the audio network, needed
-  when it has more than one. `--net-ttl` (16) limits how far a multicast
+  when it has more than one. On the page it is the *Audio network interface*
+  list under *Backup folder and network*, which shows every interface the
+  computer has; the audio network is usually not the one the page is reached
+  on. `--net-ttl` (16) limits how far a multicast
   output travels.
+- Each network output keeps some audio in hand between the processing and
+  the wire: 150 ms unless set otherwise (`--net-buffer`, or *Network output
+  buffer* under *Backup folder and network* on the Overview, 20 to 1000 ms).
+  If the computer holds the processing up for less than that, nothing is
+  heard. If it is held up for longer, the output sends silence for the
+  missing part, counts one clock slip, and then carries on in time; the log
+  says "Processing fell behind" with how far. The buffer is also the delay
+  the output adds, so keep it small where delay matters (a talkback feed,
+  a sound card or PTP-locked AES67 on a dedicated machine can take 40 ms) and
+  larger on a busy computer or a virtual machine.
 - Every network output resamples by a few parts per million (never more than
   600) so the processing clock and the stream clock stay together without
   dropped or repeated audio. The page shows the correction. Network inputs

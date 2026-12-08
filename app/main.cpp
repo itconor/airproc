@@ -85,7 +85,7 @@ struct IoConfig {
     bool micGiven[4] = {false, false, false, false};   // set by load(): the text had a line for that microphone
     std::string mic[4];          // microphones 1 to 4: "<L|R|LR>;<input entry>", empty = not connected
     std::string route[3];        // per processing chain (FM, DAB, Streaming): the input entry it takes, empty = the on-air programme
-    int netTtl = 16, ptpDomain = 0;
+    int netTtl = 16, ptpDomain = 0, netBufferMs = 150;
     bool ptp = false;
 
     std::string dump() const {
@@ -94,7 +94,7 @@ struct IoConfig {
         for (const std::string& x : outputs) o += "output=" + x + "\n";
         for (int i = 0; i < 4; ++i) if (!mic[i].empty()) o += "mic" + std::to_string(i + 1) + "=" + mic[i] + "\n";
         o += "routeFm=" + route[0] + "\nrouteDab=" + route[1] + "\nrouteStream=" + route[2] + "\n";
-        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
+        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
         return o;
     }
     void load(const std::string& text) {
@@ -115,6 +115,7 @@ struct IoConfig {
             else if (k == "routeStream") route[2] = v;
             else if (k == "netInterface") netIface = v;
             else if (k == "netTtl") netTtl = std::max(1, std::min(255, std::atoi(v.c_str())));
+            else if (k == "netBuffer") netBufferMs = std::max(20, std::min(1000, std::atoi(v.c_str())));
             else if (k == "ptp") ptp = v == "1";
             else if (k == "ptpDomain") ptpDomain = std::max(0, std::min(127, std::atoi(v.c_str())));
         }
@@ -1298,7 +1299,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(spec) + ",\"pick\":" + jsonStr(pick == 1 ? "R" : pick == 2 ? "LR" : "L") + ",\"label\":" + jsonStr(label) + "}";
         }
         o += "],\"route\":{\"fm\":" + jsonStr(app.io.route[0]) + ",\"dab\":" + jsonStr(app.io.route[1]) + ",\"stream\":" + jsonStr(app.io.route[2]) + "}";
-        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) +
+        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
              ",\"ptp\":" + (app.io.ptp ? "true" : "false") + ",\"ptpDomain\":" + std::to_string(app.io.ptpDomain) + ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") +
              ",\"busy\":" + (S ? "false" : "true") + ",\"devices\":{\"in\":[";
         if (S) for (size_t i = 0; i < S->io.inputNames().size(); ++i) o += (i ? "," : "") + jsonStr(S->io.inputNames()[i]);
@@ -1762,7 +1763,7 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
             NetSpec ns;
             NetSpec::parse(where, ns, err);
             bool mpx = source == AudioIo::kMpx;
-            std::unique_ptr<RtpSender> tx(new RtpSender(ns, cfg.netIface, source, AudioIo::sourceName(source), mpx ? 192000 : 48000, mpx ? 1 : 2, cfg.netTtl, s->ptp.get()));
+            std::unique_ptr<RtpSender> tx(new RtpSender(ns, cfg.netIface, source, AudioIo::sourceName(source), mpx ? 192000 : 48000, mpx ? 1 : 2, cfg.netTtl, s->ptp.get(), cfg.netBufferMs));
             if (!tx->start(err)) { s->problems.push_back(err); continue; }
             s->netOuts.push_back(std::move(tx));
         } else {
@@ -2103,6 +2104,7 @@ int main(int argc, char** argv) {
         else if (a == "--return-secs") optReturnSecs = std::atof(val().c_str());
         else if (a == "--net-interface") { cli.netIface = val(); cliIo = true; }
         else if (a == "--net-ttl") { cli.netTtl = std::max(1, std::min(255, std::atoi(val().c_str()))); cliIo = true; }
+        else if (a == "--net-buffer") { cli.netBufferMs = std::max(20, std::min(1000, std::atoi(val().c_str()))); cliIo = true; }
         else if (a == "--ptp") { cli.ptp = true; cliIo = true; }
         else if (a == "--ptp-domain") { cli.ptp = true; cli.ptpDomain = std::max(0, std::min(127, std::atoi(val().c_str()))); cliIo = true; }
         else if (a == "--ffmpeg") app.ffmpeg = val();
@@ -2148,6 +2150,8 @@ int main(int argc, char** argv) {
                       "  --output fm:livewire:1234                (5 ms packets on that Livewire channel)\n"
                       "  --net-interface <ip>        this computer's address on the audio network\n"
                       "  --net-ttl 16                how many routers a multicast output may cross\n"
+                      "  --net-buffer 150            ms of audio each network output keeps in hand (20-1000): rides out a\n"
+                      "                              busy computer, and is also the delay the output adds\n"
                       "  --ptp                       follow the PTP grandmaster on the network and lock network\n"
                       "                              outputs to it, as AES67 equipment expects (--ptp-domain 0)\n"
                       "\n"
@@ -2488,13 +2492,30 @@ int main(int argc, char** argv) {
             for (auto& o : S.iceOuts) { stereo(o->source()); o->write(net.data(), net.size()); }
         };
         auto next = std::chrono::steady_clock::now();
+        // With no sound card the system clock paces the loop.  When the
+        // computer holds it up, say so in the log, at most every 10 s: it is the
+        // usual reason for network-output slips.
+        int lagBlocks = 0;
+        double lagWorst = 0, lagBehind = 0;
+        auto lagSince = next;
+        auto lagNote = [&](double tookMs, double lateMs) {
+            if (tookMs > 15 || lateMs > 30) { ++lagBlocks; lagWorst = std::max(lagWorst, tookMs); lagBehind = std::max(lagBehind, lateMs); }
+            auto t = std::chrono::steady_clock::now();
+            if (t - lagSince < std::chrono::seconds(10)) return;
+            if (lagBlocks) std::fprintf(stderr, "Processing fell behind: %d slow 10 ms blocks in the last %d s (longest %.0f ms), up to %.0f ms behind\n",
+                                        lagBlocks, int(std::chrono::duration<double>(t - lagSince).count() + 0.5), lagWorst, lagBehind);
+            lagBlocks = 0; lagWorst = lagBehind = 0; lagSince = t;
+        };
         while (!app.reload) {
             if (S.io.hasOutput()) {
                 while (S.io.queuedFrames() < 4800) oneBlock();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 next = std::chrono::steady_clock::now();
             } else {
+                auto t0 = std::chrono::steady_clock::now();
+                double lateMs = std::chrono::duration<double, std::milli>(t0 - next).count();
                 oneBlock();
+                lagNote(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), lateMs);
                 next += std::chrono::milliseconds(10);
                 auto now = std::chrono::steady_clock::now();
                 if (next < now - std::chrono::seconds(1)) next = now;  // fell far behind: do not race to catch up
