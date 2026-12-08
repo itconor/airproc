@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AirProc</title>
+<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
 <style>
 @font-face { font-family: 'Inter'; font-weight: 400 800; font-display: swap; src: url('/assets/inter-latin.woff2') format('woff2'); }
 :root {
@@ -162,8 +163,38 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 /* ---- look: graphite and coral ---- */
 body { background: var(--bg); }
 header { position: sticky; top: 0; z-index: 20; background: rgba(14,15,16,.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); padding: 12px 24px; }
-.product { font-weight: 800; font-size: 18px; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; }
-.product::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--acc); box-shadow: 0 0 14px rgba(255,122,69,.55); }
+.product { font-weight: 800; font-size: 19px; letter-spacing: -.025em; display: flex; align-items: center; gap: 10px; color: var(--tx); text-decoration: none; }
+.product img { width: 28px; height: 28px; border-radius: 7px; box-shadow: 0 4px 16px rgba(255,122,69,.35); }
+.product b { color: var(--acc); font-weight: 800; }
+.product:hover img { filter: brightness(1.08); }
+/* sections laid out as cards side by side */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; align-items: start; margin-top: 6px; }
+.cols.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cols.wide1 { grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr); }
+.sect { background: var(--sur2); border: 1px solid var(--bor); border-radius: 12px; padding: 4px 18px 16px; min-width: 0; }
+.sect > .sub:first-child { margin-top: 12px; }
+.sect .fform { max-width: none !important; background: transparent; border: 0; padding: 0; margin: 6px 0 10px; }
+.sect .grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+@media (max-width: 980px) { .cols, .cols.two, .cols.wide1 { grid-template-columns: 1fr; } }
+/* about */
+.about-hero { display: flex; align-items: center; gap: 18px; padding: 8px 0 18px; }
+.about-hero img { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 10px 30px rgba(255,122,69,.35); }
+.about-hero h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
+.about-hero h1 b { color: var(--acc); }
+.about-hero p { margin: 2px 0 0; color: var(--mu); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 6px 0; }
+.kv dt { color: var(--mu); }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.links { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.links a, .kv a, .foot a, .sect .note a { color: var(--acc-hi); text-decoration: none; }
+.links a:hover, .kv a:hover, .foot a:hover { text-decoration: underline; }
+.links span { color: var(--mu); }
+.credits { margin: 6px 0; padding-left: 18px; color: var(--mu); }
+.credits li { margin: 3px 0; }
+.credits b { color: var(--tx); font-weight: 600; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px 24px 28px; color: var(--mu); font-size: 12px; }
+.foot img { width: 16px; height: 16px; border-radius: 4px; opacity: .85; }
+.foot .sep { opacity: .4; }
 .status span { white-space: nowrap; }
 main { padding: 22px 24px 48px; }
 .card { border-radius: var(--r); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 12px 32px rgba(0,0,0,.28); }
@@ -408,7 +439,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
 </head>
 <body>
 <header>
-  <div class="product">AirProc</div>
+  <a class="product" id="brand" href="#about" title="About AirProc"><img src="/assets/logo-mark.svg" alt=""><span>Air<b>Proc</b></span></a>
   <select id="stationSel" title="The station this page is showing. Each station is its own processor with its own inputs, outputs, presets and settings."></select>
   <div class="status">
     <span><span class="dot" id="dot"></span><span id="conn">Connecting</span></span>
@@ -442,6 +473,14 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     <div id="panels"></div>
   </div>
 </main>
+<footer class="foot" id="foot">
+  <img src="/assets/logo-mark.svg" alt="">
+  <span id="footVer">AirProc</span><span class="sep">&middot;</span>
+  <span>Free software, GPL v3</span><span class="sep">&middot;</span>
+  <a href="https://github.com/itconor/airproc" target="_blank" rel="noopener">Source on GitHub</a><span class="sep">&middot;</span>
+  <a href="https://github.com/itconor/airproc/tree/main/docs#readme" target="_blank" rel="noopener">Documentation</a><span class="sep">&middot;</span>
+  <a href="#about" id="footAbout">About</a>
+</footer>
 
 <script>
 (function () {
@@ -1398,6 +1437,76 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     });
   }
 
+  // Each .sub heading and what follows it becomes a card; cards sit side by
+  // side on a wide window.  Anything before the first heading stays above.
+  function sections(p, cls) {
+    var kids = Array.prototype.slice.call(p.children), grid = el('div', 'cols' + (cls ? ' ' + cls : '')), cur = null;
+    kids.forEach(function (k) {
+      if (k.classList.contains('sub')) { cur = el('div', 'sect'); grid.appendChild(cur); }
+      if (cur) cur.appendChild(k);
+    });
+    if (grid.children.length) p.appendChild(grid);
+  }
+  var REPO = 'https://github.com/itconor/airproc';
+  var about = null;
+  function getAbout() {
+    if (!about) about = fetch('/api/about').then(function (r) { return r.json(); }).catch(function () { about = null; return {}; });
+    return about;
+  }
+  function ago(s) {
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? d + ' d ' + h + ' h' : h ? h + ' h ' + m + ' min' : m + ' min';
+  }
+  function aboutPage(p) {
+    var hero = el('div', 'about-hero'), img = el('img'), t = el('div'), h = el('h1');
+    img.src = '/assets/logo-mark.svg'; img.alt = '';
+    h.appendChild(document.createTextNode('Air')); h.appendChild(el('b', null, 'Proc'));
+    t.appendChild(h); t.appendChild(el('p', null, 'A broadcast audio processor for FM, DAB and streaming. Free software.'));
+    hero.appendChild(img); hero.appendChild(t); p.appendChild(hero);
+
+    p.appendChild(el('div', 'sub', 'This copy'));
+    var kv = el('dl', 'kv'); p.appendChild(kv);
+    var row = function (k, v) { kv.appendChild(el('dt', null, k)); var d = el('dd'); if (typeof v === 'string') d.textContent = v; else d.appendChild(v); kv.appendChild(d); return d; };
+    getAbout().then(function (a) {
+      if (!a.version) { row('Version', 'Not known (this server is older than the About page)'); return; }
+      row('Version', a.version);
+      if (a.commit) { var c = el('a', null, a.commit); c.href = REPO + '/commit/' + a.commit; c.target = '_blank'; c.rel = 'noopener'; row('Built from', c); }
+      else row('Built from', 'a copy without git history');
+      row('Built on', String(a.built).replace(/\s+/g, ' '));
+      row('Running on', a.platform + ', ' + a.cores + ' processor core' + (a.cores === 1 ? '' : 's'));
+      var up = row('Running for', ago(a.uptime)), t0 = Date.now() - a.uptime * 1000;
+      var tick = setInterval(function () { if (!document.body.contains(up)) { clearInterval(tick); return; } up.textContent = ago((Date.now() - t0) / 1000); }, 30000);
+      row('ffmpeg', a.ffmpeg ? 'Found: web streams, Icecast and MP3 / FLAC files work' : 'Not found: web streams, Icecast outputs and MP3 / FLAC files need it');
+    });
+
+    p.appendChild(el('div', 'sub', 'Links'));
+    var ul = el('ul', 'links');
+    [['Source code', REPO, 'everything that goes into this program'],
+     ['Documentation', REPO + '/tree/main/docs#readme', 'how to set it up and what every control does'],
+     ['Your first ten minutes', REPO + '/blob/main/docs/first-ten-minutes.md', 'two recordings and a laptop, to your first failover'],
+     ['Releases', REPO + '/releases', 'new versions and what changed'],
+     ['Report a problem', REPO + '/issues', 'or suggest something; a short recording and the time help']].forEach(function (l) {
+      var li = el('li'), a = el('a', null, l[0]); a.href = l[1]; a.target = '_blank'; a.rel = 'noopener';
+      li.appendChild(a); li.appendChild(el('span', null, ' — ' + l[2])); ul.appendChild(li);
+    });
+    p.appendChild(ul);
+
+    p.appendChild(el('div', 'sub', 'Licence'));
+    p.appendChild(el('p', 'note', 'Copyright the AirProc authors. AirProc is free software: you can use it, study it, change it and pass it on under the GNU General Public Licence, version 3 or later. It comes with no warranty. A copy of the licence is in the program folder (LICENSE.txt).'));
+    var gl = el('a', null, 'Read the GPL v3'); gl.href = 'https://www.gnu.org/licenses/gpl-3.0.html'; gl.target = '_blank'; gl.rel = 'noopener';
+    var glp = el('p', 'note'); glp.appendChild(gl); p.appendChild(glp);
+
+    p.appendChild(el('div', 'sub', 'Built with'));
+    var cr = el('ul', 'credits');
+    [['miniaudio', 'by David Reid, for the sound cards (public domain / MIT-0)'],
+     ['Inter', 'by Rasmus Andersson, the typeface on this page (SIL Open Font Licence)'],
+     ['ffmpeg', 'run as a separate program, when it is installed, for web streams, Icecast and MP3 / FLAC'],
+     ['Published methods', 'every processing stage is built from published work: ITU-R BS.1770 and BS.412, the Audio EQ Cookbook, Linkwitz-Riley crossovers and expired patents. The README lists where each one comes from, and the patent review says what was searched.']].forEach(function (c) {
+      var li = el('li'); li.appendChild(el('b', null, c[0])); li.appendChild(document.createTextNode(' ' + c[1])); cr.appendChild(li);
+    });
+    p.appendChild(cr);
+    sections(p, 'two');
+  }
   var tabs = [
     ['Overview', function (p) {
       p.appendChild(el('p', 'note', 'Audio runs left to right. Inputs are in priority order: the first one that has audio is the on-air programme, and the backup folder plays when all of them are silent. Each processing chain takes the on-air programme unless you give it an input of its own.'));
@@ -1563,8 +1672,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         };
         setTimeout(drawStations, 0);
       }
-      p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers.'));
       p.appendChild(el('div', 'sub', 'Station identity'));
+      p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers.'));
       var g = el('div', 'grid');
       g.appendChild(textField('PI code (hex)', 'rds.pi', state.rds.pi, 4));
       g.appendChild(textField('Programme type (0-31)', 'rds.pty', state.rds.pty, 2));
@@ -1584,6 +1693,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       bClr.addEventListener('click', function () { i.value = ''; fetch('/api/nowplaying?text=').then(refresh); });
       row.appendChild(i); row.appendChild(bSend); row.appendChild(bClr);
       p.appendChild(row);
+      sections(p);
     }],
     ['Microphones', micPage],
     ['Presets', function (p) {
@@ -1620,8 +1730,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     }],
     ['Events', function (p) {
       p.appendChild(el('p', 'note', 'What has happened, newest first: faults and when they cleared, changes of the on-air input, presets loaded, restarts. A fault has to last three seconds before it is written here, and an input that keeps coming and going is written once. The last 300 are kept, and they survive a restart.'));
+      p.appendChild(el('div', 'sub', 'Recent events'));
       var log = el('div', 'evlog'); log.id = 'evLog'; p.appendChild(log);
-      if (viewer()) return;
+      if (viewer()) { sections(p); return; }
       p.appendChild(el('div', 'sub', 'Alerts'));
       p.appendChild(el('p', 'note', 'AirProc can tell you when something goes wrong and when it clears. Give it a web address that takes incoming messages (a "webhook"): Slack, Microsoft Teams, Discord, ntfy and most paging and monitoring services provide one. Each alert is sent there as a short message. This uses the curl program, which Windows 10 and later, macOS and nearly every Linux already have.'));
       var g = el('div', 'fform'), url = inputOf('', 'https://...'), lv = selectOf([['1', 'Warnings and alarms'], ['2', 'Alarms only (listeners are affected)']], '1');
@@ -1638,6 +1749,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         });
       });
       row.appendChild(sv); row.appendChild(ts); g.appendChild(row); g.appendChild(msg); p.appendChild(g);
+      sections(p, 'wide1');
       fetch('/api/alerts').then(function (r) { return r.json(); }).then(function (a) { url.value = a.url || ''; lv.value = String(a.level || 1); }).catch(function () {});
     }],
     ['Access', function (p) {
@@ -1711,10 +1823,12 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
             out.addEventListener('click', function () { post('/api/logout').then(function () { location.reload(); }); });
             row3.appendChild(out); box.appendChild(row3);
           }
+          sections(box);
         });
       };
       draw();
-    }]
+    }],
+    ['About', aboutPage]
   ];
 
   function sendFile(path, buf) {
@@ -2657,6 +2771,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       schema = a[0]; state = a[1];
       if (a[2].role === 'viewer' || /[?&]viewonly\b/.test(location.search)) { role = 'viewer'; document.body.classList.add('viewer'); }   // ?viewonly shows an engineer what a view-only login sees
       buildTop(); build(); lockForViewer(); drawTop();
+      ['brand', 'footAbout'].forEach(function (id) { $(id).addEventListener('click', function (e) { e.preventDefault(); goTab('About'); window.scrollTo(0, 0); }); });
+      getAbout().then(function (ab) { if (ab.version) $('footVer').textContent = 'AirProc ' + ab.version + (ab.commit ? ' (' + ab.commit + ')' : ''); });
       pollMeters(); pollInputs(); pollEvents();
       setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000);
       setInterval(pollEvents, 5000); setInterval(pollHistory, 2000); setInterval(pollSpectrum, 200);

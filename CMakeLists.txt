@@ -57,6 +57,21 @@ endif()
 set(AIRPROC_WEB_DIR "${CMAKE_SOURCE_DIR}/web" CACHE STRING "Fallback folder for the web page")
 target_compile_definitions(airproc_app PRIVATE AIRPROC_WEB_DIR="${AIRPROC_WEB_DIR}")
 
+# The git commit, shown on the About page.  Read when CMake configures; a new
+# commit makes it configure again.  A source copy without .git gets none,
+# unless one is given with -DAIRPROC_COMMIT=abc1234 (the Docker build does).
+find_package(Git QUIET)
+if(NOT AIRPROC_COMMIT AND GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
+  execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                  OUTPUT_VARIABLE AIRPROC_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(EXISTS "${CMAKE_SOURCE_DIR}/.git/logs/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/.git/logs/HEAD")
+  endif()
+endif()
+if(AIRPROC_COMMIT)
+  target_compile_definitions(airproc_app PRIVATE AIRPROC_COMMIT="${AIRPROC_COMMIT}")
+endif()
+
 enable_testing()
 add_test(NAME selftest COMMAND airproc_selftest)
 add_test(NAME nettest COMMAND airproc_nettest)

@@ -1,3 +1,5 @@
+<p align="center"><img src="web/assets/logo-mark.svg" width="88" alt="AirProc logo"></p>
+
 # AirProc
 
 An open broadcast audio processor for FM, DAB and streaming, with a voice

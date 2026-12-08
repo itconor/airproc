@@ -12,7 +12,9 @@ FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends g++ cmake make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release -DAIRPROC_WEB_DIR=web \
+# .git is not copied in; the commit shown on the About page comes from here.
+ARG AIRPROC_COMMIT=""
+RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release -DAIRPROC_WEB_DIR=web -DAIRPROC_COMMIT="$(echo "$AIRPROC_COMMIT" | cut -c1-7)" \
  && cmake --build /build -j"$(nproc)" \
  && { /build/airproc_selftest > /build/selftest.log; rc=$?; grep -v '^ok' /build/selftest.log; exit $rc; }
 

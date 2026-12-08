@@ -13,6 +13,7 @@
 #include "auth.h"
 #include "cluster.h"
 #include "insight.h"
+#include "version.h"
 #include <chrono>
 #include <algorithm>
 #include <cstdio>
@@ -703,7 +704,7 @@ static bool localHostName(const std::string& host) {
 // with passwords in them).
 static bool viewerMay(const std::string& p, bool isPost) {
     if (isPost) return false;
-    static const char* ok[] = {"/api/mic/schema", "/api/mic/state", "/api/mic/meters", "/api/schema", "/api/state", "/api/meters", "/api/audio", "/api/inputs", "/api/history", "/api/spectrum", "/api/events", "/api/access", "/api/stations", "/api/schedule", "/api/cluster"};
+    static const char* ok[] = {"/api/mic/schema", "/api/mic/state", "/api/mic/meters", "/api/schema", "/api/state", "/api/meters", "/api/audio", "/api/inputs", "/api/history", "/api/spectrum", "/api/events", "/api/about", "/api/access", "/api/stations", "/api/schedule", "/api/cluster"};
     for (const char* o : ok) if (p == o) return true;
     return false;
 }
@@ -1235,6 +1236,28 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             int in = s == "stream" ? Engine::kInStream : s == "dab" ? Engine::kInDab : Engine::kInput;
             res.body = "{\"in\":" + insight::audioSpectrumJson(app.engine->recent(in, 2)) + ",\"out\":" + insight::audioSpectrumJson(app.engine->recent(src, 2)) + "}";
         }
+    } else if (p == "/api/about") {
+        // What this copy is, for the About page.  No paths, no addresses.
+#if defined(_WIN32)
+        const char* os = "Windows";
+#elif defined(__APPLE__)
+        const char* os = "macOS";
+#elif defined(__linux__)
+        const char* os = "Linux";
+#else
+        const char* os = "Unix";
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+        const char* arch = "ARM64";
+#elif defined(__x86_64__) || defined(_M_X64)
+        const char* arch = "x86-64";
+#else
+        const char* arch = "";
+#endif
+        res.body = std::string("{\"version\":") + jsonStr(AIRPROC_VERSION) + ",\"commit\":" + jsonStr(AIRPROC_COMMIT) + ",\"built\":" + jsonStr(__DATE__) +
+                   ",\"platform\":" + jsonStr(std::string(os) + (*arch ? std::string(" ") + arch : std::string())) + ",\"cores\":" + std::to_string(App::cores()) +
+                   ",\"uptime\":" + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - kStarted).count()) +
+                   ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") + ",\"source\":" + jsonStr(AIRPROC_SOURCE_URL) + "}";
     } else if (p == "/api/events") {
         res.body = "{\"now\":" + std::to_string(static_cast<long long>(std::time(nullptr))) + ",\"events\":" + app.events.json() + "}";
     } else if (p == "/api/alerts" && !isPost) {
@@ -2088,6 +2111,7 @@ int main(int argc, char** argv) {
         else if (a == "--open") openPage = true;
         else if (a == "--child") { app.child = true; openPage = false; }
         else if (a == "--port") port = std::atoi(val().c_str());
+        else if (a == "--version") { std::printf("AirProc %s%s%s%s\n%s\n", AIRPROC_VERSION, *AIRPROC_COMMIT ? " (" : "", AIRPROC_COMMIT, *AIRPROC_COMMIT ? ")" : "", AIRPROC_SOURCE_URL); return 0; }
         else if (a == "--bind") { bind = val(); app.fixedBind = true; }
         else if (a == "--web") app.webDir = val();
         else if (a == "--data") app.dataDir = val();
@@ -2134,6 +2158,7 @@ int main(int argc, char** argv) {
                       "\n"
                       "  --open                      open the tuning page in the browser once running\n"
                       "  --port 8740  --bind 127.0.0.1  --data <dir>  --web <dir>  --nowplaying-file <path>\n"
+                      "  --version                   print the version and exit\n"
                       "  --password-file <path>      set the page password from the first line of this file (or the\n"
                       "                              AIRPROC_PASSWORD environment variable), for containers and scripted installs");
             return 2;
@@ -2281,6 +2306,7 @@ int main(int argc, char** argv) {
         }).detach();
     }
     if (!app.child)
+    std::printf("AirProc %s%s%s%s\n", AIRPROC_VERSION, *AIRPROC_COMMIT ? " (" : "", AIRPROC_COMMIT, *AIRPROC_COMMIT ? ")" : "");
     std::printf("AirProc running.  Tuning interface: http://%s:%d/\nsettings in %s\n", bind == "0.0.0.0" ? "127.0.0.1" : bind.c_str(), port, app.dataDir.c_str());
     if (bind != "127.0.0.1") {
         std::string ip = primaryAddress();

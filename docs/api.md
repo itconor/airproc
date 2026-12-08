@@ -27,6 +27,7 @@ be done from a script or a playout system.
 
 | Request | Purpose |
 |---|---|
+| `GET /api/about` | the version, the git commit it was built from, build date, platform, processor cores, seconds running and whether ffmpeg was found; open to view-only logins |
 | `GET /api/access` | whether you are logged in and whether a password is set; once logged in also your role (`engineer` or `viewer`), network access and the address to use from elsewhere |
 | `POST /api/login` | body is the password. Sets the session cookie (a week) |
 | `POST /api/logout` | ends the session |

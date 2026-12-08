@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AirProc - log in</title>
+<link rel="icon" type="image/svg+xml" href="/assets/logo-mark.svg">
 <style>
 @font-face { font-family: 'Inter'; font-weight: 400 800; font-display: swap; src: url('/assets/inter-latin.woff2') format('woff2'); }
 :root {
@@ -14,7 +15,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--tx); font: 14px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 form { width: 340px; max-width: calc(100vw - 32px); background: var(--sur); border: 1px solid var(--bor); border-radius: var(--r); padding: 24px; }
-h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -.01em; }
+h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.025em; display: flex; align-items: center; gap: 10px; }
+h1 img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 6px 20px rgba(255,122,69,.35); }
+h1 b { color: var(--acc); }
+.foot { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: var(--mu); font-size: 12px; }
+.foot a { color: var(--acc-hi); text-decoration: none; }
 p { margin: 0 0 16px; color: var(--mu); font-size: 12.5px; }
 label { display: block; font-size: 12px; color: var(--mu); margin-bottom: 4px; }
 input { width: 100%; background: var(--well); border: 1px solid var(--bor); border-radius: 9px; padding: 9px 10px; color: inherit; font: inherit; }
@@ -27,13 +32,14 @@ button:disabled { opacity: .5; cursor: default; }
 </head>
 <body>
 <form id="f">
-  <h1>AirProc</h1>
+  <h1><img src="/assets/logo-mark.svg" alt=""><span>Air<b>Proc</b></span></h1>
   <p id="what">Log in to open the tuning page.</p>
   <label for="pw">Password</label>
   <input id="pw" type="password" autocomplete="current-password" autofocus>
   <button id="go" type="submit">Log in</button>
   <p id="msg"></p>
 </form>
+<div class="foot">Free software, GPL v3 &middot; <a href="https://github.com/itconor/airproc" target="_blank" rel="noopener">Source on GitHub</a></div>
 <script>
 (function () {
   'use strict';

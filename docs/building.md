@@ -45,6 +45,12 @@ two the MSVC build could not keep real time.
 Build packages with `-DAIRPROC_WEB_DIR=web`, so that no path from the build
 computer ends up in the program (it looks for `web` beside itself).
 
+The About page shows the version (`app/version.h`) and the git commit the
+program was built from. CMake reads the commit from `.git` when it
+configures; a build from a copy without `.git` shows none unless it is given
+with `-DAIRPROC_COMMIT=abc1234`. The Docker build takes it as a build
+argument: `docker build --build-arg AIRPROC_COMMIT=$(git rev-parse HEAD) .`
+
 | Package | Contents |
 |---|---|
 | macOS | universal `airproc` (`-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0`), `ffmpeg`, `ffmpeg-licence/`, `presets/`, `web/`, `mac/README.txt`, `LICENSE.txt`, `HTTPS.txt` (from `docs/https.md`) |
