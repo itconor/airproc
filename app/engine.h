@@ -53,6 +53,7 @@ public:
             m.speechProb[k] = last.speechProb[k]; m.speech[k] = last.speech[k];
         }
         m.mpxPowerDbr = last.mpxPowerDbr; m.mpxPowerRedDb = last.mpxPowerRedDb;
+        m.fmAudibleShare = last.fmAudibleShare; m.fmAdaptDb = last.fmAdaptDb;
         m.agcGainDb = hist_[(histPos_ + kHist - 1) % kHist].agcGainDb;
         for (int k = 0; k < airproc::kChains; ++k) m.chainAgcDb[k] = hist_[(histPos_ + kHist - 1) % kHist].chainAgcDb[k];
         cpuPct = cpu_;

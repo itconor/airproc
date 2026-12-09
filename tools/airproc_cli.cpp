@@ -133,6 +133,9 @@ int main(int argc, char** argv) {
     std::printf("Speech    detector said speech %.0f %% of the time\n", 100 * m.speechShare);
     std::printf("MPX power (BS.412) highest 60 s %+.2f dBr, last 60 s %+.2f dBr, reduction now %.1f dB\n", m.mpxPowerMaxDbr, m.mpxPowerDbr, m.mpxPowerReductionDb);
     std::printf("Clipper   final clipper touched %.2f %% of samples, composite clipper %.3f %%\n", 100 * m.clipFraction, 100 * m.compositeClipFraction);
+    std::printf("Clipper   its own distortion audible in %.1f %% of judged frames", m.fmAudiblePct);
+    if (p.clipAdapt.enabled) std::printf("; adaptive drive %+.1f dB now, %+.1f to %+.1f dB over the run", m.fmAdaptDb, m.fmAdaptMinDb, m.fmAdaptMaxDb);
+    std::printf("\n");
     {   // how much of the distortion a listener could hear (audible.h)
         const size_t settle = std::min(n / 4, size_t(48000 * 8));
         auto line = [&](const char* name, const std::vector<float>& l, const std::vector<float>& r, double fmax) {

@@ -1165,7 +1165,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
                  ",\"speech\":" + (m.speech[k] ? "true" : "false") + ",\"speechProb\":" + num(m.speechProb[k]) + "}";
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
-             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"cpu\":" + num(cpu) +
+             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
         res.body = o;
     } else if (p == "/api/audio") {

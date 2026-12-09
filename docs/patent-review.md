@@ -188,6 +188,28 @@ Rules:
   keep to the rules in the second screen above.
 - Never look at another processor's code, binaries or presets.
 
+## Third screen: adaptive clipper drive
+
+Done 9 December 2026, before it went in. Same limits as the first screen.
+
+Searched: clipper + masking / psychoacoustic + drive or threshold +
+broadcast or loudness; "clipping threshold estimator"; Telos / Omnia
+distortion-masking clipper.
+
+| Patent | What it claims | Does AirProc do it? |
+|---|---|---|
+| US 4,208,548 and US 4,241,266 (Orban, filed 1977 and 1979, expired) | Estimate, from masking in critical bands, how audible the clipper's distortion is, and set the drive into the clipper (or its threshold) from that | Yes. This is what the adaptive drive does, and why it is free to use |
+| US 12,457,449 (GN Audio, priority 16 December 2020, granted 28 October 2025, in force) | A "clipping threshold estimator": features of the input (normalised band energies from a filter bank, crest factor, flatness, MFCCs, ...) go into a regression or classification unit that outputs the clipping threshold for a processor feeding a loudspeaker driver | No. Nothing is predicted from features of the input. The clipper's actual output is compared with its actual input and the drive follows that measurement |
+
+Telos describes a psychoacoustically controlled clipper in the Omnia.9 and
+Omnia.11 brochures; no patent for it was found.
+
+Keep it that way: the adaptive drive stays a measurement of the clipper's
+own distortion fed back into its drive. Do not add a model, trained or
+hand-set, that maps features of the input (band energies, crest factor,
+flatness, MFCCs) to a drive or threshold without reading US 12,457,449's
+claims again.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped

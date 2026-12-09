@@ -69,6 +69,13 @@ void Processor::apply(const Params& p, bool first) {
     dabDrive_ = dbToLin(p.dabDriveDb);
     streamDrive_ = dbToLin(p.streamDriveDb);
     fmDrive_ = dbToLin(p.fmDriveDb);
+    if (clip_[0].delay() != clipRefDelay_) {
+        clipRefDelay_ = clip_[0].delay();
+        for (Delay& d : clipRef_) d.set(clipRefDelay_);
+    }
+    adapt_.setup(p.clipAdapt, 48000.0 / double(ClipWatch::kHop));
+    adaptTarget_ = dbToLin(adapt_.offsetDb());
+    if (first) adaptLin_ = adaptTarget_;
     if (first) { streamLim_.setup(fs, p.streamCeilingDb); dabLim_.setup(fs, p.dabCeilingDb); enc_.setup(p.mpx); }
     else       { streamLim_.setCeiling(p.streamCeilingDb); dabLim_.setCeiling(p.dabCeilingDb); enc_.update(p.mpx); }
     rds_.setPi(p.rdsPi);
@@ -181,13 +188,17 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             out.monL.push_back(0); out.monR.push_back(0);
             continue;
         }
-        double fmG = fmDrive_ * mpxCtl_.gain();
+        adaptLin_ += (adaptTarget_ - adaptLin_) * (1.0 / 2400.0);   // ~50 ms glide
+        double fmG = fmDrive_ * adaptLin_ * mpxCtl_.gain();
         upL_.clear(); upR_.clear();
         up_[0].push(float(sl * fmG), upL_);
         up_[1].push(float(sr * fmG), upR_);
         for (size_t k = 0; k < upL_.size(); ++k) {
-            float cl = clip_[0].process(pre_[0].pre(upL_[k]));
-            float cr = clip_[1].process(pre_[1].pre(upR_[k]));
+            float rl = clipRef_[0].process(upL_[k]), rr = clipRef_[1].process(upR_[k]);
+            float pl = pre_[0].pre(upL_[k]), pr = pre_[1].pre(upR_[k]);
+            watchPeak_ = std::max(watchPeak_, std::max(std::fabs(pl), std::fabs(pr)));
+            float cl = clip_[0].process(pl);
+            float cr = clip_[1].process(pr);
             float mpx = enc_.process(cl, cr, &rds_);
             pk(bm_.mpxPeak, mpx);
             if (mpxPow_.process(mpx)) {
@@ -200,6 +211,18 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
                 pk(bm_.monPeak, ml); pk(bm_.monPeak, mr);
                 loud_[kChainFm].process(ml, mr);
                 out.monL.push_back(ml); out.monR.push_back(mr);
+                bool done = watch_.push(rl, rr, ml, mr);
+                if (done && watch_.judged()) {
+                    ++watchJudged_;
+                    if (watch_.audible()) ++watchAudible_;
+                    // busy: peaks came within 3 dB of the clip level in this frame
+                    bool busy = watchPeak_ > 0.708 * p_.clip.threshold;
+                    adapt_.frame(watch_.audible(), busy);
+                    adaptTarget_ = dbToLin(adapt_.offsetDb());
+                    m_.fmAdaptMinDb = std::min(m_.fmAdaptMinDb, adapt_.offsetDb());
+                    m_.fmAdaptMaxDb = std::max(m_.fmAdaptMaxDb, adapt_.offsetDb());
+                }
+                if (done) watchPeak_ = 0;
             }
         }
     }
@@ -222,6 +245,8 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     bm_.trimDb[kChainStream] = float(trim_[1].trimDb());
     bm_.mpxPowerDbr = float(mpxPow_.dbr60());
     bm_.mpxPowerRedDb = float(mpxCtl_.reductionDb());
+    bm_.fmAudibleShare = float(adapt_.sharePct());
+    bm_.fmAdaptDb = float(adapt_.offsetDb());
     ++totalHops_;
     for (int b = 0; b < kBands; ++b) mbSum_[b] += ch_[kChainFm].mb.gainDb(b);
     if (sp_[kChainFm].speech()) ++speechHops_;
@@ -247,6 +272,8 @@ Meters Processor::meters() const {
     m.mpxPowerReductionDb = mpxCtl_.reductionDb();
     for (int b = 0; b < kBands; ++b) m.mbAvgDb[size_t(b)] = totalHops_ ? mbSum_[b] / double(totalHops_) : 0;
     m.speechShare = totalHops_ ? double(speechHops_) / double(totalHops_) : 0;
+    m.fmAudiblePct = watchJudged_ ? 100.0 * double(watchAudible_) / double(watchJudged_) : 0;
+    m.fmAdaptDb = adapt_.offsetDb();
     return m;
 }
 

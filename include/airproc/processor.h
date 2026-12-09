@@ -8,6 +8,7 @@
 #include "fm.h"
 #include "loudness.h"
 #include "classify.h"
+#include "clipwatch.h"
 #include <array>
 #include <vector>
 
@@ -42,6 +43,7 @@ struct Params {
     double preEmphasisUs = 50.0;     // 50 (Europe), 75 (Americas), 0 = off
     double fmDriveDb     = 3.0;      // gain into the final clipper
     ClipParams clip;
+    ClipAdaptParams clipAdapt;       // ride fmDriveDb so the clipper stays just under audible
     MpxParams mpx;
 
     uint16_t rdsPi = 0x1000;
@@ -76,6 +78,9 @@ struct Meters {
     double mpxPowerReductionDb = 0;
     std::array<double, kBands> mbAvgDb{{0, 0, 0, 0, 0}};   // multiband AGC: average gain of each band (FM chain)
     double speechShare = 0;          // share of the time the detector said speech (on-air programme)
+    double fmAudiblePct = 0;         // FM clipper: share of judged frames whose distortion was audible
+    double fmAdaptDb = 0;            // clipper drive offset now (adaptive drive)
+    double fmAdaptMinDb = 0, fmAdaptMaxDb = 0;   // its range so far
 };
 
 // What happened in the last process() call (used for live metering).
@@ -101,6 +106,8 @@ struct BlockMeters {
     float mpxPowerRedDb = 0;
     float speechProb[kChains] = {};
     bool  speech[kChains] = {};
+    float fmAudibleShare = 0;                    // FM clipper, audible frames over the last few seconds, %
+    float fmAdaptDb = 0;                         // adaptive clipper drive offset, dB
 };
 
 class Processor {
@@ -153,6 +160,13 @@ private:
     Resampler up_[2];
     PreEmphasis pre_[2], de_[2];
     FinalClipper clip_[2];
+    Delay clipRef_[2];                   // clipper input delayed by the clipper: the clean reference
+    int clipRefDelay_ = -1;
+    ClipWatch watch_;
+    ClipAdapt adapt_;
+    double adaptLin_ = 1, adaptTarget_ = 1;
+    long long watchJudged_ = 0, watchAudible_ = 0;
+    float watchPeak_ = 0;                // clipper input peak in the frame being judged
     MpxEncoder enc_;
     RdsEncoder rds_;
     Meters m_;

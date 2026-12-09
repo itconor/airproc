@@ -112,6 +112,7 @@ binaries have been examined.
 | Pre-emphasis | 50 / 75 us RC, sampled |
 | Final clipper, LF distortion cancel | Distortion-cancelled clipping, US 4,208,548 (1980) and US 5,168,526 (1992), both expired |
 | Final clipper, overshoot passes | Repeated clipping and filtering (Armstrong, 2002) |
+| Adaptive clipper drive | Masking-controlled clipping, US 4,208,548 (1980) and US 4,241,266 (1980), both expired; masking model of Schroeder (1979) and Johnston (1988) |
 | Stereo multiplex | Pilot-tone system (1961) |
 | Composite clipper with pilot protection | US 4,441,199 (1984, expired) |
 | RDS | IEC 62106 / EN 50067 (open standard) |

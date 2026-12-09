@@ -73,6 +73,10 @@ static std::vector<ParamDef> build() {
     num("fm.preemphasis", "Pre-emphasis (0, 50 or 75)", "FM", "us", 0, 75, 25, [](Params& p) -> double& { return p.preEmphasisUs; });
     num("fm.drive", "Clipper drive", "FM", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.fmDriveDb; });
     num("fm.lfCancel", "LF distortion cancel", "FM", "", 0, 1, 0.05, [](Params& p) -> double& { return p.clip.lfCancel; });
+    flag("fm.adapt", "Adaptive drive (hold clipper distortion just under audible)", "FM", [](Params& p) -> bool& { return p.clipAdapt.enabled; });
+    num("fm.adaptTarget", "Audible distortion allowed", "FM", "%", 0.5, 10, 0.5, [](Params& p) -> double& { return p.clipAdapt.targetPct; });
+    num("fm.adaptBoost", "Adaptive drive: most added", "FM", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxBoostDb; });
+    num("fm.adaptCut", "Adaptive drive: most taken off", "FM", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxCutDb; });
     d.push_back({"fm.iterations", "Overshoot passes", "FM", "", 0, 6, 1, false,
                  [](const Params& p) { return double(p.clip.iterations); },
                  [](Params& p, double v) { p.clip.iterations = int(v + 0.5); }});

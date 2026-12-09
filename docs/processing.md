@@ -44,6 +44,19 @@ settings to …* on each chain's page copies a chain's five bands to another.
   streaming limiters hold their ceilings in dBTP, not just sample peak.
 - **FM**: pre-emphasis (50 or 75 µs), a distortion-cancelled final clipper,
   the stereo encoder, a composite clipper that protects the pilot, and RDS.
+- **Adaptive drive** (`fm.adapt`, `fm.adaptTarget`, `fm.adaptBoost`,
+  `fm.adaptCut`): every 21 ms the distortion the final clipper added is
+  compared, critical band by critical band, with what the programme masks.
+  When it is audible in more than `fm.adaptTarget` % of the last two seconds
+  the drive into the clipper comes down (up to 1 dB/s); when it has stayed
+  well under for ten seconds and the clipper has work to do, the drive creeps
+  up (0.05 dB/s). It stays within `fm.adaptBoost` dB above and `fm.adaptCut`
+  dB below `fm.drive`. Off by default. The meters show the audible share and
+  the drive offset whether it is on or off. On five full songs with the Hit
+  Music preset and a 5 % target, the average loudness was within 0.6 LU of
+  fixed drive and the worst two-second bursts of audible distortion fell from
+  25 to 4 % (The Pogues) and from 41 to 14 % (The Waitresses). Measured, not
+  listened to.
 - **Multiplex power** (`fm.bs412`, `fm.bs412Target`): holds the 60-second
   multiplex power of ITU-R BS.412 at the target (0 dBr where it is the rule)
   by turning the level into the final clipper down.

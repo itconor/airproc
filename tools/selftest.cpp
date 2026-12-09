@@ -574,6 +574,40 @@ int main() {
         for (size_t i = 0; i < n; i += 4800) proc.process(&lo[i], &lo[i], std::min<size_t>(4800, n - i), out);
         audible::Result lin = j.judge(lo, out.streamL, settle);
         check("audible: a linear pass through the processor is clean", lin.audiblePct < 2.0, "%.1f %% of frames", lin.audiblePct);
+
+        // the live judge (clipwatch.h) on the same pairs
+        auto live = [&](const std::vector<float>& y) {
+            ClipWatch w(fs, 15000.0);
+            long jd = 0, au = 0;
+            for (size_t i = settle; i < n; ++i)
+                if (w.push(x[i], x[i], y[i], y[i]) && w.judged()) { ++jd; if (w.audible()) ++au; }
+            return jd ? 100.0 * double(au) / double(jd) : -1.0;
+        };
+        check("clip watch: identical audio is clean", live(x) == 0, "%.1f %% of frames", live(x));
+        double l3 = live(clipped(3)), l9 = live(clipped(9));
+        check("clip watch: harder clipping is more audible", l9 > l3 + 10 && l9 > 20, "3 dB %.1f %%, 9 dB %.1f %%", l3, l9);
+
+        // adaptive drive: holds still with nothing to clip, comes down when the clipper is heard
+        auto runFm = [&](bool adapt, float level, double driveDb) {
+            Params q;
+            q.fmDriveDb = driveDb;
+            q.clipAdapt.enabled = adapt;
+            Processor pq(q);
+            pq.setActive(true, false, false);
+            Output o;
+            std::vector<float> in(x);
+            for (auto& v : in) v *= level;
+            for (size_t i = 0; i < n; i += 4800) { o.clear(); pq.process(&in[i], &in[i], std::min<size_t>(4800, n - i), o); }
+            return pq.meters();
+        };
+        Meters quiet = runFm(true, 0.05f, 3.0);
+        check("adaptive drive: no rise while the clipper has nothing to do", quiet.fmAdaptMaxDb == 0 && quiet.fmAudiblePct == 0,
+              "%+.1f dB, %.1f %% audible", quiet.fmAdaptMaxDb, quiet.fmAudiblePct);
+        Meters hot = runFm(false, 1.0f, 12.0), held = runFm(true, 1.0f, 12.0);
+        check("adaptive drive: comes down when the clipper is heard", held.fmAdaptDb < -1 && held.fmAudiblePct < hot.fmAudiblePct,
+              "%+.1f dB", held.fmAdaptDb);
+        check("adaptive drive: less audible than fixed drive", held.fmAudiblePct < hot.fmAudiblePct,
+              "fixed %.1f %%, adaptive %.1f %%", hot.fmAudiblePct, held.fmAudiblePct);
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

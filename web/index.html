@@ -700,6 +700,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     setUp('loud', (ch.loudS + 40) / 40);
     V.loud.textContent = ch.loudS > -69 ? ch.loudS.toFixed(1) : '-';
     var lines = [(ch.speech ? 'Speech' : 'Music') + '  (' + Math.round(100 * ch.speechProb) + ' % voice)'];
+    if (meterChain === 'fm' && m.audible !== undefined) lines.push('Clipper distortion audible ' + m.audible.toFixed(1) + ' %' + (m.adaptOn ? '   adaptive drive ' + (m.adapt >= 0 ? '+' : '') + m.adapt.toFixed(1) + ' dB' : ''));
     if (meterChain === 'fm') lines.push('MPX power ' + (m.mpxPower > -90 ? (m.mpxPower >= 0 ? '+' : '') + m.mpxPower.toFixed(1) + ' dBr' : '-') + (m.mpxPowerRed > 0.05 ? '  held back ' + m.mpxPowerRed.toFixed(1) + ' dB' : ''));
     else lines.push('True peak ' + (ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-') + (Math.abs(ch.trim) > 0.05 ? '   loudness trim ' + (ch.trim >= 0 ? '+' : '') + ch.trim.toFixed(1) + ' dB' : ''));
     V.detail.textContent = lines.join('\n');

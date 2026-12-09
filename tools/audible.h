@@ -19,6 +19,7 @@
 // -60 dBFS are not judged.  Judged from 150 Hz up: see kLowHz.
 #pragma once
 #include "analysis.h"
+#include "airproc/masking.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -63,47 +64,18 @@ inline long findLag(const std::vector<float>& x, const std::vector<float>& y, si
     return best;
 }
 
-inline double bark(double f) { return 13.0 * std::atan(0.00076 * f) + 3.5 * std::atan((f / 7500.0) * (f / 7500.0)); }
-
-// Schroeder's spreading function, dB, dz = masked band minus masker band in Bark.
-inline double spreadDb(double dz) { return 15.81 + 7.5 * (dz + 0.474) - 17.5 * std::sqrt(1.0 + (dz + 0.474) * (dz + 0.474)); }
+inline double bark(double f) { return airproc::barkOf(f); }
+inline double spreadDb(double dz) { return airproc::schroederDb(dz); }
 
 class Judge {
 public:
     // fmax: top of the band to judge (15 kHz for FM, 16 kHz otherwise).
-    explicit Judge(double fs = 48000.0, double fmax = 16000.0) {
+    explicit Judge(double fs = 48000.0, double fmax = 16000.0) : m_(fs, kN, kLowHz, fmax) {
         win_.resize(kN);
         for (size_t i = 0; i < kN; ++i) win_[i] = 0.5 - 0.5 * std::cos(2 * analysis::kPi * double(i) / double(kN));
-        double binHz = fs / double(kN);
-        k0_ = size_t(std::ceil(kLowHz / binHz));
-        k1_ = std::min(size_t(fmax / binHz), kN / 2);
+        k0_ = m_.k0(); k1_ = m_.k1(); nb_ = m_.bands(); lo_ = m_.lowBand();
         bandOf_.assign(kN / 2 + 1, -1);
-        int nb = 0;
-        for (size_t k = k0_; k <= k1_; ++k) { bandOf_[k] = int(bark(double(k) * binHz)); nb = std::max(nb, bandOf_[k] + 1); }
-        nb_ = nb;
-        lo_ = bandOf_[k0_];
-        centreHz_.assign(size_t(nb_), 0);
-        for (int b = 0; b < nb_; ++b) {
-            size_t c = 0; double s = 0;
-            for (size_t k = k0_; k <= k1_; ++k) if (bandOf_[k] == b) { s += double(k) * binHz; ++c; }
-            centreHz_[size_t(b)] = c ? s / double(c) : 0;
-        }
-        // threshold of hearing per band, in the same units as the spectra
-        athPow_.assign(size_t(nb_), 0);
-        const double ref = double(kN) * double(kN) / 16.0;          // a full-scale sine, one bin
-        for (size_t k = k0_; k <= k1_; ++k) {
-            double f = std::max(20.0, double(k) * binHz) / 1000.0;
-            double ath = 3.64 * std::pow(f, -0.8) - 6.5 * std::exp(-0.6 * (f - 3.3) * (f - 3.3)) + 1e-3 * std::pow(f, 4);
-            athPow_[size_t(bandOf_[k])] += ref * std::pow(10.0, (ath - 96.0) / 10.0);
-        }
-        spread_.assign(size_t(nb_ * nb_), 0);
-        norm_.assign(size_t(nb_), 0);
-        for (int b = 0; b < nb_; ++b)
-            for (int j = 0; j < nb_; ++j) {
-                double v = std::pow(10.0, spreadDb(double(b - j)) / 10.0);
-                spread_[size_t(b * nb_ + j)] = v;
-                norm_[size_t(b)] += v;
-            }
+        for (size_t k = k0_; k <= k1_; ++k) bandOf_[k] = m_.band(k);
     }
 
     // x: what went in, y: what came out (same rate), skip: samples of y to ignore at the start.
@@ -131,6 +103,7 @@ public:
         std::vector<std::vector<C>> ring(kT, std::vector<C>(kN));
         std::vector<double> coh(nbin), res(nbin), cb(static_cast<size_t>(nb_)), rb(static_cast<size_t>(nb_));
         std::vector<size_t> over(static_cast<size_t>(nb_), 0);
+        std::vector<double> maskB;
         const double a = std::exp(-1.0 / kAvgFrames);
         const double ag = std::exp(-1.0);          // about one frame
         std::vector<double> ex(static_cast<size_t>(nb_), 0), ey(static_cast<size_t>(nb_), 0);
@@ -210,23 +183,15 @@ public:
             if (ctot < ref * 1e-6) continue;
             std::fill(cb.begin(), cb.end(), 0.0);
             std::fill(rb.begin(), rb.end(), 0.0);
-            double lgSum = 0, amSum = 0;
-            size_t cnt = 0;
             for (size_t k = k0_; k <= k1_; ++k) {
                 cb[size_t(bandOf_[k])] += coh[k];
                 rb[size_t(bandOf_[k])] += res[k];
-                lgSum += std::log(coh[k] + 1e-30); amSum += coh[k]; ++cnt;
             }
             // tonality from the spectral flatness of what the processor meant to send
-            double sfmDb = 10 * std::log10(std::exp(lgSum / double(cnt)) / (amSum / double(cnt)) + 1e-30);
-            double tone = std::min(1.0, sfmDb / -60.0);
+            m_.mask(cb, m_.tonality(coh), maskB);
             double worst = -99;
             for (int b = lo_; b < nb_; ++b) {
-                double sp = 0;
-                for (int j = lo_; j < nb_; ++j) sp += cb[size_t(j)] * spread_[size_t(b * nb_ + j)];
-                sp /= norm_[size_t(b)];
-                double off = tone * (14.5 + double(b)) + (1 - tone) * 5.5;
-                double mask = std::max(sp * std::pow(10.0, -off / 10.0), athPow_[size_t(b)]) + 1e-30;
+                double mask = maskB[size_t(b)];
                 double nmr = rb[size_t(b)] / mask;
                 nmrSum += nmr; ++nmrCount;
                 double d = 10 * std::log10(nmr + 1e-30);
@@ -241,7 +206,7 @@ public:
         if (nmrCount) r.nmrDb = 10 * std::log10(nmrSum / double(nmrCount) + 1e-30);
         size_t wb = size_t(lo_);
         for (int b = lo_; b < nb_; ++b) if (over[size_t(b)] > over[wb]) wb = size_t(b);
-        r.worstHz = over[wb] ? centreHz_[wb] : 0;
+        r.worstHz = over[wb] ? m_.centreHz(int(wb)) : 0;
         return r;
     }
 
@@ -271,11 +236,11 @@ private:
     static constexpr size_t kT = 7;            // input frames per prediction, centred on the aligned one
     static constexpr double kAvgFrames = 4.0;    // ~85 ms of averaging
 
+    airproc::MaskModel m_;
     std::vector<double> win_;
     size_t k0_ = 0, k1_ = 0;
     std::vector<int> bandOf_;
     int nb_ = 0, lo_ = 0;
-    std::vector<double> centreHz_, spread_, norm_, athPow_;
 };
 
 }  // namespace audible
