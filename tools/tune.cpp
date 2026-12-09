@@ -9,12 +9,17 @@
 //   - peak-to-loudness ratio, as a guard against squashing the sound flat
 //   - with --reference: tonal balance in eight bands, and the reference's own
 //     loudness, wander and peak-to-loudness ratio become the targets
-//   - on FM: how much the final clipper is working
-// It cannot hear.  The result is a starting point to listen to, not a verdict.
+//   - audible distortion: the output judged against the input under the
+//     masking of the programme (audible.h), held under --max-audible
+// With --loudest there is no loudness target: it makes the chain as loud as
+// it can go while the distortion stays inaudible.
+// The masking model is a model, not an ear.  Listen before putting it on air.
 #include "airproc/params.h"
 #include "airproc/processor.h"
 #include "analysis.h"
+#include "audible.h"
 #include "wav.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -27,11 +32,13 @@ static void usage() {
         "airproc-tune <audio.wav> [more.wav ...] --out <new.preset> [options]\n"
         "  --chain stream|dab|fm   which chain to tune (default stream)\n"
         "  --loudness <LUFS>       programme loudness to aim for (FM: of the receiver output)\n"
+        "  --loudest               as loud as it will go with the distortion still inaudible\n"
+        "  --max-audible <pct>     share of frames allowed audible distortion, in the worst file (default 2)\n"
         "  --reference <file.wav>  a recording whose loudness, density and tonal balance to aim for\n"
         "  --start <file.preset>   settings to start from (default: the built-in ones)\n"
         "  --seconds <n>           how much audio to use, spread over the files (default 90)\n"
         "  --tries <n>             how many trial runs (default 160)\n"
-        "Give --loudness, --reference or both.  Audio: WAV, any rate, music typical of the station.");
+        "Give --loudness, --loudest, --reference or a mix.  Audio: WAV, any rate, music typical of the station.");
 }
 
 static bool loadWav48(const std::string& path, std::vector<float>& l, std::vector<float>& r) {
@@ -64,6 +71,9 @@ struct Measure {
     double plr = 0;             // true peak minus loudness, dB
     double band[8] = {};        // level of each band relative to the whole, dB
     double clip = 0;            // FM: share of samples the final clipper touched
+    double audible = 0;         // share of frames with audible distortion, %: the worst file's
+    std::string worstFile;      // the file it was
+    double nmr = -99;           // mean residue-to-mask ratio, dB
 };
 
 static const double kEdges[9] = {40, 120, 250, 500, 1000, 2000, 4000, 8000, 15000};
@@ -93,7 +103,8 @@ static Measure measure(const std::vector<float>& l, const std::vector<float>& r,
 }
 
 struct Goal {
-    bool haveLoudness = false, haveRef = false;
+    bool haveLoudness = false, haveRef = false, loudest = false;
+    double maxAudible = 2.0;
     double loudness = -16;
     Measure ref;
 };
@@ -101,21 +112,29 @@ struct Goal {
 // Lower is better.  Each part is in rough decibels so the weights can be read.
 static double score(const Measure& m, const Goal& g, int chain, std::string* why = nullptr) {
     double target = g.haveLoudness ? g.loudness : g.ref.loudness;
-    double eLoud = std::fabs(m.loudness - target);
+    // --loudest: every LU louder is worth as much as a LU nearer a target
+    double eLoud = g.loudest ? -m.loudness : std::fabs(m.loudness - target);
     double eWander = g.haveRef ? std::fabs(m.wander - g.ref.wander) : std::max(0.0, m.wander - 1.0);
     // Without a reference the peak-to-loudness ratio only has a floor: under it the sound is being flattened.
     double floorPlr = chain == kChainFm ? 7.0 : 8.0;
     double ePlr = g.haveRef ? std::fabs(m.plr - g.ref.plr) : std::max(0.0, floorPlr - m.plr);
     double eTone = 0;
     if (g.haveRef) { for (int b = 0; b < 8; ++b) eTone += std::fabs(m.band[b] - g.ref.band[b]); eTone /= 8; }
-    double eClip = chain == kChainFm ? std::max(0.0, 100 * m.clip - 3.0) : 0;       // more than 3 % of samples clipped
-    double s = 2.0 * eLoud + 1.0 * eWander + 1.0 * ePlr + 1.5 * eTone + 1.0 * eClip;
+    // Audible distortion over the limit: half a dB of score per percent of
+    // frames.  This replaces the old "clipper on more than 3 % of samples"
+    // rule, which could not tell a dense record that hides clipping from a
+    // sparse one that shows it (at the same drive the clipper worked half as
+    // hard on a jazz trio as on a pop record and was four times as audible).
+    double eAud = 0.5 * std::max(0.0, m.audible - g.maxAudible);
+    double s = 2.0 * eLoud + 1.0 * eWander + 1.0 * ePlr + 1.5 * eTone + eAud;
     if (why) {
         char b[200];
         std::snprintf(b, sizeof b, "loudness %.1f (off by %.1f), wander %.1f LU, peak-to-loudness %.1f dB%s", m.loudness, eLoud, m.wander, m.plr, g.haveRef ? "" : "");
         *why = b;
         if (g.haveRef) { std::snprintf(b, sizeof b, ", tone off by %.1f dB on average", eTone); *why += b; }
         if (chain == kChainFm) { std::snprintf(b, sizeof b, ", clipper on %.1f %% of samples", 100 * m.clip); *why += b; }
+        std::snprintf(b, sizeof b, ", distortion audible in %.1f %% of frames at worst (residue-to-mask %.1f dB)", m.audible, m.nmr); *why += b;
+        if (!m.worstFile.empty()) *why += " in " + m.worstFile.substr(m.worstFile.find_last_of('/') + 1);
     }
     return s;
 }
@@ -133,6 +152,8 @@ int main(int argc, char** argv) {
         else if (a == "--chain") chainName = val();
         else if (a == "--loudness") { goal.loudness = std::atof(val().c_str()); goal.haveLoudness = true; }
         else if (a == "--reference") refPath = val();
+        else if (a == "--loudest") goal.loudest = true;
+        else if (a == "--max-audible") goal.maxAudible = std::atof(val().c_str());
         else if (a == "--start") startPath = val();
         else if (a == "--seconds") seconds = std::atof(val().c_str());
         else if (a == "--tries") tries = std::atoi(val().c_str());
@@ -140,16 +161,18 @@ int main(int argc, char** argv) {
         else files.push_back(a);
     }
     int chain = chainName == "fm" ? kChainFm : chainName == "dab" ? kChainDab : chainName == "stream" ? kChainStream : -1;
-    if (files.empty() || outPath.empty() || chain < 0 || (!goal.haveLoudness && refPath.empty())) { usage(); return 2; }
+    if (files.empty() || outPath.empty() || chain < 0 || (!goal.haveLoudness && !goal.loudest && refPath.empty())) { usage(); return 2; }
     const std::string ck = chainName + ".";
 
     // Test audio: equal slices from the middle of each file.
     std::vector<float> L, R;
+    std::vector<size_t> sliceAt;                            // where each file's slice starts
     double each = std::max(10.0, seconds / double(files.size()));
     for (const std::string& f : files) {
         std::vector<float> l, r;
         if (!loadWav48(f, l, r)) return 1;
         size_t want = std::min(l.size(), size_t(each * 48000)), from = (l.size() - want) / 2;
+        sliceAt.push_back(L.size());
         L.insert(L.end(), l.begin() + long(from), l.begin() + long(from + want));
         R.insert(R.end(), r.begin() + long(from), r.begin() + long(from + want));
     }
@@ -212,6 +235,7 @@ int main(int argc, char** argv) {
     };
 
     int runs = 0;
+    const audible::Judge judge(48000.0, chain == kChainFm ? 15000.0 : 16000.0);
     auto evaluate = [&](const Params& p, Measure* mo = nullptr) {
         Processor proc(p);
         proc.setActive(chain == kChainFm, chain == kChainDab, chain == kChainStream);
@@ -222,6 +246,21 @@ int main(int argc, char** argv) {
         const std::vector<float>& orr = chain == kChainFm ? out.monR : chain == kChainDab ? out.dabR : out.streamR;
         Measure m = measure(ol, orr, skip);
         m.clip = proc.meters().clipFraction;
+        // Judged file by file, and the worst file counts: a listener hears
+        // the song that breaks up, not the average.  The first tuned preset
+        // held the average at 2 % while one record went to 8 %.
+        std::vector<std::pair<size_t, bool>> fr;
+        audible::Result ar = judge.judgeStereo(L, R, ol, orr, skip, &fr);
+        m.nmr = ar.nmrDb;
+        std::vector<double> hit(files.size(), 0), all(files.size(), 0);
+        for (const auto& f : fr) {
+            size_t at = f.first >= size_t(ar.lag) ? f.first - size_t(ar.lag) : 0;     // back to input time
+            size_t k = size_t(std::upper_bound(sliceAt.begin(), sliceAt.end(), at) - sliceAt.begin()) - 1;
+            all[k] += 1; hit[k] += f.second;
+        }
+        m.audible = 0;
+        for (size_t k = 0; k < files.size(); ++k)
+            if (all[k] >= 50 && 100 * hit[k] / all[k] >= m.audible) { m.audible = 100 * hit[k] / all[k]; m.worstFile = files[k]; }
         if (mo) *mo = m;
         ++runs;
         return score(m, goal, chain);
@@ -262,7 +301,7 @@ int main(int argc, char** argv) {
     // The loudness hold goes back the way the starting settings had it, aimed at what was asked for.
     Params start;
     if (!startPath.empty()) { std::ifstream f(startPath, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); loadText(start, ss.str()); }
-    double target = goal.haveLoudness ? goal.loudness : goal.ref.loudness;
+    double target = goal.haveLoudness ? goal.loudness : goal.haveRef ? goal.ref.loudness : bm.loudness;
     if (chain == kChainStream) { best.streamLoud.enabled = start.streamLoud.enabled; best.streamLoud.targetLufs = std::clamp(target, -30.0, -9.0); }
     if (chain == kChainDab) { best.dabLoud.enabled = start.dabLoud.enabled; best.dabLoud.targetLufs = std::clamp(target, -30.0, -9.0); }
     if (chain == kChainFm) best.mpxPower.enabled = start.mpxPower.enabled;

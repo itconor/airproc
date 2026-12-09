@@ -3,6 +3,7 @@
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
 #include "analysis.h"
+#include "audible.h"
 #include <cstdio>
 #include <random>
 
@@ -526,6 +527,53 @@ int main() {
             loadMicPreset(v, "gate.range=22\nlead=0\n");
             check("mic: a voice preset leaves the desk set-up alone", v.lead && v.gateRangeDb == 22 && bad == 0, "%.0f factory presets with a bad line", double(bad));
         }
+    }
+
+    {   // audible distortion judge (audible.h), on a music-like test signal
+        std::mt19937 rng(7);
+        std::normal_distribution<double> nd;
+        const double fs = 48000;
+        const size_t n = size_t(fs * 30);
+        std::vector<float> x(n);
+        double nz = 0, env = 0;
+        for (size_t i = 0; i < n; ++i) {
+            double t = double(i) / fs;
+            double chord = 0;
+            const double notes[4] = {220.0, 277.2, 329.6, 440.0};
+            for (int k = 0; k < 4; ++k)
+                for (int h = 1; h <= 6; ++h) chord += std::sin(2 * kPi * notes[k] * h * t * (1 + 0.002 * std::sin(t))) / (h * h);
+            nz = 0.97 * nz + 0.03 * nd(rng);
+            env = 0.5 + 0.4 * std::sin(2 * kPi * 0.7 * t);
+            x[i] = float(0.08 * env * chord + 0.05 * nz);
+        }
+        double pk = analysis::peak(x);
+        auto clipped = [&](double db) {
+            std::vector<float> y(x);
+            float lim = float(pk * std::pow(10.0, -db / 20.0));
+            for (auto& v : y) v = std::clamp(v, -lim, lim);
+            return y;
+        };
+        audible::Judge j(fs, 16000.0);
+        const size_t settle = size_t(fs * 2);
+        audible::Result same = j.judge(x, x, settle);
+        check("audible: identical audio is clean", same.audiblePct == 0, "%.1f %% of frames", same.audiblePct);
+        std::vector<float> ride(n + 300, 0.f);
+        for (size_t i = 0; i < n; ++i) ride[i + 300] = x[i] * float(0.5 + 0.3 * std::sin(2 * kPi * 0.5 * double(i) / fs));
+        audible::Result r = j.judge(x, ride, settle);
+        check("audible: delay and gain riding are not distortion", r.audiblePct < 0.5 && r.lag == 300, "%.1f %%, delay %.0f", r.audiblePct, double(r.lag));
+        double a3 = j.judge(x, clipped(3), settle).audiblePct, a9 = j.judge(x, clipped(9), settle).audiblePct;
+        check("audible: harder clipping is more audible", a9 > a3 + 10 && a9 > 20, "3 dB %.1f %%, 9 dB %.1f %%", a3, a9);
+        // the processor with nothing moving (no AGC, level far under every threshold) is linear
+        Params p;
+        p.agc.enabled = false;
+        p.mbagc.enabled = false;
+        Processor proc(p);
+        Output out;
+        std::vector<float> lo(x);
+        for (auto& v : lo) v *= 0.05f;
+        for (size_t i = 0; i < n; i += 4800) proc.process(&lo[i], &lo[i], std::min<size_t>(4800, n - i), out);
+        audible::Result lin = j.judge(lo, out.streamL, settle);
+        check("audible: a linear pass through the processor is clean", lin.audiblePct < 2.0, "%.1f %% of frames", lin.audiblePct);
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");
