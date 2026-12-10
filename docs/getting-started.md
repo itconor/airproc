@@ -81,7 +81,8 @@ signals in the browser. **Undo** and **Revert** take back changes.
 | Monitor | Loudness and gain reduction over the last hour, the spectrum now |
 | Input & AGC | High-pass filter, phase rotator, AGC and multiband AGC, shared by all three chains |
 | FM, DAB, Streaming | One page per chain in signal order: source, five bands, output stage, outputs |
-| Station | RDS name and text, now playing, the stations on this program and the servers in its group |
+| Station | RDS name and text, now playing, the stations on this program |
+| Network | The AES67 and Livewire network settings and PTP clock, and the servers in this program's group |
 | Microphones | The four-channel voice processor |
 | Presets | Presets, the schedule, export and import |
 | Events | What went wrong and when it cleared; where alerts go |

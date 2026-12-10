@@ -382,7 +382,7 @@ canvas.graph { display: block; width: 100%; background: var(--well); border: 1px
 .dot.on::before { content: "\2713"; }
 
 /* view only */
-body.viewer .tabs button[data-tab=Presets] { display: none; }
+body.viewer .tabs button[data-tab=Presets], body.viewer .tabs button[data-tab=Network] { display: none; }
 body.viewer .panel :disabled { opacity: .6; cursor: default; }
 
 /* phones and narrow windows */
@@ -1284,14 +1284,49 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     if (viewer()) return Promise.resolve();
     return fetch('/api/io').then(jsonOf).then(function (d) { if (!d.inputs) return; MIC.io = d; micConn(); }).catch(function () {});
   }
+  // The whole set-up from a fresh GET /api/io, as POST /api/io takes it.
+  function ioBody(d) {
+    return d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
+      .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
+      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
+  }
+  // The Network tab's audio network settings.  Saved on their own: the rest of
+  // the set-up is read fresh and sent back as it is.
+  var netMsg = '';
+  function drawNet() {
+    var box = $('netBox'); if (!box || viewer()) return;
+    if (box.contains(document.activeElement)) return;
+    fetch('/api/io').then(jsonOf).then(function (d) {
+      if (!d.inputs) return;
+      box.textContent = '';
+      var g = el('div', 'grid'), acts = el('div', 'saverow');
+      var nif = selectOf(ifaceOptions(d), d.netInterface || ''), ttl = inputOf(d.netTtl, '', 'number'), nbuf = inputOf(d.netBuffer || 150, '', 'number');
+      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], d.ptp ? '1' : '0'), dom = inputOf(d.ptpDomain, '', 'number');
+      [field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
+      var save = el('button', 'btn', 'Save'), msg = el('span', 'note', netMsg);
+      save.addEventListener('click', function () {
+        var v = { netInterface: nif.value.trim(), netTtl: parseInt(ttl.value, 10) || 16, netBuffer: Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)), ptp: ptp.value === '1', ptpDomain: parseInt(dom.value, 10) || 0 };
+        save.disabled = true;
+        fetch('/api/io').then(jsonOf).then(function (cur) {
+          if (cur.busy) return { ok: false, error: 'inputs and outputs are restarting; try again in a moment' };
+          Object.keys(v).forEach(function (k) { cur[k] = v[k]; });
+          return post('/api/io', ioBody(cur));
+        }).then(function (r) {
+          netMsg = r.ok ? 'Saved. Inputs and outputs are restarting.' : 'Not saved: ' + (r.error || 'the processor refused it') + '.';
+          if (r.ok && SU) Object.keys(v).forEach(function (k) { SU[k] = v[k]; });   // an open set-up draft must not put the old values back
+          document.activeElement.blur(); drawNet();
+          setTimeout(function () { netMsg = ''; drawNet(); if (!editing) loadSetup(); }, 2500);
+        }).catch(function () { netMsg = 'Could not reach the processor.'; save.disabled = false; msg.textContent = netMsg; });
+      });
+      acts.appendChild(save); acts.appendChild(msg);
+      box.appendChild(g); box.appendChild(acts);
+    }).catch(function () {});
+  }
   function micApplyIo(change) {
     return fetch('/api/io').then(jsonOf).then(function (d) {
       if (d.busy) { MIC.msg = 'Inputs and outputs are restarting; try again in a moment.'; micConn(); return; }
       change(d);
-      var body = d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
-        .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
-        .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
-      return post('/api/io', body).then(function (r) {
+      return post('/api/io', ioBody(d)).then(function (r) {
         MIC.msg = r.ok ? 'Applied. Inputs and outputs are restarting.' : 'Not applied: ' + (r.error || 'the processor refused it') + '.';
         if (r.ok) MIC.form = null;
         micConn();
@@ -1602,75 +1637,6 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         });
         srow.appendChild(sn); srow.appendChild(wh); srow.appendChild(sb); p.appendChild(srow);
 
-        // ---- other servers ----
-        p.appendChild(el('div', 'sub', 'Servers'));
-        p.appendChild(el('p', 'note', 'Several computers running AirProc on one network can work as one group. Their stations all show on this page, a new station can be put on any of them, and when one stops answering the others run its stations from the copy of its settings they keep. Give every server the same group key and the addresses of the others.'));
-        var gb = el('div', 'fform'); gb.id = 'groupBox'; p.appendChild(gb);
-        var drawn = '';
-        window.drawGroup = function (cl) {
-          if (!document.body.contains(gb) || cl.ok === undefined) return;
-          var sig = JSON.stringify([cl.name, cl.keySet, cl.network, cl.failover, cl.failAfter, cl.witness, cl.problem, (cl.peers || []).map(function (x) { return [x.addr, x.name, x.alive, x.error, x.copies]; })]);
-          if (sig === drawn || gb.contains(document.activeElement)) return;
-          drawn = sig;
-          gb.textContent = '';
-          var save = function (body) { return post('/api/cluster', body).then(function (r) { if (!r.ok) alert(r.error || 'Could not save.'); drawn = ''; drawStations(); return r; }); };
-          var addrs = (cl.peers || []).map(function (x) { return x.addr; });
-          var line = function (label) { var r = el('div', 'grow'); r.appendChild(el('label', null, label)); gb.appendChild(r); return r; };
-
-          var r1 = line('This server is called'), nm = el('input'); nm.value = cl.name; nm.maxLength = 40;
-          nm.addEventListener('change', function () { save('name=' + nm.value); });
-          r1.appendChild(nm);
-
-          var r2 = line('Group key'), kin = el('input'), kuse = el('button', 'btn ghost sm', 'Use this key'), knew = el('button', 'btn ghost sm', 'Make a new key');
-          kin.type = 'password'; kin.autocomplete = 'off'; kin.placeholder = cl.keySet ? 'A key is set. Paste another to change it.' : 'Paste the key from another server';
-          kuse.addEventListener('click', function () { if (kin.value.trim()) save('key=' + kin.value.trim()); else kin.focus(); });
-          knew.addEventListener('click', function () {
-            if (cl.keySet && !confirm('Make a new key? The other servers stop working with this one until they are given the new key too.')) return;
-            save('newkey=1').then(function (r) {
-              if (!r.newKey) return;
-              var show = el('div', 'keyshow');
-              show.appendChild(el('p', 'note', 'The new key. Copy it now and paste it on each of the other servers; it is not shown again.'));
-              var kv = el('input'); kv.readOnly = true; kv.value = r.newKey; show.appendChild(kv);
-              setTimeout(function () { gb.insertBefore(show, gb.children[2] || null); kv.focus(); kv.select(); }, 300);
-            });
-          });
-          r2.appendChild(kin); r2.appendChild(kuse); r2.appendChild(knew);
-          if (!cl.network) gb.appendChild(el('p', 'note warn', 'This server only answers on this computer. The others cannot reach it until access from the network is switched on (Access, at the top of the page).'));
-          if (cl.problem) gb.appendChild(el('p', 'note warn', cl.problem));
-
-          var list = el('div', 'plist');
-          (cl.peers || []).forEach(function (x, i) {
-            var row = el('div', 'item'), acts = el('span', 'acts');
-            var who = el('span'); who.appendChild(el('b', null, x.name || x.addr)); who.appendChild(el('span', 'mut', ' ' + x.addr));
-            row.appendChild(who);
-            acts.appendChild(el('span', 'chip' + (x.alive ? ' okc' : ' mod'), x.alive ? 'Answering' + (cl.failover ? ', ' + x.copies + ' of its stations copied here' : '') : (x.error || 'Not answering')));
-            var rm = el('button', 'btn ghost sm', 'Take out');
-            rm.addEventListener('click', function () {
-              if (!confirm('Take "' + (x.name || x.addr) + '" out of this server\'s list? Its stations no longer show here and are no longer taken over. Take this server out of its list too.')) return;
-              if (SERVER === i) { sessionStorage.setItem('airprocServer', '-1'); sessionStorage.setItem('airprocStation', '1'); }
-              save('peers=' + addrs.filter(function (a) { return a !== x.addr; }).join(',')).then(function () { if (SERVER >= i) pickStation(1); });
-            });
-            acts.appendChild(rm); row.appendChild(acts); list.appendChild(row);
-          });
-          gb.appendChild(list);
-          var r3 = el('div', 'saverow'), ain = el('input'), abtn = el('button', 'btn', 'Add a server');
-          ain.placeholder = 'Address of another server, such as 192.168.0.21:8740';
-          abtn.addEventListener('click', function () { if (!ain.value.trim()) { ain.focus(); return; } save('peers=' + addrs.concat([ain.value.trim()]).join(',')); });
-          r3.appendChild(ain); r3.appendChild(abtn); gb.appendChild(r3);
-
-          gb.appendChild(el('div', 'sub', 'When a server stops answering'));
-          var fo = el('label', 'chk'), fc = el('input'); fc.type = 'checkbox'; fc.checked = cl.failover;
-          fc.addEventListener('change', function () { save('failover=' + (fc.checked ? '1' : '0')); });
-          fo.appendChild(fc); fo.appendChild(document.createTextNode(' Run its stations on the servers that are left, and stop them there when it is back'));
-          gb.appendChild(fo);
-          var r4 = line('Wait this many seconds first'), fa = el('input'); fa.type = 'number'; fa.min = 5; fa.max = 600; fa.value = cl.failAfter;
-          fa.addEventListener('change', function () { save('failAfter=' + fa.value); });
-          r4.appendChild(fa);
-          var r5 = line('With two servers: an address that must answer first'), wi = el('input'); wi.value = cl.witness; wi.placeholder = 'such as the router, 192.168.0.1:80 (empty = do not check)';
-          wi.addEventListener('change', function () { save('witness=' + wi.value.trim()); });
-          r5.appendChild(wi);
-          gb.appendChild(el('p', 'note', 'A station taken over starts from the last copy of its settings (copied about every 20 seconds) after a few seconds of silence. It can only pick up inputs and outputs that reach it over the network (AES67, Livewire, web streams, Icecast); a sound card stays with the computer it is in. Changes made to it while it runs elsewhere are not copied back. With three or more servers a server only takes over while it can see more than half the group, so one that has lost its own network does nothing. With two there is no such vote: give an address to check, or a broken link between the two would have both run the same stations. The servers\' clocks must agree to within 30 seconds.'));
-        };
         setTimeout(drawStations, 0);
       }
       p.appendChild(el('div', 'sub', 'Station identity'));
@@ -1695,6 +1661,86 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       row.appendChild(i); row.appendChild(bSend); row.appendChild(bClr);
       p.appendChild(row);
       sections(p);
+    }],
+    ['Network', function (p) {
+      if (viewer()) return;
+      p.appendChild(el('div', 'sub', 'Audio network'));
+      p.appendChild(el('p', 'note', 'For the AES67 and Livewire inputs and outputs of this station. Saving restarts its inputs and outputs: the audio stops for about a second.'));
+      var nb = el('div', 'fform'); nb.id = 'netBox'; p.appendChild(nb);
+      var pt = el('p', 'note'); pt.id = 'netPtp'; p.appendChild(pt);
+      // ---- other servers ----
+      p.appendChild(el('div', 'sub', 'Servers'));
+      p.appendChild(el('p', 'note', 'Several computers running AirProc on one network can work as one group. Their stations all show on this page, a new station can be put on any of them, and when one stops answering the others run its stations from the copy of its settings they keep. Give every server the same group key and the addresses of the others.'));
+      var gb = el('div', 'fform'); gb.id = 'groupBox'; p.appendChild(gb);
+      var drawn = '';
+      window.drawGroup = function (cl) {
+        if (!document.body.contains(gb) || cl.ok === undefined) return;
+        var sig = JSON.stringify([cl.name, cl.keySet, cl.network, cl.failover, cl.failAfter, cl.witness, cl.problem, (cl.peers || []).map(function (x) { return [x.addr, x.name, x.alive, x.error, x.copies]; })]);
+        if (sig === drawn || gb.contains(document.activeElement)) return;
+        drawn = sig;
+        gb.textContent = '';
+        var save = function (body) { return post('/api/cluster', body).then(function (r) { if (!r.ok) alert(r.error || 'Could not save.'); drawn = ''; drawStations(); return r; }); };
+        var addrs = (cl.peers || []).map(function (x) { return x.addr; });
+        var line = function (label) { var r = el('div', 'grow'); r.appendChild(el('label', null, label)); gb.appendChild(r); return r; };
+
+        var r1 = line('This server is called'), nm = el('input'); nm.value = cl.name; nm.maxLength = 40;
+        nm.addEventListener('change', function () { save('name=' + nm.value); });
+        r1.appendChild(nm);
+
+        var r2 = line('Group key'), kin = el('input'), kuse = el('button', 'btn ghost sm', 'Use this key'), knew = el('button', 'btn ghost sm', 'Make a new key');
+        kin.type = 'password'; kin.autocomplete = 'off'; kin.placeholder = cl.keySet ? 'A key is set. Paste another to change it.' : 'Paste the key from another server';
+        kuse.addEventListener('click', function () { if (kin.value.trim()) save('key=' + kin.value.trim()); else kin.focus(); });
+        knew.addEventListener('click', function () {
+          if (cl.keySet && !confirm('Make a new key? The other servers stop working with this one until they are given the new key too.')) return;
+          save('newkey=1').then(function (r) {
+            if (!r.newKey) return;
+            var show = el('div', 'keyshow');
+            show.appendChild(el('p', 'note', 'The new key. Copy it now and paste it on each of the other servers; it is not shown again.'));
+            var kv = el('input'); kv.readOnly = true; kv.value = r.newKey; show.appendChild(kv);
+            setTimeout(function () { gb.insertBefore(show, gb.children[2] || null); kv.focus(); kv.select(); }, 300);
+          });
+        });
+        r2.appendChild(kin); r2.appendChild(kuse); r2.appendChild(knew);
+        if (!cl.network) gb.appendChild(el('p', 'note warn', 'This server only answers on this computer. The others cannot reach it until access from the network is switched on (on the Access tab).'));
+        if (cl.problem) gb.appendChild(el('p', 'note warn', cl.problem));
+
+        var list = el('div', 'plist');
+        (cl.peers || []).forEach(function (x, i) {
+          var row = el('div', 'item'), acts = el('span', 'acts');
+          var who = el('span'); who.appendChild(el('b', null, x.name || x.addr)); who.appendChild(el('span', 'mut', ' ' + x.addr));
+          row.appendChild(who);
+          acts.appendChild(el('span', 'chip' + (x.alive ? ' okc' : ' mod'), x.alive ? 'Answering' + (cl.failover ? ', ' + x.copies + ' of its stations copied here' : '') : (x.error || 'Not answering')));
+          var rm = el('button', 'btn ghost sm', 'Take out');
+          rm.addEventListener('click', function () {
+            if (!confirm('Take "' + (x.name || x.addr) + '" out of this server\'s list? Its stations no longer show here and are no longer taken over. Take this server out of its list too.')) return;
+            if (SERVER === i) { sessionStorage.setItem('airprocServer', '-1'); sessionStorage.setItem('airprocStation', '1'); }
+            save('peers=' + addrs.filter(function (a) { return a !== x.addr; }).join(',')).then(function () { if (SERVER >= i) pickStation(1); });
+          });
+          acts.appendChild(rm); row.appendChild(acts); list.appendChild(row);
+        });
+        gb.appendChild(list);
+        var r3 = el('div', 'saverow'), ain = el('input'), abtn = el('button', 'btn', 'Add a server');
+        ain.placeholder = 'Address of another server, such as 192.168.0.21:8740';
+        abtn.addEventListener('click', function () { if (!ain.value.trim()) { ain.focus(); return; } save('peers=' + addrs.concat([ain.value.trim()]).join(',')); });
+        r3.appendChild(ain); r3.appendChild(abtn); gb.appendChild(r3);
+
+        gb.appendChild(el('div', 'sub', 'When a server stops answering'));
+        var fo = el('label', 'chk'), fc = el('input'); fc.type = 'checkbox'; fc.checked = cl.failover;
+        fc.addEventListener('change', function () { save('failover=' + (fc.checked ? '1' : '0')); });
+        fo.appendChild(fc); fo.appendChild(document.createTextNode(' Run its stations on the servers that are left, and stop them there when it is back'));
+        gb.appendChild(fo);
+        var r4 = line('Wait this many seconds first'), fa = el('input'); fa.type = 'number'; fa.min = 5; fa.max = 600; fa.value = cl.failAfter;
+        fa.addEventListener('change', function () { save('failAfter=' + fa.value); });
+        r4.appendChild(fa);
+        var r5 = line('With two servers: an address that must answer first'), wi = el('input'); wi.value = cl.witness; wi.placeholder = 'such as the router, 192.168.0.1:80 (empty = do not check)';
+        wi.addEventListener('change', function () { save('witness=' + wi.value.trim()); });
+        r5.appendChild(wi);
+        gb.appendChild(el('p', 'note', 'A station taken over starts from the last copy of its settings (copied about every 20 seconds) after a few seconds of silence. It can only pick up inputs and outputs that reach it over the network (AES67, Livewire, web streams, Icecast); a sound card stays with the computer it is in. Changes made to it while it runs elsewhere are not copied back. With three or more servers a server only takes over while it can see more than half the group, so one that has lost its own network does nothing. With two there is no such vote: give an address to check, or a broken link between the two would have both run the same stations. The servers\' clocks must agree to within 30 seconds.'));
+      };
+      p.appendChild(el('div', 'sub', 'Access to this page'));
+      p.appendChild(el('p', 'note', 'Whether other computers on the network can open this page, and the passwords for it, are set on the Access tab.'));
+      sections(p);
+      setTimeout(drawNet, 0);
     }],
     ['Microphones', micPage],
     ['Presets', function (p) {
@@ -1960,7 +2006,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       bar.appendChild(el('span', 'note', suMsg || 'Which input feeds each processing chain can be changed here at any time. Adding or removing inputs and outputs is done under Change set-up.'));
       return;
     }
-    var go = el('button', 'btn', 'Apply changes'), undo = el('button', 'btn ghost', 'Discard'), net = el('button', 'btn ghost', 'Backup folder and network');
+    var go = el('button', 'btn', 'Apply changes'), undo = el('button', 'btn ghost', 'Discard'), net = el('button', 'btn ghost', 'Backup folder');
     go.addEventListener('click', applySetup);
     undo.addEventListener('click', function () { editing = false; form = null; suMsg = ''; SU = null; drawForm(); loadSetup(); });
     net.addEventListener('click', function () { form = { type: 'net' }; drawForm(); });
@@ -2145,8 +2191,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       if (document.activeElement !== rc.sel) rc.sel.value = String(ch.set);
       ch.outs.forEach(function (x, i) { fill(rc.outs[i], x, x.tag); rc.outs[i].box.className = 'node' + (x.cls === 'ok' && x.level > -60 ? ' live' : ''); });
     });
-    var pt = $('flowPtp');
-    if (pt) pt.textContent = m.ptp ? 'PTP clock: ' + (m.ptp.locked ? 'locked to grandmaster ' + m.ptp.grandmaster + ' (domain ' + m.ptp.domain + ', ' + (m.ptp.ppm >= 0 ? '+' : '') + m.ptp.ppm.toFixed(1) + ' ppm, jitter ' + m.ptp.jitterUs.toFixed(0) + ' µs)' : m.ptp.held ? 'grandmaster lost, holding the last rate' : 'waiting for a grandmaster in domain ' + m.ptp.domain) : '';
+    var ptpText = m.ptp ? 'PTP clock: ' + (m.ptp.locked ? 'locked to grandmaster ' + m.ptp.grandmaster + ' (domain ' + m.ptp.domain + ', ' + (m.ptp.ppm >= 0 ? '+' : '') + m.ptp.ppm.toFixed(1) + ' ppm, jitter ' + m.ptp.jitterUs.toFixed(0) + ' µs)' : m.ptp.held ? 'grandmaster lost, holding the last rate' : 'waiting for a grandmaster in domain ' + m.ptp.domain) : '';
+    ['flowPtp', 'netPtp'].forEach(function (id) { var pt = $(id); if (pt) pt.textContent = ptpText; });
     $('flowLegend').style.display = m.edit ? 'none' : '';
     drawTiles(m);
     drawWires(m);
@@ -2257,7 +2303,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   }
   window.addEventListener('resize', function () { if (R && SU && (editing || LIVE)) drawWires(flowModel()); });
 
-  // The form under the picture: add an input, add or edit an output, or the backup folder and network settings.
+  // The form under the picture: add an input, add or edit an output, or the backup folder.
   function drawForm() {
     var box = $('flowForm'); if (!box) return;
     box.textContent = '';
@@ -2337,15 +2383,12 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       });
       acts.appendChild(save);
     } else {
-      card.appendChild(el('h3', null, 'Backup folder and audio network'));
-      var bk = inputOf(SU.backup, 'Full path to a folder of MP3, WAV or FLAC files (empty for none)'), nif = selectOf(ifaceOptions(SU), SU.netInterface || ''), ttl = inputOf(SU.netTtl, '', 'number'), nbuf = inputOf(SU.netBuffer || 150, '', 'number');
-      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], SU.ptp ? '1' : '0'), dom = inputOf(SU.ptpDomain, '', 'number');
-      [field('Backup folder, played when every input is silent', bk), field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
-      var ok = el('button', 'btn', 'Keep these');
-      ok.addEventListener('click', function () {
-        SU.backup = bk.value.trim(); SU.netInterface = nif.value.trim(); SU.netTtl = parseInt(ttl.value, 10) || 16; SU.netBuffer = Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)); SU.ptp = ptp.value === '1'; SU.ptpDomain = parseInt(dom.value, 10) || 0;
-        form = null; changed();
-      });
+      card.appendChild(el('h3', null, 'Backup folder'));
+      var bk = inputOf(SU.backup, 'Full path to a folder of MP3, WAV or FLAC files (empty for none)');
+      g.appendChild(field('Backup folder, played when every input is silent', bk));
+      card.appendChild(el('p', 'note', 'The AES67 and Livewire network settings are on the Network tab.'));
+      var ok = el('button', 'btn', 'Keep this');
+      ok.addEventListener('click', function () { SU.backup = bk.value.trim(); form = null; changed(); });
       acts.appendChild(ok);
     }
     acts.appendChild(close);
@@ -2436,6 +2479,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       b.addEventListener('click', function () {
         curTab = t[0];
         if (t[0] === 'Monitor') { pollHistory(true); pollSpectrum(); }
+        if (t[0] === 'Network') drawNet();
         if (t[0] === 'Events') { evSeen = evNewest; try { localStorage.setItem('airproc.evSeen', String(evSeen)); } catch (e) {} drawEvents(); }
         Array.prototype.forEach.call($('tabs').children, function (c) { c.className = ''; });
         Array.prototype.forEach.call($('panels').children, function (c) { c.className = 'panel'; });

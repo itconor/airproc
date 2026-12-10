@@ -92,13 +92,13 @@ Both are RTP carrying uncompressed PCM at 48 kHz.
   composite as 192 kHz mono.
 - `--net-interface` is this computer's address on the audio network, needed
   when it has more than one. On the page it is the *Audio network interface*
-  list under *Backup folder and network*, which shows every interface the
+  list on the **Network** tab, which shows every interface the
   computer has; the audio network is usually not the one the page is reached
   on. `--net-ttl` (16) limits how far a multicast
   output travels.
 - Each network output keeps some audio in hand between the processing and
   the wire: 150 ms unless set otherwise (`--net-buffer`, or *Network output
-  buffer* under *Backup folder and network* on the Overview, 20 to 1000 ms).
+  buffer* on the **Network** tab, 20 to 1000 ms).
   If the computer holds the processing up for less than that, nothing is
   heard. If it is held up for longer, the output sends silence for the
   missing part, counts one clock slip, and then carries on in time; the log
@@ -139,8 +139,9 @@ AES67 equipment.
 
 ## PTP
 
-With `--ptp` (and `--ptp-domain <n>`, default 0) the program follows the PTP
-grandmaster on the network, as AES67 requires. Network outputs then stamp
+With `--ptp` (and `--ptp-domain <n>`, default 0), or *PTP clock* on the
+**Network** tab, the program follows the PTP grandmaster on the network, as
+AES67 requires. The tab also shows whether the clock is locked. Network outputs then stamp
 each packet with the grandmaster's time, send at the grandmaster's rate, and
 the session description names it. It is a follower only and adjusts nothing
 on the computer.

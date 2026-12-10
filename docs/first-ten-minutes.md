@@ -30,7 +30,7 @@ put `backup.mp3` in it.
 2. Press **+ Add input**, choose **Audio file, looped**, press **Upload a
    file from this computer** and pick `programme-with-gap.mp3`. Press **Add
    input**.
-3. Press **Backup folder and network** and type the full path of your
+3. Press **Backup folder** and type the full path of your
    `Backup audio` folder (for example `/Users/you/Backup audio` or
    `C:\Users\you\Backup audio`).
 4. Press **Apply changes**. After a second the input shows **On air** and

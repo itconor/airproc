@@ -1,6 +1,6 @@
 # Stations and servers
 
-![Stations and servers, on the Station tab](images/stations.jpg)
+![Stations, on the Station tab; servers are on the Network tab](images/stations.jpg)
 
 ## Several stations from one program
 
@@ -43,7 +43,7 @@ On every server:
 
 1. On the **Access** tab, set a password and allow access from the network.
    The servers talk to each other on the page's port (8740).
-2. On the **Station** tab, under *Servers*, give the server a name.
+2. On the **Network** tab, under *Servers*, give the server a name.
 3. On the first server press **Make a new key** and copy the key it shows.
    On the others paste it and press **Use this key**.
 4. Add the addresses of the other servers (`192.168.0.21:8740`).
