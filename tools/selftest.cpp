@@ -608,6 +608,25 @@ int main() {
               "%+.1f dB", held.fmAdaptDb);
         check("adaptive drive: less audible than fixed drive", held.fmAudiblePct < hot.fmAudiblePct,
               "fixed %.1f %%, adaptive %.1f %%", hot.fmAudiblePct, held.fmAudiblePct);
+        {   // a loud song cuts the drive; a quieter one after it gets the drive back
+            Params q;
+            q.agc.enabled = false;
+            q.mbagc.enabled = false;
+            q.fmDriveDb = 12.0;
+            q.clipAdapt.enabled = true;
+            Processor pq(q);
+            pq.setActive(true, false, false);
+            Output o;
+            std::vector<float> in(x);
+            for (size_t i = 0; i < n; i += 4800) { o.clear(); pq.process(&in[i], &in[i], std::min<size_t>(4800, n - i), o); }
+            double cut = pq.meters().fmAdaptDb;
+            for (auto& v : in) v *= 0.1f;
+            for (int rep = 0; rep < 3; ++rep)
+                for (size_t i = 0; i < n; i += 4800) { o.clear(); pq.process(&in[i], &in[i], std::min<size_t>(4800, n - i), o); }
+            double after = pq.meters().fmAdaptDb;
+            check("adaptive drive: a cut comes back once nothing is heard", cut < -2 && after > cut + 2 && after <= 0,
+                  "%+.1f dB after the loud part, %+.1f dB after 90 s of a quieter one", cut, after);
+        }
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

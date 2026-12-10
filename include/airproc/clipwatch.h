@@ -134,9 +134,13 @@ public:
         db_ = std::min(p_.maxBoostDb, std::max(-p_.maxCutDb, db_));
     }
     // One finished, judged frame.  busy: the clipper had real work in it.
-    // Drive only goes up while the clipper is busy: in a quiet intro more
-    // drive changes nothing, and a loop that kept raising it there arrived
-    // at the chorus several dB too hot.
+    // Drive only goes ABOVE the preset's while the clipper is busy: in a
+    // quiet intro more drive changes nothing, and a loop that kept raising it
+    // there arrived at the chorus several dB too hot.  A cut always comes back
+    // to the preset's drive once nothing is heard, busy or not: "busy" is read
+    // after the cut, so a cut that waited for it stayed down for good and left
+    // every quieter song after a loud one just quieter.  Coming back to the
+    // preset's drive can never arrive hotter than a fixed drive would.
     void frame(bool audible, bool busy) {
         // Two windows: a short one notices distortion within a couple of
         // seconds (a sparse song starting with the drive the last loud one
@@ -149,7 +153,10 @@ public:
         if (!p_.enabled) return;
         double t = std::max(0.1, p_.targetPct);
         if (fast_ > t) db_ -= kCutDbPerSec / fps_ * std::min(1.0, (fast_ - t) / t);
-        else if (share_ < 0.5 * t && fast_ < 0.5 * t && busy && busy_ > 0.5) db_ += kRiseDbPerSec / fps_;
+        else if (share_ < 0.5 * t && fast_ < 0.5 * t) {
+            if (busy && busy_ > 0.5) db_ += kRiseDbPerSec / fps_;
+            else if (db_ < 0) db_ = std::min(0.0, db_ + kRiseDbPerSec / fps_);
+        }
         db_ = std::min(p_.maxBoostDb, std::max(-p_.maxCutDb, db_));
     }
     double offsetDb() const { return p_.enabled ? db_ : 0.0; }

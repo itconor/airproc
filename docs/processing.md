@@ -49,8 +49,8 @@ settings to …* on each chain's page copies a chain's five bands to another.
   compared, critical band by critical band, with what the programme masks.
   When it is audible in more than `fm.adaptTarget` % of the last two seconds
   the drive into the clipper comes down (up to 1 dB/s); when it has stayed
-  well under for ten seconds and the clipper has work to do, the drive creeps
-  up (0.05 dB/s). It stays within `fm.adaptBoost` dB above and `fm.adaptCut`
+  well under for ten seconds, the drive creeps up (0.05 dB/s): back to
+  `fm.drive` always, and above it only while the clipper has work to do. It stays within `fm.adaptBoost` dB above and `fm.adaptCut`
   dB below `fm.drive`. Off by default. The meters show the audible share and
   the drive offset whether it is on or off. On five full songs with the Hit
   Music preset and a 5 % target, the average loudness was within 0.6 LU of
