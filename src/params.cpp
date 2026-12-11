@@ -22,7 +22,7 @@ static std::vector<ParamDef> build() {
 
     num("input.hpf", "High-pass", "Input", "Hz", 10, 80, 1, [](Params& p) -> double& { return p.hpfHz; });
 
-    flag("rotator.enabled", "Phase rotator", "Input", [](Params& p) -> bool& { return p.rotator.enabled; });
+    flag("rotator.enabled", "Phase rotator on", "Input", [](Params& p) -> bool& { return p.rotator.enabled; });
     num("rotator.freq", "Rotator frequency", "Input", "Hz", 100, 400, 10, [](Params& p) -> double& { return p.rotator.freqHz; });
 
     flag("expander.enabled", "Expander on", "Expander", [](Params& p) -> bool& { return p.expander.enabled; });
@@ -79,12 +79,12 @@ static std::vector<ParamDef> build() {
             num(pre + "stereo.width", "Stereo width", g, "%", 0, 200, 5, [ci](Params& p) -> double& { return p.chain[ci].stereo.widthPct; });
             num(pre + "stereo.monoBass", "Mono bass below (0 = off)", g, "Hz", 0, 300, 10, [ci](Params& p) -> double& { return p.chain[ci].stereo.monoBassHz; });
             g = gp + "Bass enhancement";
-            flag(pre + "bassEnh.enabled", "Bass enhancement", g, [ci](Params& p) -> bool& { return p.chain[ci].bassEnh.enabled; });
+            flag(pre + "bassEnh.enabled", "Bass enhancement on", g, [ci](Params& p) -> bool& { return p.chain[ci].bassEnh.enabled; });
             num(pre + "bassEnh.freq", "Made from the bass below", g, "Hz", 50, 160, 5, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.freqHz; });
             num(pre + "bassEnh.amount", "Harmonics level", g, "dB", -30, 0, 1, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.amountDb; });
             if (c != kChainFm) {
                 g = gp + "Codec";
-                flag(pre + "codec.enabled", "Codec filters", g, [ci](Params& p) -> bool& { return p.chain[ci].codec.enabled; });
+                flag(pre + "codec.enabled", "Codec filters on", g, [ci](Params& p) -> bool& { return p.chain[ci].codec.enabled; });
                 num(pre + "codec.lowpass", "Low-pass (20000 = none)", g, "Hz", 5000, 20000, 500, [ci](Params& p) -> double& { return p.chain[ci].codec.lowpassHz; });
                 num(pre + "codec.sideLowpass", "Highs in mono above (20000 = never)", g, "Hz", 2000, 20000, 500, [ci](Params& p) -> double& { return p.chain[ci].codec.sideLowpassHz; });
             }
@@ -108,26 +108,26 @@ static std::vector<ParamDef> build() {
     num("fm.preemphasis", "Pre-emphasis (0, 50 or 75)", "FM", "us", 0, 75, 25, [](Params& p) -> double& { return p.preEmphasisUs; });
     num("fm.drive", "Clipper drive", "FM", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.fmDriveDb; });
     num("fm.lfCancel", "LF distortion cancel", "FM", "", 0, 1, 0.05, [](Params& p) -> double& { return p.clip.lfCancel; });
-    flag("fm.adapt", "Adaptive drive (hold clipper distortion just under audible)", "FM", [](Params& p) -> bool& { return p.clipAdapt.enabled; });
-    num("fm.adaptTarget", "Audible distortion allowed", "FM", "%", 0.5, 10, 0.5, [](Params& p) -> double& { return p.clipAdapt.targetPct; });
-    num("fm.adaptBoost", "Adaptive drive: most added", "FM", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxBoostDb; });
-    num("fm.adaptCut", "Adaptive drive: most taken off", "FM", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxCutDb; });
+    flag("fm.adapt", "Adaptive drive on", "FM adaptive drive", [](Params& p) -> bool& { return p.clipAdapt.enabled; });
+    num("fm.adaptTarget", "Audible distortion allowed", "FM adaptive drive", "%", 0.5, 10, 0.5, [](Params& p) -> double& { return p.clipAdapt.targetPct; });
+    num("fm.adaptBoost", "Most added", "FM adaptive drive", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxBoostDb; });
+    num("fm.adaptCut", "Most taken off", "FM adaptive drive", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxCutDb; });
     d.push_back({"fm.iterations", "Overshoot passes", "FM", "", 0, 6, 1, false,
                  [](const Params& p) { return double(p.clip.iterations); },
                  [](Params& p, double v) { p.clip.iterations = int(v + 0.5); }});
 
-    flag("fm.bassClip", "Bass clipper", "FM bass clipper", [](Params& p) -> bool& { return p.bassClip.enabled; });
+    flag("fm.bassClip", "Bass clipper on", "FM bass clipper", [](Params& p) -> bool& { return p.bassClip.enabled; });
     num("fm.bassClipFreq", "Works below", "FM bass clipper", "Hz", 60, 250, 5, [](Params& p) -> double& { return p.bassClip.splitHz; });
     num("fm.bassClipLevel", "Clip level, under the final clipper's", "FM bass clipper", "dB", -12, 0, 0.5, [](Params& p) -> double& { return p.bassClip.levelDb; });
-    flag("fm.hfLimit", "HF limiter", "FM HF limiter", [](Params& p) -> bool& { return p.hfLimit.enabled; });
+    flag("fm.hfLimit", "HF limiter on", "FM HF limiter", [](Params& p) -> bool& { return p.hfLimit.enabled; });
     num("fm.hfLimitAllow", "Left for the clipper", "FM HF limiter", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.hfLimit.allowDb; });
     num("fm.hfLimitRelease", "Release", "FM HF limiter", "ms", 10, 300, 5, [](Params& p) -> double& { return p.hfLimit.releaseMs; });
 
-    flag("mpx.stereo", "Stereo", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.stereo; });
+    flag("mpx.stereo", "Stereo (off sends mono)", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.stereo; });
     num("mpx.pilot", "Pilot level", "Stereo & RDS", "%", 6, 12, 0.1, [](Params& p) -> double& { return p.mpx.pilotLevel; }, 100.0);
     flag("mpx.rds", "RDS on", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.rdsEnabled; });
     num("mpx.rdsLevel", "RDS level", "Stereo & RDS", "%", 1, 10, 0.1, [](Params& p) -> double& { return p.mpx.rdsLevel; }, 100.0);
-    flag("mpx.compositeClip", "Composite clipper", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.compositeClip; });
+    flag("mpx.compositeClip", "Composite clipper on", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.compositeClip; });
     num("mpx.compositeDrive", "Composite drive", "Stereo & RDS", "dB", 0, 3, 0.1, [](Params& p) -> double& { return p.mpx.compositeDriveDb; });
 
     flag("fm.bs412", "Limit multiplex power (ITU-R BS.412)", "FM power", [](Params& p) -> bool& { return p.mpxPower.enabled; });

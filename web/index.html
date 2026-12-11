@@ -747,6 +747,10 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'expander.ratio': 'How steeply the level falls under the threshold. At 2, a sound 5 dB under comes out 10 dB under.',
     'expander.range': 'The most it ever takes off, so the background drops and never vanishes.',
     'expander.release': 'How quickly it closes when the sound stops. Longer lets the ends of words and room sound through.',
+    'fm.adapt': 'Lets the processor move the clipper drive to keep the clipper\'s distortion just under audible. Off, the drive stays where you set it.',
+    'fm.adaptTarget': 'How much of the time the clipper\'s distortion may be audible. Lower is cleaner and a little quieter.',
+    'fm.adaptBoost': 'The most drive it may add on material that stays clean.',
+    'fm.adaptCut': 'The most drive it may take off on material that distorts.',
     'fm.bassClip': 'A clipper for the bass alone, before the final clipper. Stops heavy bass making the voices and highs on top of it distort.',
     'fm.bassClipFreq': 'Everything below this frequency goes through the bass clipper.',
     'fm.bassClipLevel': 'How far under the final clipper\'s level the bass is held. Lower leaves more room for everything else and rounds the bass off more.',
@@ -992,19 +996,24 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       p.appendChild(srow);
       p.appendChild(el('p', 'note', 'It then goes through the high-pass filter and AGC, which have one set of settings for all three chains (Input & AGC page).'));
 
-      p.appendChild(el('div', 'step', '2  Five bands'));
-      p.appendChild(el('p', 'note', 'Each chain has its own crossovers, compressors, limiters and band mix.'));
       var bar = el('div', 'chainbar');
       others.forEach(function (to) {
-        var cp = el('button', 'btn ghost', 'Copy these band and equaliser settings to ' + chainNames[to]);
+        var cp = el('button', 'btn ghost', 'Copy steps 2 to 4 to ' + chainNames[to]);
         cp.addEventListener('click', function () {
           var lines = [];
           Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0 || k.indexOf(c + '.eq.') === 0 || k.indexOf(c + '.stereo.') === 0 || k.indexOf(c + '.bassEnh.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
-          post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy these band and equaliser settings to ' + chainNames[to]; }, 2500); });
+          post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy steps 2 to 4 to ' + chainNames[to]; }, 2500); });
         });
         bar.appendChild(cp);
       });
+      p.appendChild(el('p', 'note', 'Steps 2 to 4 below belong to this chain alone.'));
       p.appendChild(bar);
+      p.appendChild(el('div', 'step', '2  Stereo and bass'));
+      p.appendChild(el('p', 'note', 'Width sets how much of the difference between left and right goes through: 100 % is as it comes, 0 is mono, more is wider (and more work for the ' + (c === 'fm' ? 'clipper, and more multipath on a weak signal' : 'limiter and the codec') + '). Mono bass makes the two channels the same below the frequency given. Bass enhancement adds harmonics of the lowest notes, so small loudspeakers that cannot play them still give the note; the bass itself is left as it was.'));
+      p.appendChild(gridOf([nm + ' Stereo']));
+      p.appendChild(gridOf([nm + ' Bass enhancement']));
+      p.appendChild(el('div', 'step', '3  Five bands'));
+      p.appendChild(el('p', 'note', 'Each chain has its own crossovers, compressors, limiters and band mix.'));
       p.appendChild(el('div', 'sub', 'Crossover frequencies'));
       p.appendChild(gridOf([nm + ' Crossover']));
       p.appendChild(el('div', 'sub', 'Bands'));
@@ -1030,16 +1039,16 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       });
       tb.appendChild(body); bw.appendChild(tb); p.appendChild(bw);
 
-      p.appendChild(el('div', 'sub', 'Stereo and bass, before the bands'));
-      p.appendChild(el('p', 'note', 'Width sets how much of the difference between left and right goes through: 100 % is as it comes, 0 is mono, more is wider (and more work for the ' + (c === 'fm' ? 'clipper, and more multipath on a weak signal' : 'limiter and the codec') + '). Mono bass makes the two channels the same below the frequency given. Bass enhancement adds harmonics of the lowest notes, so small loudspeakers that cannot play them still give the note; the bass itself is left as it was.'));
-      p.appendChild(gridOf([nm + ' Stereo', nm + ' Bass enhancement']));
-      p.appendChild(el('div', 'step', '3  Equaliser'));
+      p.appendChild(el('div', 'step', '4  Equaliser'));
       p.appendChild(el('p', 'note', 'A low shelf, two bells and a high shelf, after the five bands have been put back together. Here the multiband AGC and the compressors cannot even it out again, so what is set is what goes to air. It comes before the ' + (c === 'fm' ? 'clipper' : 'limiter') + ': a boost makes that work harder, so add a little and take the drive down if it does.'));
       p.appendChild(gridOf([nm + ' Equaliser']));
       if (c === 'fm') {
-        p.appendChild(el('div', 'step', '4  Pre-emphasis and clipper'));
+        p.appendChild(el('div', 'step', '5  Pre-emphasis and clipper'));
         p.appendChild(el('p', 'note', 'Clipper drive sets how hard the final clipper works: more is louder and less clean. Watch the Clipper meter; a few percent is typical, well over ten is heavy.'));
         p.appendChild(gridOf(['FM']));
+        p.appendChild(el('div', 'sub', 'Adaptive drive'));
+        p.appendChild(el('p', 'note', 'Moves the clipper drive by itself to hold the clipper\'s distortion just under what can be heard: up on material that takes it, down on material that does not.'));
+        p.appendChild(gridOf(['FM adaptive drive']));
         p.appendChild(el('div', 'sub', 'Bass clipper'));
         p.appendChild(el('p', 'note', 'Gives the bass a clipper of its own before the final clipper. Heavy bass is held just under full level there, where its distortion is filtered and hard to hear, and no longer pushes the voices and highs riding on it into the final clipper.'));
         p.appendChild(gridOf(['FM bass clipper']));
@@ -1049,14 +1058,14 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         p.appendChild(el('div', 'sub', 'Multiplex power'));
         p.appendChild(el('p', 'note', 'Some countries limit the power of the FM multiplex signal over any 60 seconds (ITU-R BS.412; the limit is normally 0 dBr). With this on, the level into the clipper is turned down as far as needed to stay under the limit. Leave it off where the rule does not apply: it costs several dB of loudness.'));
         p.appendChild(gridOf(['FM power']));
-        p.appendChild(el('div', 'step', '5  Stereo encoder'));
+        p.appendChild(el('div', 'step', '6  Stereo encoder'));
         p.appendChild(gridOf(['Stereo & RDS']));
         p.appendChild(el('p', 'note', 'The station name and radiotext carried by RDS are on the Station page.'));
       } else {
-        p.appendChild(el('div', 'sub', 'For the codec'));
+        p.appendChild(el('div', 'sub', 'Codec filters'));
         p.appendChild(el('p', 'note', 'A codec at a low bit rate spends bits on the top octave, and on stereo up there, that the rest of the sound then goes without. The low-pass takes off what the bit rate cannot carry well anyway; "highs in mono above" removes the stereo difference above a frequency. As a start: 128 kbps MP3 or 64 kbps AAC, low-pass 15000; 96 kbps MP3 or 48 kbps AAC, low-pass 13000 and mono above 8000. At 192 kbps and up, leave it off.'));
         p.appendChild(gridOf([nm + ' Codec']));
-        p.appendChild(el('div', 'step', '4  Drive and limiter'));
+        p.appendChild(el('div', 'step', '5  Drive and limiter'));
         p.appendChild(el('p', 'note', c === 'dab' ? 'A drive into a look-ahead limiter with its own ceiling. No pre-emphasis and no clipping, which suits a DAB+ encoder.' : 'A drive into a look-ahead limiter with its own ceiling, ready for a streaming encoder or an Icecast output.'));
         p.appendChild(gridOf([nm]));
         p.appendChild(el('div', 'sub', 'Loudness'));
@@ -1065,7 +1074,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         byGroup('Loudness').forEach(function (d) { if (d.key.indexOf(c + '.') === 0 || d.key.indexOf('out.') === 0) lg.appendChild(control(d)); });
         p.appendChild(lg);
       }
-      p.appendChild(el('div', 'step', (c === 'fm' ? '6' : '5') + '  Outputs'));
+      p.appendChild(el('div', 'step', (c === 'fm' ? '7' : '6') + '  Outputs'));
       var chips = el('div', 'chips'); chips.id = 'outs_' + c; p.appendChild(chips);
       var ch = el('button', 'btn ghost', 'Add or change outputs'); ch.style.marginTop = '10px';
       ch.addEventListener('click', function () { goTab('Overview'); });
@@ -1688,10 +1697,12 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         p.appendChild(el('p', 'note', 'Puts an input right before anything else hears it: its level, the balance between left and right, which channel is which, and polarity. Each input keeps its own; a change takes effect at once, with no break in the audio. The silence switch and the meters see the input after these.'));
         var it = el('div', 'intools'); it.id = 'inTools'; p.appendChild(it);
       }
-      p.appendChild(el('div', 'sub', 'Filter, expander and AGC'));
+      p.appendChild(el('div', 'sub', 'High-pass filter and phase rotator'));
       p.appendChild(gridOf(['Input']));
+      p.appendChild(el('div', 'sub', 'Expander'));
       p.appendChild(el('p', 'note', 'The expander turns down what is under its threshold, so the hiss of a phone line or an outside-broadcast feed is not carried up in the pauses by the AGC and the compressors. The threshold is a level at the input; set it just above the noise and well under the quietest speech. Leave it off for clean sources.'));
       p.appendChild(gridOf(['Expander']));
+      p.appendChild(el('div', 'sub', 'AGC'));
       p.appendChild(gridOf(['AGC']));
       p.appendChild(el('div', 'sub', 'Multiband AGC'));
       p.appendChild(el('p', 'note', 'After the AGC, each of the five bands is steered slowly towards a level of its own, so a dull record and a bright one go into the compressors with about the same balance. The band levels are relative to the AGC target level. Range is how far a band may be moved; band coupling is how far it may sit from the average of the five. A band that is nearly empty is left where it is. The thin meter at the left of each band shows what it is doing.'));
@@ -1723,7 +1734,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         setTimeout(drawStations, 0);
       }
       p.appendChild(el('div', 'sub', 'Station identity'));
-      p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers.'));
+      p.appendChild(el('p', 'note', 'What listeners see: the RDS name and text on FM, and the now-playing text sent to Icecast servers. A playout or RDS system that speaks UECP can set these too: give it a port under RDS data in on the Network page.'));
       var g = el('div', 'grid');
       g.appendChild(textField('PI code (hex)', 'rds.pi', state.rds.pi, 4));
       g.appendChild(textField('Programme type (0-31)', 'rds.pty', state.rds.pty, 2));
@@ -1735,10 +1746,10 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       g.appendChild(pickField('Traffic announcement now (TA)', 'rds.ta', [['0', 'Off'], ['1', 'On air now']], String(state.rds.ta || 0)));
       g.appendChild(pickField('Music or speech flag', 'rds.ms', [['1', 'Music'], ['0', 'Speech']], String(state.rds.ms === 0 ? 0 : 1)));
       p.appendChild(g);
-      p.appendChild(el('div', 'sub', 'Timing and presenter monitor'));
-      p.appendChild(el('p', 'note', 'A delay on a whole output, so that FM, DAB and streaming reach the listener together (a radio that changes between FM and DAB then does not jump), or to line up transmitters that share a frequency. DAB is usually the later one, so the delay goes on FM: measure the gap on a radio and put it here. The FM delay holds back the composite and the FM audio alike. The presenter monitor is not delayed.'));
+      p.appendChild(el('div', 'sub', 'Output delay and presenter monitor'));
+      p.appendChild(el('p', 'note', 'A delay on a whole output, so that FM, DAB and streaming reach the listener together (a radio that changes between FM and DAB then does not jump), or to line up transmitters that share a frequency. DAB is usually the later one, so the delay goes on FM: measure the gap on a radio and put it here. The FM delay holds back the composite and the FM audio alike. Each delay is 0 to 10000 ms. The presenter monitor is not delayed; its gain here sets how loud that output is.'));
       var g2 = el('div', 'grid'), ss = state.station || {};
-      g2.appendChild(textField('FM delay, ms (0 to 10000)', 'delay.fm', ss.delayFm || 0, 5));
+      g2.appendChild(textField('FM delay, ms', 'delay.fm', ss.delayFm || 0, 5));
       g2.appendChild(textField('DAB delay, ms', 'delay.dab', ss.delayDab || 0, 5));
       g2.appendChild(textField('Streaming delay, ms', 'delay.stream', ss.delayStream || 0, 5));
       g2.appendChild(textField('Presenter monitor gain, dB', 'cue.gain', ss.cueGain == null ? 6 : ss.cueGain, 5));
@@ -1840,7 +1851,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     }],
     ['Microphones', micPage],
     ['Presets', function (p) {
-      p.appendChild(el('p', 'note', 'A preset holds the processing settings only. Loading one never changes the station name, PI code or radiotext.'));
+      p.appendChild(el('p', 'note', 'A preset holds the processing settings only. Loading one never changes what is on the Station page: the station name, the other RDS settings, the output delays.'));
       var list = el('div', 'plist'); list.id = 'plist'; p.appendChild(list);
       var row = el('div', 'saverow'), i = el('input'), b = el('button', 'btn', 'Save current settings');
       i.placeholder = 'Preset name'; i.maxLength = 40;
