@@ -54,11 +54,13 @@ and its equaliser to another.
   multipath distortion on a weak signal. The Detail meter shows the
   left/right correlation of each output (+1 mono, 0 unrelated, below 0 will
   cancel in mono) and how far the difference is under the sum.
+  The two shipped presets set width 120 % and mono bass below 120 Hz on all
+  three chains.
 - **Bass enhancement** (`fm.bassEnh.`, `dab.bassEnh.`, `stream.bassEnh.`):
   harmonics are made from the bass below `bassEnh.freq` and added at
   `bassEnh.amount` dB against the bass they come from, so a small
   loudspeaker that cannot play a low note still gives it. The bass itself is
-  unchanged. Off by default.
+  unchanged. Off in a blank set of settings, on in the two shipped presets.
 - **Multiband AGC** (`mbagc.`): after the crossover each band is steered
   slowly (seconds) towards a level of its own, so a dull record and a bright
   one reach the compressors with about the same balance. A band may move
