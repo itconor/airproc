@@ -57,13 +57,19 @@ and its equaliser to another.
   The two shipped presets set width 120 % and mono bass below 120 Hz on all
   three chains.
 - **Bass enhancement** (`fm.bassEnh.`, `dab.bassEnh.`, `stream.bassEnh.`):
-  harmonics are made from the bass below `bassEnh.freq` and added at
-  `bassEnh.amount` dB against the bass they come from, so a small
-  loudspeaker that cannot play a low note still gives it. The bass itself is
-  unchanged. Off by default and in the shipped presets: on real music it
-  adds tones that belong to no note (two bass notes at once gave a sum tone
-  14 dB under the bass), which is heard as distortion. It needs rework
-  before it is used on air.
+  adds the second and third harmonic of the bass below `bassEnh.freq`, so a
+  small loudspeaker that cannot play a low note still gives it. The bass is
+  split into three bands half an octave wide and each makes its harmonics by
+  itself; one note gives exactly its octave and the harmonic above, at
+  `bassEnh.amount` dB against the note (the third 6 dB lower). The bass
+  itself is unchanged. Off by default and in the shipped presets. Two bass
+  notes sounding at once also give a tone at the sum of their frequencies,
+  about as loud as a harmonic; any enhancer of this kind does that. At -18
+  on a two-minute music clip with the Christmas preset the output differed
+  from the output without it by 32 dB under the programme, nearly all of it
+  between 90 and 300 Hz (measured, not listened to). The first version
+  shaped the whole bass at once and was heard on air as distortion; this
+  one replaced it on 11 December 2026.
 - **Multiband AGC** (`mbagc.`): after the crossover each band is steered
   slowly (seconds) towards a level of its own, so a dull record and a bright
   one reach the compressors with about the same balance. A band may move

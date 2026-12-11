@@ -81,7 +81,7 @@ static std::vector<ParamDef> build() {
             g = gp + "Bass enhancement";
             flag(pre + "bassEnh.enabled", "Bass enhancement on", g, [ci](Params& p) -> bool& { return p.chain[ci].bassEnh.enabled; });
             num(pre + "bassEnh.freq", "Made from the bass below", g, "Hz", 50, 160, 5, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.freqHz; });
-            num(pre + "bassEnh.amount", "Harmonics level", g, "dB", -30, 0, 1, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.amountDb; });
+            num(pre + "bassEnh.amount", "Harmonics level", g, "dB", -36, -6, 1, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.amountDb; });
             if (c != kChainFm) {
                 g = gp + "Codec";
                 flag(pre + "codec.enabled", "Codec filters on", g, [ci](Params& p) -> bool& { return p.chain[ci].codec.enabled; });

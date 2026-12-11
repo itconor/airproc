@@ -259,6 +259,10 @@ Keep it that way:
   screen).
 - The codec filters stay fixed. Nothing that sets them from the audio or
   from a codec's bit demand without reading US 7,260,225.
+- Bass enhancement was reworked on 11 December 2026: three fixed bands,
+  each through fixed polynomials (2u²−1 and 4u³−3u) on the signal divided by
+  its own level. Still no loudness curves and nothing that follows the
+  programme beyond level.
 - Before bass enhancement gets a dynamic or loudness-matched mode, look up
   the status of US 5,930,373 and its family.
 

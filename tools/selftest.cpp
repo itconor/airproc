@@ -788,6 +788,24 @@ int main() {
         check("bass enhancement: adds harmonics of a low note", h2 > -24 && h2 < -8 && h3 > -34 && std::fabs(fund) < 0.5, "2nd %.1f dB, 3rd %.1f dB under the note", h2, h3);
         run(50, 0.03, q2, q3, qf);
         check("bass enhancement: harmonics follow the level of the bass", std::fabs(q2 - h2) < 0.5 && std::fabs(q3 - h3) < 0.5, "20 dB quieter: 2nd %.1f dB, 3rd %.1f dB", q2, q3);
+        {   // one note gives its second and third harmonic and nothing else; two notes add nothing louder than their harmonics
+            bp.amountDb = -18;
+            BassEnhancer b; b.setup(48000, bp);
+            auto x = sine(48000, 55, 0.3, 3.0);
+            std::vector<float> add(x.size());
+            for (size_t i = 0; i < x.size(); ++i) { double l = x[i], r = x[i]; b.process(l, r); add[i] = float(l - x[i]); }
+            auto lev = [&](const std::vector<float>& y, double f, double ref) { return linToDb(std::abs(analysis::tone(y, 48000, f, 48000)) / ref + 1e-12); };
+            double a1 = lev(add, 55, 0.3), a2 = lev(add, 110, 0.3), a3 = lev(add, 165, 0.3), a4 = lev(add, 220, 0.3), a5 = lev(add, 275, 0.3);
+            check("bass enhancement: second and third harmonic only", std::fabs(a2 + 20) < 3 && std::fabs(a3 + 26) < 3 && a1 < -40 && a4 < -60 && a5 < -60, "2nd %.1f dB under the note, loudest other tone %.0f dB", a2, std::max(a1, std::max(a4, a5)));
+            BassEnhancer b2; b2.setup(48000, bp);
+            std::vector<float> add2(x.size());
+            auto y = sine(48000, 82, 0.2, 3.0);
+            double worst = -200;
+            for (size_t i = 0; i < x.size(); ++i) { double v = x[i] * (0.2 / 0.3) + y[i]; double l = v, r = v; b2.process(l, r); add2[i] = float(l - v); }
+            for (double f : {27.0, 137.0, 192.0, 219.0, 246.0, 274.0, 301.0}) worst = std::max(worst, lev(add2, f, 0.2));
+            check("bass enhancement: two notes make nothing louder than a harmonic", worst < -20, "loudest other tone %.1f dB under the notes (the first version: -14)", worst);
+            bp.amountDb = -12;
+        }
         run(1000, 0.3, h2, h3, fund);
         check("bass enhancement: leaves the rest alone", h2 < -70 && h3 < -70 && std::fabs(fund) < 0.01, "1 kHz: 2nd %.0f dB, 3rd %.0f dB", h2, h3);
     }

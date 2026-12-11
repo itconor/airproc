@@ -822,9 +822,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   var STAGE_TIPS = {
     'stereo.width': '100 is the stereo as it comes. Lower is narrower, 0 is mono. Higher widens it; over about 130 sounds hollow in mono.',
     'stereo.monoBass': 'Below this frequency left and right are made the same. Bass is hardly heard as stereo, and in mono it costs less level. 0 switches it off; 100 to 150 is usual.',
-    'bassEnh.enabled': 'Adds harmonics of the lowest notes so small loudspeakers still give the note. The bass itself is unchanged.',
+    'bassEnh.enabled': 'Adds the second and third harmonic of the lowest notes so small loudspeakers still give the note. The bass itself is unchanged. Off unless you want it: it is an effect, and heavy or busy bass can turn thick with it.',
     'bassEnh.freq': 'Harmonics are made from what lies below this frequency.',
-    'bassEnh.amount': 'How loud the added harmonics are against the bass they are made from. -12 is plain to hear on a small radio and hard to notice on a large one.',
+    'bassEnh.amount': 'How loud the octave above each bass note is against the note; the next harmonic is 6 dB under that. -18 is a gentle start. Judge it on a small loudspeaker: there it should give the bass back, and on a large one it should be hard to notice. If the bass turns thick or rough, turn it down.',
     'codec.enabled': 'Filters that help a codec at a low bit rate. Leave off at 192 kbps and above.',
     'codec.lowpass': 'Nothing above this frequency is sent to the codec. 20000 leaves everything.',
     'codec.sideLowpass': 'Above this frequency left and right are made the same, so the codec does not spend bits on stereo there. 20000 leaves the stereo alone.'

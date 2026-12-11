@@ -200,50 +200,84 @@ private:
 
 // ---------------------------------------------------------------------------
 // Bass enhancement, at a chain's input.  Small loudspeakers cannot play the
-// lowest octave, but the ear fills in a bass note from its harmonics.  The
-// bass below freqHz is taken off the mono sum, harmonics are made from it
-// (rectifying gives the even ones, clipping at a share of its own level the
-// odd ones, so both follow the level of the bass), the note itself is taken
-// out again, everything above about the fourth harmonic is filtered away,
-// and the rest is added to both channels.  The bass itself is left as it was.
+// lowest octave, but the ear fills in a bass note from its harmonics.
+//
+// The bass below freqHz is taken off the mono sum and split into three bands
+// half an octave wide, so that as a rule one band holds one note.  In each
+// band the signal is divided by its own level (u runs from -1 to 1) and put
+// through 2u^2-1 and 4u^3-3u, which turn a sine into exactly its second and
+// third harmonic and nothing else, then multiplied by the level again so the
+// harmonics follow the bass.  Two notes in different bands do not meet in a
+// shaper, so they make no tones that belong to neither of them.  (The first
+// version shaped the whole bass at once: two notes gave a sum tone as loud as
+// the harmonics, and on music it was heard as distortion.)  What is made is
+// band-limited and added to both channels; the bass itself is left as it was.
 // ---------------------------------------------------------------------------
 struct BassEnhParams {
     bool   enabled  = false;
     double freqHz   = 90.0;      // harmonics are made from what is below this
-    double amountDb = -12.0;     // their level against the bass they come from
+    double amountDb = -18.0;     // the second harmonic against the note it comes from; the third is 6 dB under that
 };
 
 class BassEnhancer {
 public:
+    static constexpr int kBands = 3;
     void setup(double fs, const BassEnhParams& p) {
         const double q = 0.7071067811865476;
         if (p.freqHz != hz_) {
-            for (Biquad& b : lp_) b.setLowpass(fs, p.freqHz, q);
-            for (Biquad& b : bpHi_) b.setHighpass(fs, 0.75 * p.freqHz, q);
-            for (Biquad& b : bpLo_) b.setLowpass(fs, 4.0 * p.freqHz, q);
+            double edge[kBands + 1];
+            for (int i = 0; i <= kBands; ++i) edge[i] = p.freqHz * std::pow(2.0, -0.5 * (kBands - i));
+            for (Biquad& f : inHp_) f.setHighpass(fs, edge[0], q);
+            for (Biquad& f : inLp_) f.setLowpass(fs, edge[kBands], q);
+            // The bands are split the way a loudspeaker crossover is (Linkwitz-Riley), so a note that
+            // falls between two bands is in step in both and its harmonics add up instead of cancelling.
+            for (Biquad& f : lp1_) f.setLowpass(fs, edge[1], q);
+            for (Biquad& f : hp1_) f.setHighpass(fs, edge[1], q);
+            for (Biquad& f : lp2_) f.setLowpass(fs, edge[2], q);
+            for (Biquad& f : hp2_) f.setHighpass(fs, edge[2], q);
+            for (Biquad& f : apLp_) f.setLowpass(fs, edge[2], q);
+            for (Biquad& f : apHp_) f.setHighpass(fs, edge[2], q);
+            for (int b = 0; b < kBands; ++b) {
+                double mid = std::sqrt(edge[b] * edge[b + 1]);
+                band_[b].fall = std::exp(-1.0 / (fs * 6.0 / mid));       // the level falls over six cycles,
+                band_[b].smooth = 1 - std::exp(-1.0 / (fs * 1.0 / mid)); // and its steps are smoothed over one
+            }
+            for (Biquad& f : outHp_) f.setHighpass(fs, 0.7 * p.freqHz, q);
+            for (Biquad& f : outLp_) f.setLowpass(fs, 3.2 * p.freqHz, q);
             hz_ = p.freqHz;
         }
         on_ = p.enabled;
-        gain_ = 4.0 * std::pow(10.0, p.amountDb / 20.0);       // 4: the second harmonic of a rectified sine is 0.6 * 0.42 of it
-        cUp_ = 1 - std::exp(-1.0 / (fs * 0.004));
-        cDn_ = 1 - std::exp(-1.0 / (fs * 0.080));
+        gain_ = std::pow(10.0, p.amountDb / 20.0);
     }
     inline void process(double& l, double& r) {
         if (!on_) return;
-        double lo = lp_[1].process(lp_[0].process(0.5 * (l + r)));
-        double a = std::fabs(lo);
-        env_ += (a > env_ ? cUp_ : cDn_) * (a - env_);
-        double t = 0.45 * env_;
-        // 0.553: how much of a sine is left at its own frequency when it is clipped at 0.45 of its peak.
-        // Taking that off leaves the odd harmonics and none of the note itself.
-        double h = 0.6 * a + (lo > t ? t : (lo < -t ? -t : lo)) - 0.553 * lo;
-        h = bpLo_[1].process(bpLo_[0].process(bpHi_[1].process(bpHi_[0].process(h))));
+        double x = 0.5 * (l + r);
+        x = inLp_[1].process(inLp_[0].process(inHp_[1].process(inHp_[0].process(x))));
+        const double lo = lp1_[1].process(lp1_[0].process(x)), hi = hp1_[1].process(hp1_[0].process(x));
+        double v[kBands];
+        v[0] = apLp_[1].process(apLp_[0].process(lo)) + apHp_[1].process(apHp_[0].process(lo));   // the phase the upper split gives the other two
+        v[1] = lp2_[1].process(lp2_[0].process(hi));
+        v[2] = hp2_[1].process(hp2_[0].process(hi));
+        double h = 0;
+        for (int i = 0; i < kBands; ++i) {
+            Band& b = band_[i];
+            double a = std::fabs(v[i]);
+            b.peak = a > b.peak ? a : b.peak * b.fall;
+            b.env += b.smooth * (b.peak - b.env);
+            if (b.env < 1e-5) continue;                                  // under -100 dBFS: nothing to make harmonics of
+            double u = v[i] / b.env;
+            if (u > 1.2) u = 1.2; else if (u < -1.2) u = -1.2;           // a note starting, before the level has caught up
+            h += b.env * ((2 * u * u - 1) + 0.5 * (4 * u * u * u - 3 * u));
+        }
+        h = outLp_[1].process(outLp_[0].process(outHp_[1].process(outHp_[0].process(h))));
         l += gain_ * h; r += gain_ * h;
     }
 
 private:
-    Biquad lp_[2], bpHi_[2], bpLo_[2];
-    double hz_ = 0, gain_ = 0, env_ = 0, cUp_ = 0, cDn_ = 0;
+    struct Band { double peak = 0, env = 0, fall = 0, smooth = 0; };
+    Band band_[kBands];
+    Biquad inHp_[2], inLp_[2], lp1_[2], hp1_[2], lp2_[2], hp2_[2], apLp_[2], apHp_[2], outHp_[2], outLp_[2];
+    double hz_ = 0, gain_ = 0;
     bool on_ = false;
 };
 
