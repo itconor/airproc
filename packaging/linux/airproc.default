@@ -1,0 +1,18 @@
+# Options for the AirProc service.  After a change:  sudo systemctl restart airproc
+#
+# As installed, the page answers only on this computer (127.0.0.1:8740) and no
+# sound card is opened: right for a server that takes web streams or AES67 /
+# Livewire in and sends to Icecast or the audio network.
+#
+# To use sound cards, take out  --audio-backend null .
+#
+# To open the page from another computer, either
+#   - keep 127.0.0.1 and reach it through an SSH tunnel
+#       ssh -L 8740:127.0.0.1:8740 this-server      then http://127.0.0.1:8740/
+#     or an https proxy (see /opt/airproc/HTTPS.txt), or
+#   - put a password, on one line, in a file only root and airproc can read,
+#     and use   --bind 0.0.0.0 --password-file /etc/airproc/page-password
+#
+# With an https proxy on this computer in front, add  --behind-proxy  so that
+# nobody is let in without logging in.
+AIRPROC_OPTS="--audio-backend null --bind 127.0.0.1 --port 8740"

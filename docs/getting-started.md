@@ -2,17 +2,15 @@
 
 ## Install
 
-Download the package for your computer from the
+Download the installer for your computer from the
 [releases page](https://github.com/itconor/airproc/releases).
 
-| System | Package | Notes |
+| System | Installer | Notes |
 |---|---|---|
-| macOS 11 or later, Intel or Apple silicon | `AirProc-macos.zip` | Not signed by a registered developer: the first time, right-click `airproc`, choose Open, then Open again. ffmpeg is included. |
-| Windows 10 or 11, 64-bit | `AirProc-windows-x64.zip` | Unzip first. Windows may say "Windows protected your PC": More info, then Run anyway. ffmpeg is included. |
-| Linux x86-64 with glibc 2.39 or newer (Ubuntu 24.04, Debian 13) | `AirProc-linux-x64.tar.gz` | Install ffmpeg from your distribution: `sudo apt install ffmpeg`. |
+| macOS 11 or later, Intel or Apple silicon | `AirProc-<version>-macos.dmg` | Open it and drag AirProc to Applications. AirProc lives in the menu bar (a waveform icon): open the page or quit from there. ffmpeg is included. |
+| Windows 10 or 11, 64-bit | `AirProc-<version>-windows-x64-setup.exe` | Not signed: Windows may say "Windows protected your PC": More info, then Run anyway. Start AirProc from the Start menu. ffmpeg is included. |
+| Debian 13, Ubuntu 24.04 or later, x86-64 | `airproc_<version>_amd64.deb` | `sudo apt install ./airproc_<version>_amd64.deb` runs it as a service; the page answers on that computer only until you say otherwise. See [Running as a service](running-as-a-service.md). |
 | Docker (amd64 and arm64) | `ghcr.io/itconor/airproc` | See [Docker](docker.md). |
-
-Keep the `web` folder (and `ffmpeg` where there is one) beside the program.
 
 On an older Linux, or a Raspberry Pi without Docker, [build from source](building.md):
 it needs only a C++17 compiler and CMake.

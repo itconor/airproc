@@ -1,30 +1,30 @@
-AirProc - Windows test build
-============================
+AirProc for Windows
+===================
 
-An FM / DAB / streaming audio processor. This is an early test build: the
-sound has not been tuned by ear yet, so please say what you hear.
+An FM / DAB / streaming audio processor. The processing defaults were set by
+measurement, not yet by ear, so please say what you hear.
 
 Quick start
 -----------
-1. Unzip the whole folder somewhere (keep the "web" folder beside the .exe).
-2. Double-click airproc.exe.
-3. Your browser opens the tuning page at http://127.0.0.1:8740/
-4. The first page, Overview, shows the signal flow. Press "+ Add input" and choose a sound
-   card, an AES67 or Livewire stream, a web stream or an audio file. Press
-   "+ Add output" beside FM, DAB or Streaming for where each signal goes.
-   Then press "Apply changes".
+1. Start AirProc from the Start menu (the installer can also put an icon on
+   the desktop). A black window opens: that is the processor.
+2. Your browser opens the tuning page at http://127.0.0.1:8740/
+3. The first time, a set-up guide asks where the audio comes from and where
+   it goes. Later, the Overview page shows the signal flow: press
+   "+ Add input" and "+ Add output", then "Apply changes".
 
-The first time, the only thing set up is an FM output on your default sound
-output, so you hear nothing until you add an input. What you set up is
-remembered for next time. Opening it a second time just shows the page of
-the copy that is running.
+What you set up is remembered for next time. Starting it a second time just
+shows the page of the copy that is running.
 
-IMPORTANT: unzip first. Running it from inside the zip viewer will not work.
+The installer is not signed, so Windows may show "Windows protected your PC"
+when you run it: choose "More info" then "Run anyway". The first run of
+AirProc may also ask about the firewall; the page only listens on this
+computer, so either answer works (allow it if you use AES67, Livewire or
+PTP).
 
-Windows may show "Windows protected your PC" because the program is not
-signed. Choose "More info" then "Run anyway". The first run may also ask
-about the firewall; the page only listens on this computer, so either answer
-works (allow it if you use AES67, Livewire or PTP).
+Settings, presets and logs are in %APPDATA%\AirProc. Updating or removing
+AirProc leaves them alone. To update, run the newer installer: it stops the
+running copy, so start AirProc again afterwards.
 
 To stop it, close the black window.
 

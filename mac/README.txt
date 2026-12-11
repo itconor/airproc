@@ -1,35 +1,34 @@
-AirProc - macOS test build
-==========================
+AirProc for macOS
+=================
 
-An FM / DAB / streaming audio processor. This is an early test build: the
-sound has not been tuned by ear yet.
+An FM / DAB / streaming audio processor. The processing defaults were set by
+measurement, not yet by ear.
 
 Quick start
 -----------
-1. Unzip the folder somewhere. Keep "web" and "ffmpeg" beside "airproc".
-2. Double-click "airproc". A Terminal window opens and your browser shows
-   the tuning page at http://127.0.0.1:8740/
-3. On the Overview page press "Change set-up", add inputs and outputs, then
-   "Apply changes".
+1. Open the disk image and drag AirProc to Applications.
+2. Open AirProc. A waveform icon appears in the menu bar and your browser
+   shows the tuning page at http://127.0.0.1:8740/
+3. The first time, a set-up guide asks where the audio comes from and where
+   it goes. Later, use "Change set-up" on the Overview page.
 
-The first time, the only thing set up is an FM output on your default sound
-output, so you hear nothing until you add an input. What you set up is
-remembered for next time. Opening it a second time just shows the page of
-the copy that is running.
+AirProc has no window of its own. Its menu-bar icon has "Open the AirProc
+page", "Show log" and "Quit AirProc". Quitting stops the audio. If the
+processor ever stops by itself, the app starts it again.
 
-To stop it, close the Terminal window.
+What you set up is remembered for next time. macOS asks for microphone
+access the first time a sound-card input is used, and for local-network
+access when AES67 or Livewire is used or the page is opened to the network.
 
 To use the page from another computer: on the Access page set a password,
 then press "Allow access from the network". The page shows the address to
-open on the other computer, which asks for the password. macOS may ask
-whether to accept incoming connections: allow it. The page is plain http, so
-keep it to a network you control or a VPN, or put an https reverse proxy in
-front: HTTPS.txt says how.
+open on the other computer, which asks for the password. The page is plain
+http, so keep it to a network you control or a VPN, or put an https reverse
+proxy in front: HTTPS.txt (in the app's Resources folder, and in the
+documentation online) says how.
 
-The first time, macOS may refuse to open it because it is not signed by a
-registered developer: right-click "airproc", choose Open, then Open again.
-Do the same once for "ffmpeg". macOS asks for microphone access the first
-time a sound-card input is used.
+To start it when you log in: System Settings, General, Login Items, and add
+AirProc.
 
 Passwords for Icecast servers are kept in your login keychain (look for
 "AirProc" in Keychain Access), not in the settings files. Settings are in
@@ -38,7 +37,9 @@ the folder .airproc in your home folder.
 Secure (https) connections check the server's certificate. For an Icecast
 server with a self-signed certificate, choose "Do not check" on its form.
 
-Run  ./airproc --help  in Terminal for the command-line options.
+The processor itself is at AirProc.app/Contents/Helpers/airproc; run it with
+--help in Terminal for the command-line options. Its output is in
+~/Library/Logs/AirProc.log.
 
 Documentation
 -------------
@@ -53,8 +54,5 @@ is in LICENSE.txt. The source code is at
 https://github.com/itconor/airproc
 The sound-card code is miniaudio (public domain or
 MIT-0) and the font is Inter (SIL Open Font License, in web/assets).
-ffmpeg is a separate program; see the "ffmpeg-licence" folder.
-
-The presets folder holds ready-made settings, and they are in the page's
-preset list from the first start: Christmas for streaming a Christmas
-playlist, Hit Music for a dense, loud CHR or hit-music sound.
+ffmpeg is a separate program; see the "ffmpeg-licence" folder in the app's
+Resources.

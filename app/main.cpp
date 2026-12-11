@@ -2255,6 +2255,7 @@ int main(int argc, char** argv) {
         app.selfPath = self;
         exeDir = std::filesystem::weakly_canonical(std::filesystem::absolute(std::filesystem::path(self), ec), ec).parent_path();
         if (!ec && std::filesystem::exists(exeDir / "web" / "index.html", ec)) app.webDir = (exeDir / "web").string();
+        else if (!ec && std::filesystem::exists(exeDir / ".." / "Resources" / "web" / "index.html", ec)) app.webDir = (exeDir / ".." / "Resources" / "web").lexically_normal().string();   // inside AirProc.app
     }
 #ifdef _WIN32
     const char* home = std::getenv("APPDATA");

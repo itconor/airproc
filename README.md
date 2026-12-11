@@ -50,9 +50,11 @@ measurement, not by listening.
 
 ## Getting it
 
-**Packages** for macOS, Windows and Linux are on the
-[releases page](https://github.com/itconor/airproc/releases). Unzip, run
-`airproc`, and the page opens at http://127.0.0.1:8740/.
+**Installers** are on the
+[releases page](https://github.com/itconor/airproc/releases): a set-up
+program for Windows, a disk image with the app for macOS, and a `.deb` for
+Debian and Ubuntu that runs it as a service. Start it and the page opens at
+http://127.0.0.1:8740/.
 [Getting started](docs/getting-started.md) walks through the first set-up.
 
 **Docker**:

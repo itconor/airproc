@@ -86,3 +86,20 @@ not numbers, and must be compiled **without** `-ffast-math` (or `/fp:fast`):
 fast maths removes exactly those tests. The CMake file does this; a build
 script of your own has to compile that one file with ordinary flags. It
 refuses to compile otherwise.
+
+## Installers
+
+The scripts that make the release installers are in `packaging/`:
+
+- `packaging/linux/build-deb.sh <airproc binary> <version> <out.deb>`: the
+  Debian / Ubuntu package (service file, options file and maintainer scripts
+  are beside it).
+- `packaging/mac/build-app.sh <work folder> <ffmpeg> [commit]` builds
+  `AirProc.app`, a small menu-bar program (`AirProcApp.m`) around the
+  processor; `sign_and_notarize.sh` signs it with a Developer ID, has Apple
+  notarise it and makes the disk image.
+- `packaging/windows/package.cmd <commit> <ffmpeg.exe>` builds with Visual
+  Studio 2022 and runs Inno Setup 6 on `airproc.iss`.
+
+Pass the commit, or the About page of a build made outside a git checkout
+shows none.

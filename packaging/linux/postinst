@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    if ! getent passwd airproc >/dev/null; then
+        useradd --system --home-dir /var/lib/airproc --shell /usr/sbin/nologin --user-group airproc
+    fi
+    mkdir -p /var/lib/airproc
+    chown airproc:airproc /var/lib/airproc
+    chmod 750 /var/lib/airproc
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        if [ -z "$2" ]; then
+            systemctl enable --now airproc.service || true
+            echo "AirProc is running. Its page is at http://127.0.0.1:8740/ on this computer."
+            echo "From another computer:  ssh -L 8740:127.0.0.1:8740 <this server>  then open that address."
+            echo "Options are in /etc/default/airproc."
+        else
+            systemctl try-restart airproc.service || true
+        fi
+    fi
+fi
+exit 0

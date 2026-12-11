@@ -1,0 +1,24 @@
+[Unit]
+Description=AirProc broadcast audio processor
+Documentation=https://github.com/itconor/airproc
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=airproc
+Group=airproc
+SupplementaryGroups=audio
+EnvironmentFile=-/etc/default/airproc
+ExecStart=/opt/airproc/airproc --data /var/lib/airproc --web /opt/airproc/web $AIRPROC_OPTS
+Restart=always
+RestartSec=3
+# PTP (AES67 with a grandmaster) listens on ports 319 and 320.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/airproc
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

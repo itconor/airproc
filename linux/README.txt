@@ -1,40 +1,44 @@
-AirProc - Linux test build (x86-64)
-===================================
+AirProc for Linux (x86-64)
+==========================
 
-An FM / DAB / streaming audio processor. This is an early test build: the
-sound has not been tuned by ear yet.
+An FM / DAB / streaming audio processor. The processing defaults were set by
+measurement, not yet by ear.
 
 Built on Ubuntu 24.04. It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13
 and later); on an older system, build it from the source instead.
 
-Quick start
+The package
 -----------
-1. Unpack the folder somewhere. Keep "web" beside "airproc".
-2. Install ffmpeg from your distribution (for example: sudo apt install
-   ffmpeg). It is needed for web-stream inputs and Icecast outputs.
-3. Run  ./airproc  and open http://127.0.0.1:8740/ in a browser.
-4. On the Overview page press "Change set-up", add inputs and outputs, then
-   "Apply changes".
+    sudo apt install ./airproc_<version>_amd64.deb
 
-On a server with no sound card, start it with
+puts the program in /opt/airproc and runs it as the service "airproc", under
+a user of the same name, with its settings in /var/lib/airproc. ffmpeg and
+curl are installed with it when apt is asked to install recommended
+packages (the default): ffmpeg is needed for web-stream inputs and Icecast
+outputs, curl for reading now-playing text from a playout system.
 
-    ./airproc --audio-backend null
+The page is at http://127.0.0.1:8740/ on that computer. As installed it
+answers only there and opens no sound card. /etc/default/airproc holds the
+service's options and says how to use sound cards and how to reach the page
+from another computer; the quickest way is an SSH tunnel:
 
-and use web-stream or AES67 / Livewire inputs and Icecast or network
-outputs. This is how the project's own test station runs: web stream in,
-streaming chain, Icecast out.
+    ssh -L 8740:127.0.0.1:8740 the-server      then open http://127.0.0.1:8740/
 
-Settings are kept in ~/.airproc ( --data <folder> for another place).
-Run  ./airproc --help  for every option.
+    sudo systemctl restart airproc       after changing the options
+    journalctl -u airproc -f             what it is saying
 
-To use the page from another computer: on the Access page set a password,
-then press "Allow access from the network". The page is plain http, so keep
-it to a network you control or a VPN, or put an https reverse proxy in
-front: HTTPS.txt says how.
+"sudo apt remove airproc" keeps the settings; "sudo apt purge airproc"
+removes them and the user as well.
 
-The presets folder holds ready-made settings, and they are in the page's
-preset list from the first start: Christmas for streaming a Christmas
-playlist, Hit Music for a dense, loud CHR or hit-music sound.
+Running it by hand
+------------------
+    /opt/airproc/airproc --help
+
+lists every option. Run as yourself it keeps its settings in ~/.airproc.
+Stop the service first if both would use port 8740.
+
+The page is plain http, so keep it to a network you control or a VPN, or put
+an https reverse proxy in front: /opt/airproc/HTTPS.txt says how.
 
 Known limits of this build
 --------------------------

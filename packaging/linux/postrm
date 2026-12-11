@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+# Settings and presets in /var/lib/airproc are only removed by "purge".
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/airproc
+    if getent passwd airproc >/dev/null; then userdel airproc || true; fi
+fi
+exit 0

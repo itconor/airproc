@@ -16,11 +16,16 @@ Useful options:
 
 ## Linux (systemd)
 
+The `.deb` package sets all of this up: the program in `/opt/airproc`, a
+user `airproc`, settings in `/var/lib/airproc`, and the service, whose
+options are in `/etc/default/airproc`. The rest of this section is for a
+copy you built yourself, and explains what the package does.
+
 Make a user for it and a data folder:
 
     sudo useradd --system --home-dir /var/lib/airproc --shell /usr/sbin/nologin airproc
     sudo mkdir -p /var/lib/airproc && sudo chown airproc:airproc /var/lib/airproc
-    sudo mkdir -p /opt/airproc && sudo tar -xzf AirProc-linux-x64.tar.gz -C /opt/airproc --strip-components=1
+    sudo mkdir -p /opt/airproc && sudo cp -R airproc web /opt/airproc/      # the program you built and the source's web folder
 
 `/etc/systemd/system/airproc.service`:
 
@@ -65,9 +70,9 @@ Notes:
 
 ## Windows
 
-The simplest is a shortcut to `airproc.exe` (or one of the `.bat` files in
-the package) in the Startup folder (`Win+R`, `shell:startup`). That starts it
-when the user logs in.
+The installer's option *Start AirProc when somebody logs in* puts a
+shortcut to `airproc.exe` in the Startup folder, which starts it when a user
+logs in. (By hand: `Win+R`, `shell:startup`, and make the shortcut there.)
 
 To start it before anyone logs in, use Task Scheduler: a task that runs
 `airproc.exe` with its options *At startup*, *Run whether user is logged on
@@ -77,7 +82,11 @@ account's key.
 
 ## macOS
 
-A launch agent starts it at login and restarts it if it stops.
+The simplest is to add AirProc to *System Settings, General, Login Items*:
+the app then starts at login, sits in the menu bar and starts the processor
+again if it stops.
+
+Without the menu-bar app, a launch agent does the same for the processor alone.
 `~/Library/LaunchAgents/org.airproc.plist`:
 
     <?xml version="1.0" encoding="UTF-8"?>
@@ -85,7 +94,7 @@ A launch agent starts it at login and restarts it if it stops.
     <plist version="1.0"><dict>
       <key>Label</key><string>org.airproc</string>
       <key>ProgramArguments</key><array>
-        <string>/Applications/AirProc/airproc</string>
+        <string>/Applications/AirProc.app/Contents/Helpers/airproc</string>
         <string>--port</string><string>8740</string>
       </array>
       <key>RunAtLoad</key><true/>
