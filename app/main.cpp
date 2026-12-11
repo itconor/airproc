@@ -9,6 +9,7 @@
 #include "net_audio.h"
 #include "webstream.h"
 #include "router.h"
+#include "airproc/uecp.h"
 #include <map>
 #include "secrets.h"
 #include "auth.h"
@@ -109,6 +110,8 @@ struct IoConfig {
     std::string mic[4];          // microphones 1 to 4: "<L|R|LR>;<input entry>", empty = not connected
     std::string route[3];        // per processing chain (FM, DAB, Streaming): the input entry it takes, empty = the on-air programme
     int netTtl = 16, ptpDomain = 0, netBufferMs = 150;
+    int uecpPort = 0;                          // UDP port for UECP from a playout or RDS system; 0 = not listening
+    bool uecpGiven = false;
     bool ptp = false;
     std::map<std::string, Router::Fix> fix;   // by input entry: trim, balance, channels, polarity
 
@@ -124,7 +127,7 @@ struct IoConfig {
             o += b + f.first + "\n";
         }
         o += "routeFm=" + route[0] + "\nrouteDab=" + route[1] + "\nrouteStream=" + route[2] + "\n";
-        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
+        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nuecpPort=" + std::to_string(uecpPort) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
         return o;
     }
     void load(const std::string& text) {
@@ -155,6 +158,7 @@ struct IoConfig {
             else if (k == "netTtl") netTtl = std::max(1, std::min(255, std::atoi(v.c_str())));
             else if (k == "netBuffer") netBufferMs = std::max(20, std::min(1000, std::atoi(v.c_str())));
             else if (k == "ptp") ptp = v == "1";
+            else if (k == "uecpPort") { int n = std::atoi(v.c_str()); uecpPort = n >= 1 && n <= 65535 ? n : 0; uecpGiven = true; }
             else if (k == "ptpDomain") ptpDomain = std::max(0, std::min(127, std::atoi(v.c_str())));
         }
     }
@@ -193,7 +197,7 @@ static bool micEntry(const std::string& v, int& pick, std::string& spec) {
 static bool checkOutput(const std::string& spec, std::string& label, std::string& safe, std::string& err) {
     size_t c = spec.find(':');
     int source = 0;
-    if (c == std::string::npos || !AudioIo::parseSource(spec.substr(0, c), source) || c + 1 >= spec.size()) { err = "an output is <fm|dab|stream|mpx|mic1..mic4|micmix>:<where>, got " + spec; return false; }
+    if (c == std::string::npos || !AudioIo::parseSource(spec.substr(0, c), source) || c + 1 >= spec.size()) { err = "an output is <fm|dab|stream|mpx|cue|mic1..mic4|micmix>:<where>, got " + spec; return false; }
     std::string where = spec.substr(c + 1), sig = spec.substr(0, c);
     safe = spec;
     if (IcecastSpec::isIcecast(where)) {
@@ -473,7 +477,7 @@ struct App {
         std::string text;
         if (name == "Factory default") {
             Params fresh;                                          // keep the station identity
-            fresh.rdsPi = base.rdsPi; fresh.rdsPty = base.rdsPty; fresh.rdsPs = base.rdsPs; fresh.rdsRt = base.rdsRt;
+            fresh.rdsPi = base.rdsPi; fresh.rdsPty = base.rdsPty; fresh.rdsPs = base.rdsPs; fresh.rdsRt = base.rdsRt; fresh.station = base.station;
             base = fresh;
         } else if (!name.empty() && readFile(presetDir() + "/" + name + ".preset", text)) {
             loadText(base, text);
@@ -1159,7 +1163,10 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         char pi[8];
         std::snprintf(pi, sizeof pi, "%04X", app.base.rdsPi);
         o += "},\"rds\":{\"pi\":" + jsonStr(pi) + ",\"pty\":" + std::to_string(app.base.rdsPty) + ",\"ps\":" + jsonStr(app.base.rdsPs) +
-             ",\"rt\":" + jsonStr(app.base.rdsRt) + ",\"nowPlaying\":" + jsonStr(app.nowPlaying) + "},\"input\":" + jsonStr(S ? S->router.status().onAir : std::string()) +
+             ",\"rt\":" + jsonStr(app.base.rdsRt) + ",\"nowPlaying\":" + jsonStr(app.nowPlaying) +
+             ",\"tp\":" + (app.base.station.rdsTp ? "1" : "0") + ",\"ta\":" + (app.base.station.rdsTa ? "1" : "0") + ",\"ms\":" + (app.base.station.rdsMusic ? "1" : "0") +
+             ",\"rtplus\":" + (app.base.station.rdsRtPlus ? "1" : "0") + ",\"af\":" + jsonStr(app.base.station.rdsAf) + "},\"station\":{\"delayFm\":" + num(app.base.station.delayMs[0]) +
+             ",\"delayDab\":" + num(app.base.station.delayMs[1]) + ",\"delayStream\":" + num(app.base.station.delayMs[2]) + ",\"cueGain\":" + num(app.base.station.cueGainDb) + "},\"input\":" + jsonStr(S ? S->router.status().onAir : std::string()) +
              ",\"preset\":{\"name\":" + jsonStr(app.presetName) + ",\"modified\":" + (!app.presetName.empty() && app.presetRef != dumpPreset(app.base) ? "true" : "false") + "},\"presets\":[";
         first = true;
         for (const std::string& n : app.presets()) { o += (first ? "" : ",") + jsonStr(n); first = false; }
@@ -1182,7 +1189,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
              ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") +
-             ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) + ",\"cpu\":" + num(cpu) +
+             ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) +
+             ",\"corr\":[" + num(m.corr[0]) + "," + num(m.corr[1]) + "," + num(m.corr[2]) + "],\"side\":[" + num(m.sideDb[0]) + "," + num(m.sideDb[1]) + "," + num(m.sideDb[2]) + "]" + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
         res.body = o;
     } else if (p == "/api/audio") {
@@ -1340,7 +1348,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(spec) + ",\"pick\":" + jsonStr(pick == 1 ? "R" : pick == 2 ? "LR" : "L") + ",\"label\":" + jsonStr(label) + "}";
         }
         o += "],\"route\":{\"fm\":" + jsonStr(app.io.route[0]) + ",\"dab\":" + jsonStr(app.io.route[1]) + ",\"stream\":" + jsonStr(app.io.route[2]) + "}";
-        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
+        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"uecpPort\":" + std::to_string(app.io.uecpPort) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
              ",\"ptp\":" + (app.io.ptp ? "true" : "false") + ",\"ptpDomain\":" + std::to_string(app.io.ptpDomain) + ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") +
              ",\"busy\":" + (S ? "false" : "true") + ",\"devices\":{\"in\":[";
         if (S) for (size_t i = 0; i < S->io.inputNames().size(); ++i) o += (i ? "," : "") + jsonStr(S->io.inputNames()[i]);
@@ -1451,6 +1459,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         next.load(req.body);
         std::string label, safe, err;
         for (int i = 0; i < 4; ++i) if (!next.micGiven[i]) next.mic[i] = app.io.mic[i];      // an older page does not send them: they stay
+        if (!next.uecpGiven) next.uecpPort = app.io.uecpPort;
         next.fix = app.io.fix;                                                               // the input tools are set on their own (/api/inputs/fix)
         if (next.inputs.size() > 16 || next.outputs.size() > 32) err = "16 inputs and 32 outputs at most";
         for (size_t i = 0; err.empty() && i < next.inputs.size(); ++i) checkInput(next.inputs[i], label, err);
@@ -2354,6 +2363,52 @@ int main(int argc, char** argv) {
         }
         { std::lock_guard<std::mutex> g(app.clMu); app.loadCluster(); }
         std::thread([&app] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); clusterTick(app); } }).detach();
+        // UECP over UDP: PI, PS, radiotext, PTY, TP/TA and M/S from a playout or RDS management system.
+        std::thread([&app] {
+            sock_t fd = kBadSock;
+            int bound = 0;
+            std::vector<uint8_t> buf(2048);
+            for (;;) {
+                int want;
+                { std::lock_guard<std::mutex> g(app.mu); want = app.io.uecpPort; }
+                if (want != bound) {
+                    if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
+                    bound = want;
+                    if (want > 0) {
+                        netInit();
+                        fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+                        sockaddr_in a{};
+                        a.sin_family = AF_INET; a.sin_port = htons(uint16_t(want)); a.sin_addr.s_addr = htonl(INADDR_ANY);
+                        if (fd == kBadSock || ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+                            std::fprintf(stderr, "UECP: cannot listen on UDP port %d\n", want);
+                            if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
+                        } else {
+#ifdef _WIN32
+                            DWORD tv = 1000;
+#else
+                            timeval tv{1, 0};
+#endif
+                            ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);
+                            std::printf("UECP: listening on UDP port %d\n", want);
+                        }
+                    }
+                }
+                if (fd == kBadSock) { std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
+                auto got = ::recv(fd, reinterpret_cast<char*>(buf.data()), int(buf.size()), 0);
+                if (got <= 0) continue;
+                UecpUpdate u;
+                if (!uecpParse(buf.data(), size_t(got), u)) continue;
+                std::lock_guard<std::mutex> g(app.mu);
+                if (u.pi >= 0) app.base.rdsPi = uint16_t(u.pi);
+                if (u.pty >= 0) app.base.rdsPty = u.pty;
+                if (u.tp >= 0) app.base.station.rdsTp = u.tp != 0;
+                if (u.ta >= 0) app.base.station.rdsTa = u.ta != 0;
+                if (u.ms >= 0) app.base.station.rdsMusic = u.ms != 0;
+                if (u.hasPs) app.base.rdsPs = u.ps;
+                if (u.hasRt) app.nowPlaying = u.rt.substr(0, 64);          // like /api/nowplaying: the station's own text is kept for when it is empty
+                app.pushAndSave();
+            }
+        }).detach();
         std::thread([&app] {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(3));

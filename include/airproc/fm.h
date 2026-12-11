@@ -205,7 +205,13 @@ public:
     void setMusic(bool v) { ms_ = v; }
     void setPs(const std::string& ps);
     void setRt(const std::string& rt);
+    // Alternative frequencies (method A): MHz separated by commas or spaces, 87.6 to 107.9, 25 at most.
+    void setAf(const std::string& list);
+    // RT+: tag the artist and the title in a radiotext of the form "Artist - Title".
+    void setRtPlus(bool on) { rtPlus_ = on; }
     float next();
+    // The four information words of the next group (for tests; next() uses the same).
+    void nextGroup(uint16_t b[4]) { buildGroup(); for (int i = 0; i < 4; ++i) b[i] = uint16_t(blocks_[i] >> 10); }
 
     static uint16_t checkword(uint16_t info);
     static constexpr uint16_t kOffA = 0x0FC, kOffB = 0x198, kOffC = 0x168, kOffD = 0x1B4;
@@ -229,6 +235,12 @@ private:
     char ps_[8] = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
     char rt_[64];
     bool haveRt_ = false;
+    std::vector<uint8_t> af_;            // AF codes
+    size_t afPos_ = 0;
+    bool rtPlus_ = false;
+    int rtpToggle_ = 0;
+    int tag_[2][3] = {{0, 0, 0}, {0, 0, 0}};   // content type, start, length - 1
+    void findTags();
 };
 
 // ---------------------------------------------------------------------------

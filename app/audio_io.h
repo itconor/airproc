@@ -23,7 +23,7 @@
 
 class AudioIo {
 public:
-    enum Source { kFm = 0, kStream = 1, kDab = 2, kMpx = 3, kMic1 = 4, kMicMix = 8 };   // 4..7 = microphones 1 to 4
+    enum Source { kFm = 0, kStream = 1, kDab = 2, kMpx = 3, kMic1 = 4, kMicMix = 8, kCue = 9 };   // 4..7 = microphones 1 to 4
     struct OutSpec { std::string device; int source = kFm; };
     struct Config {
         std::string backend;                 // "" = system default, "null" = no hardware (testing)
@@ -33,17 +33,20 @@ public:
     static const char* sourceName(int s) {
         static const char* mic[5] = {"Microphone 1", "Microphone 2", "Microphone 3", "Microphone 4", "Microphone mix"};
         if (s >= kMic1 && s <= kMicMix) return mic[s - kMic1];
+        if (s == kCue) return "Presenter monitor";
         return s == kMpx ? "MPX" : s == kStream ? "Streaming" : s == kDab ? "DAB" : "FM monitor";
     }
     // The two channels of one output signal (not MPX).  A microphone is the same on both.
     static void stereoOf(const airproc::Output& o, int source, const std::vector<float>*& L, const std::vector<float>*& R) {
         if (source >= kMic1 && source <= kMicMix) { L = R = source == kMicMix ? &o.micMix : &o.mic[source - kMic1]; return; }
+        if (source == kCue) { L = &o.cueL; R = &o.cueR; return; }
         L = source == kStream ? &o.streamL : source == kDab ? &o.dabL : &o.monL;
         R = source == kStream ? &o.streamR : source == kDab ? &o.dabR : &o.monR;
     }
     static bool parseSource(const std::string& s, int& out) {
         if (s == "fm") out = kFm; else if (s == "stream") out = kStream; else if (s == "dab") out = kDab; else if (s == "mpx") out = kMpx;
         else if (s == "micmix") out = kMicMix;
+        else if (s == "cue") out = kCue;
         else if (s.size() == 4 && s.compare(0, 3, "mic") == 0 && s[3] >= '1' && s[3] <= '4') out = kMic1 + (s[3] - '1');
         else return false;
         return true;

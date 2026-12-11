@@ -705,6 +705,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     var lines = [(ch.speech ? 'Speech' : 'Music') + '  (' + Math.round(100 * ch.speechProb) + ' % voice)'];
     if (meterChain === 'fm' && m.audible !== undefined) lines.push('Clipper distortion audible ' + m.audible.toFixed(1) + ' %' + (m.adaptOn ? '   adaptive drive ' + (m.adapt >= 0 ? '+' : '') + m.adapt.toFixed(1) + ' dB' : ''));
     if (m.expander) { var xg = m.expander[meterChain === 'dab' ? 1 : meterChain === 'stream' ? 2 : 0]; if (xg > 0.05) lines.push('Expander \u2212' + xg.toFixed(1) + ' dB'); }
+    if (m.corr) { var ci = meterChain === 'dab' ? 1 : meterChain === 'stream' ? 2 : 0; if (m.side[ci] > -98) lines.push('Stereo: correlation ' + (m.corr[ci] >= 0 ? '+' : '') + m.corr[ci].toFixed(2) + ', difference ' + m.side[ci].toFixed(0) + ' dB under the sum'); else lines.push('Stereo: mono'); }
     if (meterChain === 'fm' && (m.hfLimit > 0.05 || m.bassClip > 0.05)) lines.push((m.hfLimit > 0.05 ? 'HF limiter \u2212' + m.hfLimit.toFixed(1) + ' dB at 10 kHz' : '') + (m.hfLimit > 0.05 && m.bassClip > 0.05 ? '   ' : '') + (m.bassClip > 0.05 ? 'Bass clipped ' + m.bassClip.toFixed(1) + ' %' : ''));
     if (meterChain === 'fm') lines.push('MPX power ' + (m.mpxPower > -90 ? (m.mpxPower >= 0 ? '+' : '') + m.mpxPower.toFixed(1) + ' dBr' : '-') + (m.mpxPowerRed > 0.05 ? '  held back ' + m.mpxPowerRed.toFixed(1) + ' dB' : ''));
     else lines.push('True peak ' + (ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-') + (Math.abs(ch.trim) > 0.05 ? '   loudness trim ' + (ch.trim >= 0 ? '+' : '') + ch.trim.toFixed(1) + ' dB' : ''));
@@ -752,6 +753,15 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'fm.hfLimit': 'Gives bright peaks less pre-emphasis for a moment, so the final clipper does not have to cut them hard.',
     'fm.hfLimitAllow': 'How far over its level the highs may still drive the clipper. 0 leaves the clipper nothing to do on bright sounds (cleanest, a little duller); more is brighter and less clean.',
     'fm.hfLimitRelease': 'How quickly the highs come back after a bright peak.',
+    'rds.af': 'Other frequencies this same programme is on. A car radio moves to the strongest. Leave empty with one transmitter.',
+    'rds.rtplus': 'Marks which part of the radiotext is the artist and which the title, for radios that show them apart. Needs the text as "Artist - Title", which is what the now-playing request gives.',
+    'rds.tp': 'Tells radios this station carries traffic announcements. Set it only if it does.',
+    'rds.ta': 'On while a traffic announcement is on air: radios set to traffic turn the volume up or leave a CD for it. Your playout system can switch it with a request to /api/set (rds.ta=1, then rds.ta=0).',
+    'rds.ms': 'Lets radios with separate music and speech volume settings choose.',
+    'delay.fm': 'Holds the FM composite and FM audio back by this many milliseconds.',
+    'delay.dab': 'Holds the DAB output back by this many milliseconds.',
+    'delay.stream': 'Holds the streaming output back by this many milliseconds.',
+    'cue.gain': 'Level of the presenter monitor output. It is the on-air input after the AGC only, a few milliseconds behind the microphone, so presenters can wear it without hearing an echo of themselves.',
     'fm.preemphasis': 'The treble boost every FM transmitter uses: 50 in Europe and most of the world, 75 in the Americas and South Korea. Use 0 only if the transmitter adds it itself.',
     'fm.drive': 'How hard the final clipper works. More is louder and less clean. Watch the Clipper meter: a few percent is typical, well over ten is heavy.',
     'fm.lfCancel': 'Takes out the bass distortion the clipper would add. 1 is the cleanest bass; lower lets a little more level through.',
@@ -805,6 +815,16 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'Loudness': 'How loud this output is to the ear over the last three seconds (ITU-R BS.1770).',
     'Detail': 'Whether the programme looks like a bare voice or music (a reading only), and the true peak, loudness trim or multiplex power for this output. When they are working, also what the expander, the HF limiter and the bass clipper are taking off.'
   };
+  var STAGE_TIPS = {
+    'stereo.width': '100 is the stereo as it comes. Lower is narrower, 0 is mono. Higher widens it; over about 130 sounds hollow in mono.',
+    'stereo.monoBass': 'Below this frequency left and right are made the same. Bass is hardly heard as stereo, and in mono it costs less level. 0 switches it off; 100 to 150 is usual.',
+    'bassEnh.enabled': 'Adds harmonics of the lowest notes so small loudspeakers still give the note. The bass itself is unchanged.',
+    'bassEnh.freq': 'Harmonics are made from what lies below this frequency.',
+    'bassEnh.amount': 'How loud the added harmonics are against the bass they are made from. -12 is plain to hear on a small radio and hard to notice on a large one.',
+    'codec.enabled': 'Filters that help a codec at a low bit rate. Leave off at 192 kbps and above.',
+    'codec.lowpass': 'Nothing above this frequency is sent to the codec. 20000 leaves everything.',
+    'codec.sideLowpass': 'Above this frequency left and right are made the same, so the codec does not spend bits on stereo there. 20000 leaves the stereo alone.'
+  };
   var EQ_TIPS = {
     'enabled': 'Switches the four equaliser sections on. With every gain at 0 it changes nothing.',
     'low.freq': 'Everything below about this frequency is raised or lowered by the low shelf.',
@@ -818,6 +838,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     if (TIPS[key]) return TIPS[key];
     var m = /\.band\.\d\.(.+)$/.exec(key);
     if (m && BAND_TIPS[m[1]]) return BAND_TIPS[m[1]];
+    m = /\.(stereo|bassEnh|codec)\.(.+)$/.exec(key);
+    if (m && STAGE_TIPS[m[1] + '.' + m[2]]) return STAGE_TIPS[m[1] + '.' + m[2]];
     m = /\.eq\.(.+)$/.exec(key);
     if (m && EQ_TIPS[m[1]]) return EQ_TIPS[m[1]];
     m = /^mbagc\.band\.(\d)$/.exec(key);
@@ -939,6 +961,16 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     inputs[key] = { set: function (x) { i.value = x; } };
     return t;
   }
+  function pickField(label, key, opts, value) {
+    var t = el('div', 'text'), l = el('label', 'lab', label), s = el('select');
+    l.style.display = 'flex'; l.style.gap = '6px'; l.style.alignItems = 'center'; withTip(l, key, label);
+    opts.forEach(function (o) { var e = el('option', null, o[1]); e.value = o[0]; s.appendChild(e); });
+    s.value = value;
+    s.addEventListener('change', function () { send(key, s.value); });
+    t.appendChild(l); t.appendChild(s);
+    inputs[key] = { set: function (x) { s.value = String(x); } };
+    return t;
+  }
   function byGroup(name) { return schema.filter(function (d) { return d.group === name; }); }
   function gridOf(names) {
     var g = el('div', 'grid');
@@ -967,7 +999,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         var cp = el('button', 'btn ghost', 'Copy these band and equaliser settings to ' + chainNames[to]);
         cp.addEventListener('click', function () {
           var lines = [];
-          Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0 || k.indexOf(c + '.eq.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
+          Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0 || k.indexOf(c + '.eq.') === 0 || k.indexOf(c + '.stereo.') === 0 || k.indexOf(c + '.bassEnh.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
           post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy these band and equaliser settings to ' + chainNames[to]; }, 2500); });
         });
         bar.appendChild(cp);
@@ -998,6 +1030,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       });
       tb.appendChild(body); bw.appendChild(tb); p.appendChild(bw);
 
+      p.appendChild(el('div', 'sub', 'Stereo and bass, before the bands'));
+      p.appendChild(el('p', 'note', 'Width sets how much of the difference between left and right goes through: 100 % is as it comes, 0 is mono, more is wider (and more work for the ' + (c === 'fm' ? 'clipper, and more multipath on a weak signal' : 'limiter and the codec') + '). Mono bass makes the two channels the same below the frequency given. Bass enhancement adds harmonics of the lowest notes, so small loudspeakers that cannot play them still give the note; the bass itself is left as it was.'));
+      p.appendChild(gridOf([nm + ' Stereo', nm + ' Bass enhancement']));
       p.appendChild(el('div', 'step', '3  Equaliser'));
       p.appendChild(el('p', 'note', 'A low shelf, two bells and a high shelf, after the five bands have been put back together. Here the multiband AGC and the compressors cannot even it out again, so what is set is what goes to air. It comes before the ' + (c === 'fm' ? 'clipper' : 'limiter') + ': a boost makes that work harder, so add a little and take the drive down if it does.'));
       p.appendChild(gridOf([nm + ' Equaliser']));
@@ -1018,6 +1053,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         p.appendChild(gridOf(['Stereo & RDS']));
         p.appendChild(el('p', 'note', 'The station name and radiotext carried by RDS are on the Station page.'));
       } else {
+        p.appendChild(el('div', 'sub', 'For the codec'));
+        p.appendChild(el('p', 'note', 'A codec at a low bit rate spends bits on the top octave, and on stereo up there, that the rest of the sound then goes without. The low-pass takes off what the bit rate cannot carry well anyway; "highs in mono above" removes the stereo difference above a frequency. As a start: 128 kbps MP3 or 64 kbps AAC, low-pass 15000; 96 kbps MP3 or 48 kbps AAC, low-pass 13000 and mono above 8000. At 192 kbps and up, leave it off.'));
+        p.appendChild(gridOf([nm + ' Codec']));
         p.appendChild(el('div', 'step', '4  Drive and limiter'));
         p.appendChild(el('p', 'note', c === 'dab' ? 'A drive into a look-ahead limiter with its own ceiling. No pre-emphasis and no clipping, which suits a DAB+ encoder.' : 'A drive into a look-ahead limiter with its own ceiling, ready for a streaming encoder or an Icecast output.'));
         p.appendChild(gridOf([nm]));
@@ -1324,7 +1362,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   function ioBody(d) {
     return d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
       .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
-      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).join('\n') + '\n';
+      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).concat(d.uecpPort == null ? [] : ['uecpPort=' + d.uecpPort]).join('\n') + '\n';
   }
   // The Network tab's audio network settings.  Saved on their own: the rest of
   // the set-up is read fresh and sent back as it is.
@@ -1337,11 +1375,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       box.textContent = '';
       var g = el('div', 'grid'), acts = el('div', 'saverow');
       var nif = selectOf(ifaceOptions(d), d.netInterface || ''), ttl = inputOf(d.netTtl, '', 'number'), nbuf = inputOf(d.netBuffer || 150, '', 'number');
-      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], d.ptp ? '1' : '0'), dom = inputOf(d.ptpDomain, '', 'number');
-      [field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom)].forEach(function (f) { g.appendChild(f); });
+      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], d.ptp ? '1' : '0'), dom = inputOf(d.ptpDomain, '', 'number'), uecp = inputOf(d.uecpPort || 0, '', 'number');
+      [field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom), field('RDS data in (UECP over UDP): port, 0 = off', uecp)].forEach(function (f) { g.appendChild(f); });
       var save = el('button', 'btn', 'Save'), msg = el('span', 'note', netMsg);
       save.addEventListener('click', function () {
-        var v = { netInterface: nif.value.trim(), netTtl: parseInt(ttl.value, 10) || 16, netBuffer: Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)), ptp: ptp.value === '1', ptpDomain: parseInt(dom.value, 10) || 0 };
+        var v = { netInterface: nif.value.trim(), netTtl: parseInt(ttl.value, 10) || 16, netBuffer: Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)), ptp: ptp.value === '1', ptpDomain: parseInt(dom.value, 10) || 0, uecpPort: Math.max(0, Math.min(65535, parseInt(uecp.value, 10) || 0)) };
         save.disabled = true;
         fetch('/api/io').then(jsonOf).then(function (cur) {
           if (cur.busy) return { ok: false, error: 'inputs and outputs are restarting; try again in a moment' };
@@ -1691,7 +1729,20 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       g.appendChild(textField('Programme type (0-31)', 'rds.pty', state.rds.pty, 2));
       g.appendChild(textField('Station name (PS, 8 characters)', 'rds.ps', state.rds.ps, 8));
       g.appendChild(textField('Radiotext when nothing is playing', 'rds.rt', state.rds.rt, 64));
+      g.appendChild(textField('Alternative frequencies (MHz, commas between)', 'rds.af', state.rds.af || '', 200, '96.7, 102.4'));
+      g.appendChild(pickField('Artist and title tags (RT+)', 'rds.rtplus', [['0', 'Off'], ['1', 'On']], String(state.rds.rtplus || 0)));
+      g.appendChild(pickField('Traffic programme (TP)', 'rds.tp', [['0', 'No'], ['1', 'Yes: this station carries traffic announcements']], String(state.rds.tp || 0)));
+      g.appendChild(pickField('Traffic announcement now (TA)', 'rds.ta', [['0', 'Off'], ['1', 'On air now']], String(state.rds.ta || 0)));
+      g.appendChild(pickField('Music or speech flag', 'rds.ms', [['1', 'Music'], ['0', 'Speech']], String(state.rds.ms === 0 ? 0 : 1)));
       p.appendChild(g);
+      p.appendChild(el('div', 'sub', 'Timing and presenter monitor'));
+      p.appendChild(el('p', 'note', 'A delay on a whole output, so that FM, DAB and streaming reach the listener together (a radio that changes between FM and DAB then does not jump), or to line up transmitters that share a frequency. DAB is usually the later one, so the delay goes on FM: measure the gap on a radio and put it here. The FM delay holds back the composite and the FM audio alike. The presenter monitor is not delayed.'));
+      var g2 = el('div', 'grid'), ss = state.station || {};
+      g2.appendChild(textField('FM delay, ms (0 to 10000)', 'delay.fm', ss.delayFm || 0, 5));
+      g2.appendChild(textField('DAB delay, ms', 'delay.dab', ss.delayDab || 0, 5));
+      g2.appendChild(textField('Streaming delay, ms', 'delay.stream', ss.delayStream || 0, 5));
+      g2.appendChild(textField('Presenter monitor gain, dB', 'cue.gain', ss.cueGain == null ? 6 : ss.cueGain, 5));
+      p.appendChild(g2);
       p.appendChild(el('div', 'sub', 'Now playing'));
       var n = el('p', 'note'); n.id = 'nowp'; p.appendChild(n);
       var how = el('p', 'note');
@@ -1984,8 +2035,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   // "Change set-up" turns the same picture into an editable draft that is
   // sent whole when Apply is pressed.
   var SU = null, LIVE = null, editing = false, suMsg = '', form = null, flowSig = '', R = null;
-  var SIGNALS = [['fm', 'FM audio (as a receiver hears it)'], ['dab', 'DAB'], ['stream', 'Streaming'], ['mpx', 'FM composite (MPX, 192 kHz)']];
-  var CHAINS = [{ id: 'fm', name: 'FM processing', tab: 'FM', sigs: ['fm', 'mpx'], live: ['FM monitor', 'MPX'] },
+  var SIGNALS = [['fm', 'FM audio (as a receiver hears it)'], ['dab', 'DAB'], ['stream', 'Streaming'], ['mpx', 'FM composite (MPX, 192 kHz)'], ['cue', 'Presenter monitor (levelled only, no delay to speak of)']];
+  var CHAINS = [{ id: 'fm', name: 'FM processing', tab: 'FM', sigs: ['fm', 'mpx', 'cue'], live: ['FM monitor', 'MPX', 'Presenter monitor'] },
                 { id: 'dab', name: 'DAB processing', tab: 'DAB', sigs: ['dab'], live: ['DAB'] },
                 { id: 'stream', name: 'Streaming processing', tab: 'Streaming', sigs: ['stream'], live: ['Streaming'] }];
 
@@ -2539,7 +2590,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state = s;
       Object.keys(s.params).forEach(function (k) { if (inputs[k] && !pending.hasOwnProperty(k)) inputs[k].set(s.params[k]); });
-      ['pi', 'pty', 'ps', 'rt'].forEach(function (k) { var i = inputs['rds.' + k]; if (i && document.activeElement.tagName !== 'INPUT') i.set(s.rds[k]); });
+      ['pi', 'pty', 'ps', 'rt', 'af', 'rtplus', 'tp', 'ta', 'ms'].forEach(function (k) { var i = inputs['rds.' + k]; if (i && document.activeElement.tagName !== 'INPUT') i.set(s.rds[k]); });
       drawDerived();
     });
   }

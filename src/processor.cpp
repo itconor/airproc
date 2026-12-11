@@ -55,6 +55,15 @@ void Processor::apply(const Params& p, bool first) {
         }
     }
     for (int k = 0; k < kChains; ++k) { agc_[k].setup(fs, p.agc); exp_[k].setup(fs, p.expander); }
+    for (int k = 0; k < kChains; ++k) {
+        ch_[k].stereo.setup(fs, p.chain[size_t(k)].stereo);
+        ch_[k].bassEnh.setup(fs, p.chain[size_t(k)].bassEnh);
+        ch_[k].codec.setup(fs, p.chain[size_t(k)].codec);
+        size_t d = size_t(std::max(0.0, std::min(10000.0, p.station.delayMs[k])) * 48.0 + 0.5);
+        dly_[k][0].set(d); dly_[k][1].set(d);
+        if (k == kChainFm) dlyMpx_.set(d * 4);
+    }
+    cueGain_ = dbToLin(p.station.cueGainDb);
     hfLim_.setup(kMpxRate, p.preEmphasisUs, p.clip.threshold, p.hfLimit);
     bassLevel_ = p.clip.threshold * dbToLin(p.bassClip.levelDb);
     MbAgcParams mb = p.mbagc;                // band targets are kept relative to the AGC target
@@ -86,6 +95,9 @@ void Processor::apply(const Params& p, bool first) {
     rds_.setPty(p.rdsPty);
     if (first || p.rdsPs != p_.rdsPs) rds_.setPs(p.rdsPs);
     if (first || p.rdsRt != p_.rdsRt) rds_.setRt(p.rdsRt);
+    rds_.setTp(p.station.rdsTp); rds_.setTa(p.station.rdsTa); rds_.setMusic(p.station.rdsMusic);
+    rds_.setRtPlus(p.station.rdsRtPlus);
+    rds_.setAf(p.station.rdsAf);
     p_ = p;
 }
 
@@ -146,13 +158,21 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             agc_[k].process(fl_[k], fr_[k]);
         }
 
+        {   // presenter monitor: the on-air input after the AGC, into a soft ceiling
+            auto soft = [](double x) { double a = std::fabs(x); if (a <= 0.5) return x; double y = 0.5 + 0.39 * std::tanh((a - 0.5) / 0.39); return x < 0 ? -y : y; };
+            out.cueL.push_back(float(soft(fl_[kChainFm] * cueGain_)));
+            out.cueR.push_back(float(soft(fr_[kChainFm] * cueGain_)));
+        }
         double sumL[kChains], sumR[kChains];
         for (int k = 0; k < kChains; ++k) {
             ChainState& c = ch_[k];
             if (!active_[k]) { sumL[k] = sumR[k] = 0; continue; }
             double bl[kBands], br[kBands], accL = 0, accR = 0;
-            c.xo[0].process(fl_[k], bl);
-            c.xo[1].process(fr_[k], br);
+            double xl = fl_[k], xr = fr_[k];
+            c.stereo.process(xl, xr);
+            c.bassEnh.process(xl, xr);
+            c.xo[0].process(xl, bl);
+            c.xo[1].process(xr, br);
             c.mb.process(bl, br);
             for (int b = 0; b < kBands; ++b) {
                 c.comp[b].process(bl[b], br[b]);
@@ -165,6 +185,7 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
                 accR += br[b] * c.mix[b];
             }
             sumL[k] = c.eq[0].process(accL); sumR[k] = c.eq[1].process(accR);
+            if (k != kChainFm) c.codec.process(sumL[k], sumR[k]);
         }
         const double sl = sumL[kChainFm], sr = sumR[kChainFm], dl = sumL[kChainDab], dr = sumR[kChainDab];
         const double stl = sumL[kChainStream], str = sumR[kChainStream];
@@ -176,8 +197,9 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             gl = float(dl * g); gr = float(dr * g);
             finish(0, kChainDab, dabLim_, gl, gr, bm_.dabPeak);
         }
-        out.dabL.push_back(gl);
-        out.dabR.push_back(gr);
+        corr(kChainDab, gl, gr);
+        out.dabL.push_back(dly_[kChainDab][0].process(gl));
+        out.dabR.push_back(dly_[kChainDab][1].process(gr));
 
         // streaming output
         float fl = 0, fr = 0;
@@ -186,13 +208,14 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             fl = float(stl * g); fr = float(str * g);
             finish(1, kChainStream, streamLim_, fl, fr, bm_.streamPeak);
         }
-        out.streamL.push_back(fl);
-        out.streamR.push_back(fr);
+        corr(kChainStream, fl, fr);
+        out.streamL.push_back(dly_[kChainStream][0].process(fl));
+        out.streamR.push_back(dly_[kChainStream][1].process(fr));
 
         // FM path at 192 kHz
         if (!active_[kChainFm]) {
-            out.mpx.insert(out.mpx.end(), 4, 0.0f);
-            out.monL.push_back(0); out.monR.push_back(0);
+            for (int q = 0; q < 4; ++q) out.mpx.push_back(dlyMpx_.process(0.0f));
+            out.monL.push_back(dly_[kChainFm][0].process(0)); out.monR.push_back(dly_[kChainFm][1].process(0));
             continue;
         }
         adaptLin_ += (adaptTarget_ - adaptLin_) * (1.0 / 2400.0);   // ~50 ms glide
@@ -217,12 +240,13 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
                 mpxCtl_.hop(mpxPow_);
                 m_.mpxPowerMaxDbr = std::max(m_.mpxPowerMaxDbr, mpxPow_.dbr60());
             }
-            out.mpx.push_back(mpx);
+            out.mpx.push_back(dlyMpx_.process(mpx));
             float ml = de_[0].de(cl), mr = de_[1].de(cr);
             if (k == 0) {
                 pk(bm_.monPeak, ml); pk(bm_.monPeak, mr);
                 loud_[kChainFm].process(ml, mr);
-                out.monL.push_back(ml); out.monR.push_back(mr);
+                corr(kChainFm, ml, mr);
+                out.monL.push_back(dly_[kChainFm][0].process(ml)); out.monR.push_back(dly_[kChainFm][1].process(mr));
                 bool done = watch_.push(rl, rr, ml, mr);
                 if (done && watch_.judged()) {
                     ++watchJudged_;
@@ -252,6 +276,13 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         bm_.loudS[k] = float(loud_[k].shortTerm());
         bm_.speechProb[k] = float(sp_[k].probability());
         bm_.speech[k] = sp_[k].speech();
+        {
+            const ChainState& c = ch_[k];
+            double den = std::sqrt(c.cLL * c.cRR);
+            bm_.corr[k] = den > 1e-12 ? float(c.cLR / den) : 0.0f;
+            double mm = c.cLL + c.cRR + 2 * c.cLR, ss = c.cLL + c.cRR - 2 * c.cLR;
+            bm_.sideDb[k] = mm > 1e-12 && ss > 1e-14 ? float(10 * std::log10(ss / mm)) : -99.0f;
+        }
         if (bm_.truePeak[k] > 0) m_.truePeakDb[k] = std::max(m_.truePeakDb[k], linToDb(bm_.truePeak[k]));
     }
     bm_.trimDb[kChainDab] = float(trim_[0].trimDb());

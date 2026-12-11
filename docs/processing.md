@@ -3,15 +3,16 @@
 ## The signal chain
 
     48 kHz in -> input tools (per input) -> high-pass -> phase rotator
-              -> expander (optional) -> gated AGC
+              -> expander (optional) -> gated AGC -> presenter monitor output
+      each chain then starts with stereo width, mono bass and bass enhancement (all optional)
       +-> FM:        5-band crossover -> per band slow AGC -> compressor -> limiter -> sum
       |              -> equaliser (optional) -> multiplex power limit (optional)
       |              -> bass clipper (optional) -> x4 to 192 kHz with 15 kHz low-pass
       |              -> HF limiter (optional) -> pre-emphasis -> final clipper
       |              -> stereo encoder -> composite clipper -> + pilot + RDS -> MPX
-      +-> DAB:       its own 5-band stage -> equaliser (optional) -> drive
+      +-> DAB:       its own 5-band stage -> equaliser, codec filters (optional) -> drive
       |              -> loudness hold (optional) -> true-peak look-ahead limiter -> DAB output
-      +-> Streaming: its own 5-band stage -> equaliser (optional) -> drive
+      +-> Streaming: its own 5-band stage -> equaliser, codec filters (optional) -> drive
                      -> loudness hold (optional) -> true-peak look-ahead limiter -> streaming output
 
 FM, DAB and streaming share the high-pass, the phase rotator, the AGC and the
@@ -44,6 +45,20 @@ and its equaliser to another.
   sources do not need it.
 - **AGC**: a slow wideband gain that brings every source to the same level.
   It holds its gain in pauses (the gate), so silence is not pulled up.
+- **Stereo** (`fm.stereo.width`, `fm.stereo.monoBass`, and the same for
+  `dab.` and `stream.`): at the start of each chain. Width is how much of
+  the difference between left and right goes through: 100 % as it comes, 0
+  mono, up to 200. Mono bass makes the channels the same below a frequency.
+  Both are fixed settings on the whole difference signal. Wider stereo is
+  more work for the clipper or limiter that follows, and on FM more
+  multipath distortion on a weak signal. The Detail meter shows the
+  left/right correlation of each output (+1 mono, 0 unrelated, below 0 will
+  cancel in mono) and how far the difference is under the sum.
+- **Bass enhancement** (`fm.bassEnh.`, `dab.bassEnh.`, `stream.bassEnh.`):
+  harmonics are made from the bass below `bassEnh.freq` and added at
+  `bassEnh.amount` dB against the bass they come from, so a small
+  loudspeaker that cannot play a low note still gives it. The bass itself is
+  unchanged. Off by default.
 - **Multiband AGC** (`mbagc.`): after the crossover each band is steered
   slowly (seconds) towards a level of its own, so a dull record and a bright
   one reach the compressors with about the same balance. A band may move
@@ -57,6 +72,13 @@ and its equaliser to another.
   which steers every band to its own level; here what is set is what goes to
   air. It comes before the clipper or limiter, so a boost makes those work
   harder. Off by default.
+- **Codec filters** (`dab.codec.`, `stream.codec.`): a steep low-pass
+  (`codec.lowpass`) and the stereo difference rolled off above
+  `codec.sideLowpass`, for outputs that go to a codec at a low bit rate,
+  which otherwise spends bits on the top octave and on stereo up there. To
+  start from: 128 kbps MP3 or 64 kbps AAC, low-pass 15000; 96 kbps MP3 or
+  48 kbps AAC, low-pass 13000 and the difference from 8000. Off by default;
+  leave it off at 192 kbps and above.
 - **Loudness**: the meters read programme loudness (ITU-R BS.1770) and true
   peak for every output. `stream.loudness=1` with `stream.target=-16` (and
   the same for `dab.`) slowly trims that output to hold the target, within
@@ -122,7 +144,39 @@ programme type and radiotext. A playout system sets the now-playing text with
 
 or `?text=…` (empty clears it), or by writing it to a file named with
 `--nowplaying-file`. It replaces the radiotext and is sent to Icecast
-servers. RDS clock time, RT+, AF lists and TA switching are not built.
+servers.
+
+Also on the Station tab, saved with the station and not with presets:
+
+- **Alternative frequencies** (`rds.af`): up to 25, in MHz, sent by method A.
+- **RT+** (`rds.rtplus`): tags the artist and the title in a radiotext of
+  the form "Artist - Title", which is what the now-playing request gives.
+- **TP, TA and music/speech** (`rds.tp`, `rds.ta`, `rds.ms`). A playout
+  system switches a traffic announcement with `POST /api/set` and the body
+  `rds.ta=1`, then `rds.ta=0`.
+- **UECP**: with a port given under *RDS data in* on the Network tab,
+  AirProc listens on that UDP port for UECP frames (the protocol RDS
+  management systems speak to hardware encoders) and takes PI, PS,
+  radiotext, PTY, TP/TA and music/speech from them. Other messages are
+  passed over. Tested against frames built from the specification, not yet
+  against another maker's software.
+
+RDS clock time, EON and TMC are not built.
+
+## Timing and the presenter monitor
+
+- **Output delay** (`delay.fm`, `delay.dab`, `delay.stream`, 0 to 10000 ms):
+  holds a whole output back, so FM, DAB and streaming reach the listener
+  together, or transmitters on one frequency line up. The FM delay applies
+  to the composite and the FM audio alike. Saved with the station.
+- **Presenter monitor** (output signal `cue`): the on-air input after the
+  high-pass, rotator, expander and AGC only, into a soft ceiling. It is
+  about 1 ms behind the input, where the processed outputs are tens of
+  milliseconds behind, so presenters can wear it without hearing an echo of
+  their own voice. `cue.gain` sets its level. What the output itself adds
+  still counts: a sound card adds its buffer, and a network output adds the
+  network output buffer, so for this use set that buffer low or use a sound
+  card.
 
 ## Presets
 

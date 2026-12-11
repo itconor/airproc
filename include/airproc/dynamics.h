@@ -166,6 +166,143 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Stereo tools, at a chain's input: width, and mono bass.  Both are fixed
+// settings on the whole stereo difference (left minus right); nothing here
+// follows the programme or works band by band.
+// ---------------------------------------------------------------------------
+struct StereoParams {
+    double widthPct   = 100.0;   // 0 = mono, 100 = as it comes, 200 = twice the difference
+    double monoBassHz = 0.0;     // below this the two channels are made the same; 0 = off
+};
+
+class StereoTool {
+public:
+    void setup(double fs, const StereoParams& p) {
+        w_ = p.widthPct / 100.0;
+        hpOn_ = p.monoBassHz >= 20.0;
+        if (hpOn_ && p.monoBassHz != hz_) hp_.setHighpass(fs, p.monoBassHz, 0.7071067811865476);
+        hz_ = p.monoBassHz;
+        on_ = hpOn_ || std::fabs(w_ - 1.0) > 1e-9;
+    }
+    inline void process(double& l, double& r) {
+        if (!on_) return;
+        double m = 0.5 * (l + r), s = 0.5 * (l - r);
+        if (hpOn_) s = hp_.process(s);
+        s *= w_;
+        l = m + s; r = m - s;
+    }
+
+private:
+    Biquad hp_;
+    double w_ = 1, hz_ = 0;
+    bool on_ = false, hpOn_ = false;
+};
+
+// ---------------------------------------------------------------------------
+// Bass enhancement, at a chain's input.  Small loudspeakers cannot play the
+// lowest octave, but the ear fills in a bass note from its harmonics.  The
+// bass below freqHz is taken off the mono sum, harmonics are made from it
+// (rectifying gives the even ones, clipping at a share of its own level the
+// odd ones, so both follow the level of the bass), the note itself is taken
+// out again, everything above about the fourth harmonic is filtered away,
+// and the rest is added to both channels.  The bass itself is left as it was.
+// ---------------------------------------------------------------------------
+struct BassEnhParams {
+    bool   enabled  = false;
+    double freqHz   = 90.0;      // harmonics are made from what is below this
+    double amountDb = -12.0;     // their level against the bass they come from
+};
+
+class BassEnhancer {
+public:
+    void setup(double fs, const BassEnhParams& p) {
+        const double q = 0.7071067811865476;
+        if (p.freqHz != hz_) {
+            for (Biquad& b : lp_) b.setLowpass(fs, p.freqHz, q);
+            for (Biquad& b : bpHi_) b.setHighpass(fs, 0.75 * p.freqHz, q);
+            for (Biquad& b : bpLo_) b.setLowpass(fs, 4.0 * p.freqHz, q);
+            hz_ = p.freqHz;
+        }
+        on_ = p.enabled;
+        gain_ = 4.0 * std::pow(10.0, p.amountDb / 20.0);       // 4: the second harmonic of a rectified sine is 0.6 * 0.42 of it
+        cUp_ = 1 - std::exp(-1.0 / (fs * 0.004));
+        cDn_ = 1 - std::exp(-1.0 / (fs * 0.080));
+    }
+    inline void process(double& l, double& r) {
+        if (!on_) return;
+        double lo = lp_[1].process(lp_[0].process(0.5 * (l + r)));
+        double a = std::fabs(lo);
+        env_ += (a > env_ ? cUp_ : cDn_) * (a - env_);
+        double t = 0.45 * env_;
+        // 0.553: how much of a sine is left at its own frequency when it is clipped at 0.45 of its peak.
+        // Taking that off leaves the odd harmonics and none of the note itself.
+        double h = 0.6 * a + (lo > t ? t : (lo < -t ? -t : lo)) - 0.553 * lo;
+        h = bpLo_[1].process(bpLo_[0].process(bpHi_[1].process(bpHi_[0].process(h))));
+        l += gain_ * h; r += gain_ * h;
+    }
+
+private:
+    Biquad lp_[2], bpHi_[2], bpLo_[2];
+    double hz_ = 0, gain_ = 0, env_ = 0, cUp_ = 0, cDn_ = 0;
+    bool on_ = false;
+};
+
+// ---------------------------------------------------------------------------
+// Filters for an output that goes to a lossy codec (DAB, streaming).  A codec
+// at a low bit rate spends bits on the top octave and on the stereo
+// difference up there, and takes them from the rest.  A steep low-pass at the
+// bandwidth the bit rate can carry, and the top of the stereo difference
+// rolled off (the highs become mono), leave it more bits for what is heard.
+// Both are fixed filters.
+// ---------------------------------------------------------------------------
+struct CodecParams {
+    bool   enabled      = false;
+    double lowpassHz    = 15000.0;   // 20000 = no low-pass
+    double sideLowpassHz = 20000.0;  // the stereo difference is rolled off above this; 20000 = left alone
+};
+
+class CodecFilter {
+public:
+    void setup(double fs, const CodecParams& p) {
+        static const double q8[4] = {0.5097955791, 0.6013448869, 0.8999762231, 2.5629154478};   // 8th-order Butterworth
+        lpOn_ = p.enabled && p.lowpassHz < 19999.0;
+        sOn_ = p.enabled && p.sideLowpassHz < 19999.0;
+        if (p.lowpassHz != lpHz_) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 4; ++i) lp_[c][i].setLowpass(fs, p.lowpassHz, q8[i]); lpHz_ = p.lowpassHz; }
+        if (p.sideLowpassHz != sHz_) { for (Biquad& b : s_) b.setLowpass(fs, p.sideLowpassHz, 0.7071067811865476); sHz_ = p.sideLowpassHz; }
+    }
+    inline void process(double& l, double& r) {
+        if (sOn_) {
+            double m = 0.5 * (l + r), s = s_[1].process(s_[0].process(0.5 * (l - r)));
+            l = m + s; r = m - s;
+        }
+        if (lpOn_) for (int i = 0; i < 4; ++i) { l = lp_[0][i].process(l); r = lp_[1][i].process(r); }
+    }
+
+private:
+    Biquad lp_[2][4], s_[2];
+    double lpHz_ = 0, sHz_ = 0;
+    bool lpOn_ = false, sOn_ = false;
+};
+
+// A delay of whole samples that can be set while running (its contents are
+// dropped when the length changes).
+class LongDelay {
+public:
+    void set(size_t n) { if (n == n_) return; n_ = n; buf_.assign(n ? n : 1, 0.0f); pos_ = 0; }
+    inline float process(float x) {
+        if (!n_) return x;
+        float y = buf_[pos_];
+        buf_[pos_] = x;
+        if (++pos_ == n_) pos_ = 0;
+        return y;
+    }
+
+private:
+    std::vector<float> buf_{0.0f};
+    size_t n_ = 0, pos_ = 0;
+};
+
+// ---------------------------------------------------------------------------
 // Bass clipper (FM).  The signal is split in two at splitHz (Linkwitz-Riley,
 // so the two halves sum to an all-pass of the input), the low half is
 // clipped, and what the clipping added is low-passed at four times the split

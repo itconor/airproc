@@ -240,6 +240,28 @@ Keep it that way:
 - The equaliser is fixed. An equaliser that follows the programme by itself
   is another thing and needs its own search.
 
+## Fifth screen: stereo tools, bass enhancement, codec filters
+
+Done 11 December 2026, before they went in. Same limits as the first screen:
+three keyword searches and the patents they returned.
+
+| Stage | What it is | What was found |
+|---|---|---|
+| Stereo width and mono bass | One fixed gain on the whole left-minus-right signal, and a fixed high-pass on it | US 4,837,824 (Orban, stereophonic image widening, granted 1989, expired) is the gain on the difference signal. US 4,748,669 and its family (SRS, 1988 on, expired) shape the difference signal by frequency and follow the programme; AirProc does neither |
+| Bass enhancement | Harmonics made from the lowest octave, the fundamental left alone | US 5,930,373 (Waves "MaxxBass", priority 4 April 1997, granted 1999) is the known patent on replacing low bass with its harmonics. By its dates its term ended in 2017; its status was not looked up in the register. AirProc's shaper is a rectifier and a clipper followed by fixed filters, and does not take the fundamental out or follow loudness curves |
+| Codec filters | A fixed low-pass, and a fixed low-pass on the difference signal | US 7,260,225 turns the side channel down by an amount worked out from how many bits the coder needs. AirProc's filters are fixed and do not look at the programme or the coder |
+| Output delay, presenter monitor, RDS (AF, RT+, TP/TA), UECP | Delay lines; the published RDS standard (IEC 62106) and the RDS Forum's UECP specification | Nothing to screen |
+
+Keep it that way:
+
+- Width stays one fixed number for the whole difference signal. No width
+  that follows the programme, and nothing per band (US 10,003,422, first
+  screen).
+- The codec filters stay fixed. Nothing that sets them from the audio or
+  from a codec's bit demand without reading US 7,260,225.
+- Before bass enhancement gets a dynamic or loudness-matched mode, look up
+  the status of US 5,930,373 and its family.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped

@@ -1,5 +1,6 @@
 // Self-test on synthetic signals.  Exit code 0 only if every check passes.
 #include "airproc/processor.h"
+#include "airproc/uecp.h"
 #include "airproc/params.h"
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
@@ -748,6 +749,149 @@ int main() {
         bool ok = nset == 9 && b.expander.enabled && b.expander.thresholdDb == -55 && b.chain[kChainFm].eq.enabled && b.chain[kChainFm].eq.lowDb == 3 &&
                   b.chain[kChainStream].eq.mid2Hz == 4000 && !b.chain[kChainDab].eq.enabled && b.bassClip.enabled && b.bassClip.levelDb == -4 && b.hfLimit.enabled && b.hfLimit.allowDb == 1.5;
         check("new stages: settings round trip by name", ok, "%.0f applied", double(nset));
+    }
+
+    {   // stereo tools
+        auto run = [&](const StereoParams& sp, double f, double& side, double& mid) {
+            StereoTool t; t.setup(48000, sp);
+            auto x = sine(48000, f, 0.3, 1.0);
+            std::vector<float> ys(x.size()), ym(x.size());
+            for (size_t i = 0; i < x.size(); ++i) { double l = x[i], r = 0; t.process(l, r); ys[i] = float(l - r); ym[i] = float(l + r); }
+            side = linToDb(std::abs(analysis::tone(ys, 48000, f, 24000)) / 0.3);
+            mid = linToDb(std::abs(analysis::tone(ym, 48000, f, 24000)) / 0.3);
+        };
+        StereoParams sp; double side, mid;
+        run(sp, 1000, side, mid);
+        check("stereo: 100 % and no mono bass is untouched", std::fabs(side) < 1e-6 && std::fabs(mid) < 1e-6, "difference %+.3f dB, sum %+.3f dB", side, mid);
+        sp.widthPct = 150; run(sp, 1000, side, mid);
+        check("stereo: width scales the difference only", std::fabs(side - 3.52) < 0.05 && std::fabs(mid) < 1e-6, "difference %+.2f dB, sum %+.2f dB", side, mid);
+        sp.widthPct = 0; run(sp, 1000, side, mid);
+        check("stereo: 0 % is mono", side < -100, "difference %.0f dB", side);
+        sp.widthPct = 100; sp.monoBassHz = 120;
+        double lo, hi; run(sp, 40, lo, mid); run(sp, 1000, hi, mid);
+        check("stereo: mono bass takes the difference out of the lows", lo < -18 && std::fabs(hi) < 0.1, "40 Hz %.1f dB, 1 kHz %+.2f dB", lo, hi);
+    }
+    {   // bass enhancement
+        BassEnhParams bp; bp.enabled = true; bp.freqHz = 90; bp.amountDb = -12;
+        auto run = [&](double f, double amp, double& h2, double& h3, double& fund) {
+            BassEnhancer b; b.setup(48000, bp);
+            auto x = sine(48000, f, amp, 2.0);
+            std::vector<float> y(x.size());
+            for (size_t i = 0; i < x.size(); ++i) { double l = x[i], r = x[i]; b.process(l, r); y[i] = float(l); }
+            double a1 = std::abs(analysis::tone(y, 48000, f, 48000));
+            fund = linToDb(a1 / amp);
+            h2 = linToDb(std::abs(analysis::tone(y, 48000, 2 * f, 48000)) / amp);
+            h3 = linToDb(std::abs(analysis::tone(y, 48000, 3 * f, 48000)) / amp);
+        };
+        double h2, h3, fund, q2, q3, qf;
+        run(50, 0.3, h2, h3, fund);
+        check("bass enhancement: adds harmonics of a low note", h2 > -24 && h2 < -8 && h3 > -34 && std::fabs(fund) < 0.5, "2nd %.1f dB, 3rd %.1f dB under the note", h2, h3);
+        run(50, 0.03, q2, q3, qf);
+        check("bass enhancement: harmonics follow the level of the bass", std::fabs(q2 - h2) < 0.5 && std::fabs(q3 - h3) < 0.5, "20 dB quieter: 2nd %.1f dB, 3rd %.1f dB", q2, q3);
+        run(1000, 0.3, h2, h3, fund);
+        check("bass enhancement: leaves the rest alone", h2 < -70 && h3 < -70 && std::fabs(fund) < 0.01, "1 kHz: 2nd %.0f dB, 3rd %.0f dB", h2, h3);
+    }
+    {   // codec filters
+        CodecParams cp; cp.enabled = true; cp.lowpassHz = 13000; cp.sideLowpassHz = 8000;
+        auto run = [&](const CodecParams& c, double f, bool oneSide, double& sum, double& side) {
+            CodecFilter cf; cf.setup(48000, c);
+            auto x = sine(48000, f, 0.3, 1.0);
+            std::vector<float> ys(x.size()), ym(x.size());
+            for (size_t i = 0; i < x.size(); ++i) { double l = x[i], r = oneSide ? 0 : x[i]; cf.process(l, r); ys[i] = float(l - r); ym[i] = float(l + r); }
+            sum = linToDb(std::abs(analysis::tone(ym, 48000, f, 24000)) / (oneSide ? 0.3 : 0.6));
+            side = linToDb(std::abs(analysis::tone(ys, 48000, f, 24000)) / 0.3 + 1e-12);
+        };
+        double sum, side, s2, d2, s3, d3;
+        run(cp, 1000, true, sum, side); run(cp, 16000, false, s2, d2); run(cp, 11500, true, s3, d3);
+        check("codec: low-pass is flat below and steep above", std::fabs(sum) < 0.05 && s2 < -12, "1 kHz %+.2f dB, 16 kHz %.0f dB", sum, s2);
+        check("codec: the highs go to mono, the rest stays stereo", std::fabs(side) < 0.1 && d3 < -11 && s3 > -3.5, "difference at 1 kHz %+.2f dB, at 11.5 kHz %.1f dB", side, d3);
+        cp.enabled = false; run(cp, 16000, true, sum, side);
+        check("codec: off is off", std::fabs(sum) < 1e-6 && std::fabs(side) < 1e-6, "%.3f dB", sum);
+    }
+    {   // output delay, presenter monitor, correlation meter
+        Params q;
+        q.station.delayMs[kChainDab] = 250;
+        Processor pq(q);
+        Output o;
+        auto x = sine(48000, 440, 0.2, 3.0);
+        std::vector<float> xr(x.size());
+        for (size_t i = 0; i < x.size(); ++i) xr[i] = -x[i];
+        for (size_t i = 0; i < x.size(); i += 4800) pq.process(&x[i], &x[i], 4800, o);
+        size_t firstDab = 0, firstStream = 0;
+        while (firstDab < o.dabL.size() && std::fabs(o.dabL[firstDab]) < 1e-4f) ++firstDab;
+        while (firstStream < o.streamL.size() && std::fabs(o.streamL[firstStream]) < 1e-4f) ++firstStream;
+        check("delay: an output is held back by what is set", std::fabs(double(firstDab) - double(firstStream) - 12000) <= 2, "%.1f ms later than the undelayed one", (double(firstDab) - double(firstStream)) / 48.0);
+        size_t firstCue = 0;
+        while (firstCue < o.cueL.size() && std::fabs(o.cueL[firstCue]) < 1e-4f) ++firstCue;
+        double cuePk = analysis::peak(o.cueL, 48000);
+        check("presenter monitor: there at once, and under full level", firstCue < 48 && cuePk > 0.05 && cuePk < 0.9, "after %.2f ms, peak %.2f", firstCue / 48.0, cuePk);
+        double monoCorr = pq.blockMeters().corr[kChainStream];
+        Processor p2(q);
+        Output o2;
+        for (size_t i = 0; i < x.size(); i += 4800) p2.process(&x[i], &xr[i], 4800, o2);
+        check("stereo meter: +1 for mono, -1 for out of phase", monoCorr > 0.99 && p2.blockMeters().corr[kChainStream] < -0.99, "%+.2f and %+.2f", monoCorr, double(p2.blockMeters().corr[kChainStream]));
+    }
+    {   // RDS: alternative frequencies and RT+
+        RdsEncoder e;
+        e.setPi(0xC123); e.setPs("TEST FM "); e.setTp(true); e.setTa(true);
+        e.setAf("96.7, 102.4 104.9");
+        e.setRt("The Pogues - Fairytale of New York");
+        e.setRtPlus(true);
+        std::vector<int> afs; bool tp = true, ta = false, saw3a = false; int t1 = -1, s1 = 0, l1 = 0, t2 = -1, s2 = 0, l2 = 0, count = -1;
+        for (int g = 0; g < 64; ++g) {
+            uint16_t b[4]; e.nextGroup(b);
+            int type = b[1] >> 11;
+            tp = tp && ((b[1] >> 10) & 1);
+            if (type == 0) {                                   // 0A
+                ta = ta || ((b[1] >> 4) & 1);
+                int hi = b[2] >> 8, lo = b[2] & 255;
+                if (hi > 224 && hi < 250) { count = hi - 224; if (afs.empty()) afs.push_back(lo); }
+                else if (!afs.empty() && int(afs.size()) < count) { afs.push_back(hi); if (lo != 205 && int(afs.size()) < count) afs.push_back(lo); }
+            } else if (type == 6) {                            // 3A
+                saw3a = b[3] == 0x4BD7 && (b[1] & 31) == 0x16;
+            } else if (type == 22) {                           // 11A
+                t1 = (b[1] & 7) << 3 | b[2] >> 13; s1 = (b[2] >> 7) & 63; l1 = (b[2] >> 1) & 63;
+                t2 = (b[2] & 1) << 5 | b[3] >> 11; s2 = (b[3] >> 5) & 63; l2 = b[3] & 31;
+            }
+        }
+        check("RDS: alternative frequencies are sent (method A)", count == 3 && afs.size() == 3 && afs[0] == 92 && afs[1] == 149 && afs[2] == 174, "%.0f frequencies, first code %.0f", double(count), afs.empty() ? -1.0 : double(afs[0]));
+        check("RDS: TP and TA flags are sent", tp && ta, "TP %.0f TA %.0f", double(tp), double(ta));
+        check("RDS: RT+ marks the artist and the title", saw3a && t1 == 4 && s1 == 0 && l1 == 9 && t2 == 1 && s2 == 13 && l2 == 20, "artist at %.0f, title at %.0f", double(s1), double(s2));
+    }
+    {   // UECP frames
+        auto frame = [](std::vector<uint8_t> msg) {
+            std::vector<uint8_t> body = {0x00, 0x00, 0x01, uint8_t(msg.size())};
+            body.insert(body.end(), msg.begin(), msg.end());
+            uint16_t crc = uecpCrc(body.data(), body.size());
+            body.push_back(uint8_t(crc >> 8)); body.push_back(uint8_t(crc & 255));
+            std::vector<uint8_t> f = {0xFE};
+            for (uint8_t v : body) { if (v >= 0xFD) { f.push_back(0xFD); f.push_back(uint8_t(v - 0xFD)); } else f.push_back(v); }
+            f.push_back(0xFF);
+            return f;
+        };
+        std::vector<uint8_t> msg = {0x01, 0, 0, 0xC1, 0xFE,  0x02, 0, 0, 'N', 'O', 'V', 'A', ' ', 'O', 'N', 'E',  0x03, 0, 0, 0x03,  0x07, 0, 0, 10};
+        std::string rt = "Wham! - Last Christmas";
+        msg.insert(msg.end(), {0x0A, 0, 0, uint8_t(rt.size() + 1), 0x01});
+        msg.insert(msg.end(), rt.begin(), rt.end());
+        std::vector<uint8_t> f = frame(msg);
+        UecpUpdate u;
+        bool ok = uecpParse(f.data(), f.size(), u);
+        check("UECP: PI, PS, radiotext, PTY and TP/TA are read", ok && u.pi == 0xC1FE && u.ps == "NOVA ONE" && u.rt == rt && u.pty == 10 && u.tp == 1 && u.ta == 1, "%.0f messages", double(u.messages));
+        check("UECP: CCITT check value", uecpCrc(reinterpret_cast<const uint8_t*>("123456789"), 9) == uint16_t(0x29B1 ^ 0xFFFF), "%04.0f", double(uecpCrc(reinterpret_cast<const uint8_t*>("123456789"), 9)));
+        f[6] ^= 0x10;
+        UecpUpdate bad;
+        check("UECP: a damaged frame is refused", !uecpParse(f.data(), f.size(), bad) && bad.pi == -1, "%.0f messages", double(bad.messages));
+    }
+    {   // station settings stay out of presets and survive them
+        Params a;
+        int nset = loadText(a, "delay.fm=350\nrds.af=96.7,102.4\nrds.rtplus=1\nrds.tp=1\ncue.gain=3\nfm.stereo.width=120\ndab.codec.enabled=1\ndab.codec.lowpass=14000\nstream.bassEnh.enabled=1\n");
+        std::string preset = dumpPreset(a), station = dumpStation(a);
+        Params b;
+        loadText(b, preset + station);
+        bool ok = nset == 9 && preset.find("delay.") == std::string::npos && preset.find("rds.") == std::string::npos && preset.find("cue.") == std::string::npos &&
+                  b.station.delayMs[kChainFm] == 350 && b.station.rdsAf == "96.7,102.4" && b.station.rdsRtPlus && b.station.rdsTp && b.station.cueGainDb == 3 &&
+                  b.chain[kChainFm].stereo.widthPct == 120 && b.chain[kChainDab].codec.enabled && b.chain[kChainDab].codec.lowpassHz == 14000 && b.chain[kChainStream].bassEnh.enabled;
+        check("station settings: kept apart from presets", ok, "%.0f applied", double(nset));
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

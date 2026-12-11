@@ -75,6 +75,21 @@ static std::vector<ParamDef> build() {
             num(k + "mix", "Band mix", g, "dB", -12, 12, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].bandMixDb[i]; });
         }
         {
+            std::string g = gp + "Stereo";
+            num(pre + "stereo.width", "Stereo width", g, "%", 0, 200, 5, [ci](Params& p) -> double& { return p.chain[ci].stereo.widthPct; });
+            num(pre + "stereo.monoBass", "Mono bass below (0 = off)", g, "Hz", 0, 300, 10, [ci](Params& p) -> double& { return p.chain[ci].stereo.monoBassHz; });
+            g = gp + "Bass enhancement";
+            flag(pre + "bassEnh.enabled", "Bass enhancement", g, [ci](Params& p) -> bool& { return p.chain[ci].bassEnh.enabled; });
+            num(pre + "bassEnh.freq", "Made from the bass below", g, "Hz", 50, 160, 5, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.freqHz; });
+            num(pre + "bassEnh.amount", "Harmonics level", g, "dB", -30, 0, 1, [ci](Params& p) -> double& { return p.chain[ci].bassEnh.amountDb; });
+            if (c != kChainFm) {
+                g = gp + "Codec";
+                flag(pre + "codec.enabled", "Codec filters", g, [ci](Params& p) -> bool& { return p.chain[ci].codec.enabled; });
+                num(pre + "codec.lowpass", "Low-pass (20000 = none)", g, "Hz", 5000, 20000, 500, [ci](Params& p) -> double& { return p.chain[ci].codec.lowpassHz; });
+                num(pre + "codec.sideLowpass", "Highs in mono above (20000 = never)", g, "Hz", 2000, 20000, 500, [ci](Params& p) -> double& { return p.chain[ci].codec.sideLowpassHz; });
+            }
+        }
+        {
             std::string g = gp + "Equaliser", k = pre + "eq.";
             flag(k + "enabled", "Equaliser on", g, [ci](Params& p) -> bool& { return p.chain[ci].eq.enabled; });
             num(k + "low.freq", "Low shelf", g, "Hz", 30, 300, 5, [ci](Params& p) -> double& { return p.chain[ci].eq.lowHz; });
@@ -143,6 +158,19 @@ bool setParam(Params& p, const std::string& key, const std::string& value) {
     if (key == "rds.ps") { p.rdsPs = value.substr(0, 8); return true; }
     if (key == "rds.rt") { p.rdsRt = value.substr(0, 64); return true; }
     if (key == "rds.pi") { p.rdsPi = uint16_t(std::strtoul(value.c_str(), nullptr, 16)); return true; }
+    {
+        StationParams& st = p.station;
+        auto ms = [&](double& d) { double v = std::atof(value.c_str()); d = v < 0 ? 0 : (v > 10000 ? 10000 : v); return true; };
+        if (key == "delay.fm") return ms(st.delayMs[kChainFm]);
+        if (key == "delay.dab") return ms(st.delayMs[kChainDab]);
+        if (key == "delay.stream") return ms(st.delayMs[kChainStream]);
+        if (key == "cue.gain") { double v = std::atof(value.c_str()); st.cueGainDb = v < -12 ? -12 : (v > 24 ? 24 : v); return true; }
+        if (key == "rds.tp") { st.rdsTp = std::atoi(value.c_str()) != 0; return true; }
+        if (key == "rds.ta") { st.rdsTa = std::atoi(value.c_str()) != 0; return true; }
+        if (key == "rds.ms") { st.rdsMusic = std::atoi(value.c_str()) != 0; return true; }
+        if (key == "rds.rtplus") { st.rdsRtPlus = std::atoi(value.c_str()) != 0; return true; }
+        if (key == "rds.af") { st.rdsAf = value.substr(0, 200); return true; }
+    }
     if (key == "rds.pty") { int v = std::atoi(value.c_str()); p.rdsPty = v < 0 ? 0 : (v > 31 ? 31 : v); return true; }
     // A key without an output name ("band.2.comp.ratio", "xover.1") is the
     // older single-chain form and sets FM, DAB and streaming together.
@@ -178,7 +206,11 @@ std::string dumpPreset(const Params& p) {
 std::string dumpStation(const Params& p) {
     char pi[8];
     std::snprintf(pi, sizeof pi, "%04X", p.rdsPi);
-    return "rds.pi=" + std::string(pi) + "\nrds.pty=" + std::to_string(p.rdsPty) + "\nrds.ps=" + p.rdsPs + "\nrds.rt=" + p.rdsRt + "\n";
+    return "rds.pi=" + std::string(pi) + "\nrds.pty=" + std::to_string(p.rdsPty) + "\nrds.ps=" + p.rdsPs + "\nrds.rt=" + p.rdsRt + "\n" +
+           "rds.tp=" + (p.station.rdsTp ? "1" : "0") + "\nrds.ta=" + (p.station.rdsTa ? "1" : "0") + "\nrds.ms=" + (p.station.rdsMusic ? "1" : "0") +
+           "\nrds.rtplus=" + (p.station.rdsRtPlus ? "1" : "0") + "\nrds.af=" + p.station.rdsAf +
+           "\ndelay.fm=" + std::to_string(int(p.station.delayMs[kChainFm] + 0.5)) + "\ndelay.dab=" + std::to_string(int(p.station.delayMs[kChainDab] + 0.5)) +
+           "\ndelay.stream=" + std::to_string(int(p.station.delayMs[kChainStream] + 0.5)) + "\ncue.gain=" + std::to_string(p.station.cueGainDb) + "\n";
 }
 
 int loadText(Params& p, const std::string& text) {

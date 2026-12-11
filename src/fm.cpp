@@ -1,4 +1,6 @@
 #include "airproc/fm.h"
+#include <cstdlib>
+#include <cctype>
 #include <cstring>
 
 namespace airproc {
@@ -40,8 +42,40 @@ void RdsEncoder::setRt(const std::string& rt) {
     bool had = haveRt_;
     haveRt_ = !rt.empty();
     if (had && std::memcmp(next, rt_, 64) != 0) rtAb_ ^= 1;     // tell receivers the text changed
+    if (std::memcmp(next, rt_, 64) != 0) rtpToggle_ ^= 1;
     std::memcpy(rt_, next, 64);
     rtSeg_ = 0;
+    findTags();
+}
+
+// "Artist - Title": the artist is RT+ content type 4, the title type 1.
+void RdsEncoder::findTags() {
+    tag_[0][0] = tag_[1][0] = 0; tag_[0][1] = tag_[0][2] = tag_[1][1] = tag_[1][2] = 0;
+    int end = 64;
+    while (end > 0 && rt_[end - 1] == ' ') --end;
+    for (int i = 1; i + 3 < end; ++i)
+        if (rt_[i] == ' ' && rt_[i + 1] == '-' && rt_[i + 2] == ' ') {
+            int tl = end - (i + 3);
+            if (tl > 32) tl = 32;                                // the second tag's length field has five bits
+            tag_[0][0] = 4; tag_[0][1] = 0; tag_[0][2] = i - 1;
+            tag_[1][0] = 1; tag_[1][1] = i + 3; tag_[1][2] = tl - 1;
+            return;
+        }
+}
+
+void RdsEncoder::setAf(const std::string& list) {
+    std::vector<uint8_t> codes;
+    size_t i = 0;
+    while (i < list.size() && codes.size() < 25) {
+        while (i < list.size() && !(std::isdigit(static_cast<unsigned char>(list[i])))) ++i;
+        if (i >= list.size()) break;
+        char* e = nullptr;
+        double f = std::strtod(list.c_str() + i, &e);
+        i = size_t(e - list.c_str());
+        int code = int(std::lround((f - 87.5) * 10));
+        if (code >= 1 && code <= 204) codes.push_back(uint8_t(code));
+    }
+    if (codes != af_) { af_ = codes; afPos_ = 0; }
 }
 
 uint16_t RdsEncoder::checkword(uint16_t info) {
@@ -60,7 +94,20 @@ void RdsEncoder::buildGroup() {
     b[0] = pi_;
     uint16_t common = uint16_t((tp_ ? 1 : 0) << 10 | pty_ << 5);
     bool sendRt = haveRt_ && (groupCount_ & 1);
-    if (sendRt) {
+    const bool plus = rtPlus_ && haveRt_ && tag_[0][0] != 0;
+    const unsigned slot = groupCount_ & 15;
+    if (plus && slot == 6) {
+        // 3A: says that group 11A carries RT+ (application 4BD7)
+        b[1] = uint16_t(0x3000 | common | 0x16);
+        b[2] = 0x0000;
+        b[3] = 0x4BD7;
+    } else if (plus && (slot == 2 || slot == 10)) {
+        // 11A: item toggle, item running, then two tags of type, start, length - 1
+        const int t1 = tag_[0][0], s1 = tag_[0][1], l1 = tag_[0][2], t2 = tag_[1][0], s2 = tag_[1][1], l2 = tag_[1][2];
+        b[1] = uint16_t(0xB000 | common | rtpToggle_ << 4 | 1 << 3 | (t1 >> 3 & 7));
+        b[2] = uint16_t((t1 & 7) << 13 | (s1 & 63) << 7 | (l1 & 63) << 1 | (t2 >> 5 & 1));
+        b[3] = uint16_t((t2 & 31) << 11 | (s2 & 63) << 5 | (l2 & 31));
+    } else if (sendRt) {
         b[1] = uint16_t(0x2000 | common | rtAb_ << 4 | rtSeg_);
         const unsigned char* c = reinterpret_cast<const unsigned char*>(rt_) + rtSeg_ * 4;
         b[2] = uint16_t(c[0] << 8 | c[1]);
@@ -69,7 +116,18 @@ void RdsEncoder::buildGroup() {
     } else {
         int di = psSeg_ == 3 ? 1 : 0;                           // d0 = stereo, sent with segment 3
         b[1] = uint16_t(0x0000 | common | (ta_ ? 1 : 0) << 4 | (ms_ ? 1 : 0) << 3 | di << 2 | psSeg_);
-        b[2] = 0xE0CD;                                          // no alternative frequencies
+        if (af_.empty()) b[2] = 0xE0CD;                         // no alternative frequencies
+        else {
+            // Method A: the count with the first frequency, then two at a time, filled out with 205.
+            const size_t n = af_.size();
+            if (afPos_ == 0) { b[2] = uint16_t((224 + n) << 8 | af_[0]); afPos_ = 1; }
+            else {
+                uint8_t a = af_[afPos_], c2 = afPos_ + 1 < n ? af_[afPos_ + 1] : 205;
+                b[2] = uint16_t(a << 8 | c2);
+                afPos_ += 2;
+            }
+            if (afPos_ >= n) afPos_ = 0;
+        }
         const unsigned char* c = reinterpret_cast<const unsigned char*>(ps_) + psSeg_ * 2;
         b[3] = uint16_t(c[0] << 8 | c[1]);
         psSeg_ = (psSeg_ + 1) & 3;

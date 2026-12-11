@@ -46,6 +46,7 @@ Each output carries one of four signals:
 | `mpx` | the 192 kHz composite (stereo multiplex with pilot and RDS) for an exciter with an MPX input |
 | `dab` | 48 kHz audio for a DAB encoder |
 | `stream` | 48 kHz audio for a streaming encoder or Icecast |
+| `cue` | presenter monitor: levelled only, about 1 ms behind the input (see [Processing](processing.md)) |
 
 The microphone processor adds `mic1` to `mic4` and `micmix`; see
 [Microphones](microphones.md).

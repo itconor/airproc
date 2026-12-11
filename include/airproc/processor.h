@@ -23,6 +23,19 @@ struct ChainParams {
     std::array<DynParams, kBands> limit;
     std::array<double, kBands> bandMixDb{{0, 0, 0, 0, 0}};
     EqParams eq;                             // after the bands are summed
+    StereoParams stereo;                     // at the chain's input
+    BassEnhParams bassEnh;                   // at the chain's input
+    CodecParams codec;                       // DAB and streaming: after the equaliser
+};
+
+// What belongs to the station and its installation, not to a preset:
+// loading a preset leaves these alone.
+struct StationParams {
+    double delayMs[kChains] = {0, 0, 0};     // output delay per chain, to line FM, DAB and streaming up
+    double cueGainDb = 6.0;                  // presenter monitor: gain after the AGC
+    bool rdsTp = false, rdsTa = false, rdsMusic = true;
+    bool rdsRtPlus = false;                  // tag artist and title in the radiotext (RT+)
+    std::string rdsAf;                       // alternative frequencies, MHz, separated by commas
 };
 
 struct Params {
@@ -54,6 +67,7 @@ struct Params {
     int rdsPty = 0;
     std::string rdsPs = "AIRPROC";
     std::string rdsRt;
+    StationParams station;
 
     Params();                        // fills in the default five-band settings for each chain
 };
@@ -63,8 +77,9 @@ struct Output {
     std::vector<float> dabL, dabR;
     std::vector<float> mpx;
     std::vector<float> monL, monR;
+    std::vector<float> cueL, cueR;       // presenter monitor: after the AGC only, a few ms behind the input
     std::vector<float> mic[4], micMix;   // the microphone chain's outputs (mono); filled separately, not by Processor
-    void clear() { streamL.clear(); streamR.clear(); dabL.clear(); dabR.clear(); mpx.clear(); monL.clear(); monR.clear(); }
+    void clear() { streamL.clear(); streamR.clear(); dabL.clear(); dabR.clear(); mpx.clear(); monL.clear(); monR.clear(); cueL.clear(); cueR.clear(); }
 };
 
 // Running totals since start (used by the offline tool).
@@ -118,6 +133,8 @@ struct BlockMeters {
     float expanderDb[kChains] = {};              // expander: most taken off in this block, dB
     float hfLimitDb = 0;                         // HF limiter: most taken off at 10 kHz in this block, dB
     float bassClipFraction = 0;                  // bass clipper: share of samples clipped in this block
+    float corr[kChains] = {};                    // left/right correlation of each output, -1 to +1
+    float sideDb[kChains] = {-99, -99, -99};     // stereo difference against the sum, dB
 };
 
 class Processor {
@@ -155,7 +172,14 @@ private:
         DynStage comp[kBands], limit[kBands];
         double mix[kBands];
         Eq4 eq[2];
+        StereoTool stereo;
+        BassEnhancer bassEnh;
+        CodecFilter codec;
+        double cLR = 0, cLL = 0, cRR = 0;    // running products for the correlation meter
     };
+    LongDelay dly_[kChains][2], dlyMpx_;
+    void corr(int k, double l, double r) { ChainState& c = ch_[k]; c.cLR += 2e-4 * (l * r - c.cLR); c.cLL += 2e-4 * (l * l - c.cLL); c.cRR += 2e-4 * (r * r - c.cRR); }
+    double cueGain_ = 2;
     ChainState ch_[kChains];
     double streamDrive_ = 1, dabDrive_ = 1, fmDrive_ = 1;
     LookaheadLimiter streamLim_, dabLim_;
