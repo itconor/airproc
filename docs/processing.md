@@ -92,8 +92,8 @@ and its equaliser to another.
   bright sound would pass the final clipper's level by more than
   `fm.hfLimitAllow` dB it gives the signal less pre-emphasis for that moment.
   Only the highs come down, and never by more than the pre-emphasis put on.
-  Off by default. On the same sequence and preset, at the defaults (2 dB,
-  15 ms): the final clipper touched 0.72 % of samples in place of 1.27 %, its
+  Off in a blank set of settings, on in the two shipped presets. On the same
+  sequence and preset, at the defaults (2 dB, 15 ms): the final clipper touched 0.72 % of samples in place of 1.27 %, its
   distortion was audible in 2.1 % of frames in place of 3.5 %, and loudness
   fell 0.2 LU. The cost is treble: the comparison of the output with the
   input found the highs changed in 5 % of frames (1 % without it), which is
