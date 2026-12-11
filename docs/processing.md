@@ -60,7 +60,10 @@ and its equaliser to another.
   harmonics are made from the bass below `bassEnh.freq` and added at
   `bassEnh.amount` dB against the bass they come from, so a small
   loudspeaker that cannot play a low note still gives it. The bass itself is
-  unchanged. Off in a blank set of settings, on in the two shipped presets.
+  unchanged. Off by default and in the shipped presets: on real music it
+  adds tones that belong to no note (two bass notes at once gave a sum tone
+  14 dB under the bass), which is heard as distortion. It needs rework
+  before it is used on air.
 - **Multiband AGC** (`mbagc.`): after the crossover each band is steered
   slowly (seconds) towards a level of its own, so a dull record and a bright
   one reach the compressors with about the same balance. A band may move
