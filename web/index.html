@@ -722,9 +722,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     if (!tb) {
       tb = el('div', 'tonebar'); tb.id = 'tonebar';
       tb.appendChild(el('span', null, 'A test tone is on air in place of the programme. It switches itself off ten minutes after it was set.'));
-      var tbo = el('button', 'btn', 'Back to programme');
-      tbo.addEventListener('click', function () { post('/api/set', 'tone=0').then(refresh); });
-      tb.appendChild(tbo);
+      if (!viewer()) {
+        var tbo = el('button', 'btn', 'Back to programme');
+        tbo.addEventListener('click', function () { post('/api/set', 'tone=0').then(refresh); });
+        tb.appendChild(tbo);
+      }
       var mainEl = document.querySelector('main'); mainEl.insertBefore(tb, mainEl.firstChild);
     }
     tb.style.display = m.tone ? 'flex' : 'none';
@@ -2626,7 +2628,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   function refresh() {
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state = s;
-      Object.keys(s.params).forEach(function (k) { if (inputs[k] && !pending.hasOwnProperty(k)) inputs[k].set(s.params[k]); });
+      var typing = document.activeElement && document.activeElement.tagName === 'INPUT' && (document.activeElement.type === 'number' || document.activeElement.type === 'text');
+      if (!typing) Object.keys(s.params).forEach(function (k) { if (inputs[k] && !pending.hasOwnProperty(k)) inputs[k].set(s.params[k]); });
       ['pi', 'pty', 'ps', 'rt', 'af', 'rtplus', 'tp', 'ta', 'ms'].forEach(function (k) { var i = inputs['rds.' + k]; if (i && document.activeElement.tagName !== 'INPUT') i.set(s.rds[k]); });
       drawDerived();
     });
@@ -2721,6 +2724,14 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     w.appendChild(el('h2', null, 'Set up this station'));
     w.appendChild(el('p', 'note', 'Four questions get audio through the processor. Everything here can be changed afterwards on the Overview page, and nothing is switched until you press Set it up.'));
     function chk(text, on) { var l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!on; l.appendChild(c); l.appendChild(el('span', null, text)); l.box = c; return l; }
+    var existing = (d.inputs || []).length + (d.outputs || []).length, sure = null;
+    if (existing) {
+      var warn = el('p', 'note'); warn.style.color = 'var(--bad, #e66)'; warn.style.fontWeight = '600';
+      warn.textContent = 'This station already has ' + d.inputs.length + ' input' + (d.inputs.length === 1 ? '' : 's') + ' and ' + d.outputs.length + ' output' + (d.outputs.length === 1 ? '' : 's') + '. The guide removes them all and puts its own in their place, and the stored passwords of removed Icecast outputs are forgotten. To add to what is there, use Change set-up on the Overview page.';
+      w.appendChild(warn);
+      sure = chk('Yes, replace the inputs and outputs that are set now', false);
+      var sr = el('div', 'wrow'); sr.appendChild(sure); w.appendChild(sr);
+    }
     function row() { var r = el('div', 'wrow'); for (var i = 0; i < arguments.length; i++) r.appendChild(arguments[i]); w.appendChild(r); return r; }
 
     w.appendChild(el('div', 'wq', '1  What does this station feed?'));
@@ -2772,6 +2783,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     function close() { try { localStorage.setItem('airprocSetupSeen', '1'); } catch (e) {} wrap.remove(); }
     skip.addEventListener('click', close);
     go.addEventListener('click', function () {
+      if (sure && !sure.box.checked) { msg.textContent = 'Tick the box at the top to replace the present set-up, or press Not now.'; return; }
       if (!cS.box.checked && !cF.box.checked && !cD.box.checked) { msg.textContent = 'Tick at least one thing for the station to feed.'; return; }
       if (src.value === 'web' && !/^https?:\/\//.test(url.value.trim())) { msg.textContent = 'The web stream address must start with http:// or https://'; return; }
       if (cS.box.checked && sKind.value === 'ice' && (!host.value.trim() || !pw.value)) { msg.textContent = 'The Icecast server needs an address and its source password.'; return; }
@@ -2784,16 +2796,28 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       if (cF.box.checked && fKind.value) outs.push(fKind.value + ':' + fCard.value);
       if (cD.box.checked && dCard.value) outs.push('dab:' + dCard.value);
       go.disabled = true; msg.textContent = 'Setting up…';
+      var ioDone = false;
       fetch('/api/io').then(jsonOf).then(function (cur) {
+        if (cur.busy) throw new Error('The inputs and outputs are restarting. Try again in a few seconds.');
         cur.inputs = ins.map(function (x) { return { spec: x }; });
         cur.outputs = outs.map(function (x) { return { spec: x }; });
         return post('/api/io', ioBody(cur));
       }).then(function (r) {
-        if (r && r.ok === false) throw new Error(r.error || 'The set-up was not accepted.');
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'The set-up was not accepted.');
+        ioDone = true;
         return Promise.all([['fm', cF], ['dab', cD], ['stream', cS]].map(function (c) { return post('/api/inputs/set?off=' + c[0] + '&value=' + (c[1].box.checked ? '0' : '1')); }));
       }).then(function () { return pre.value ? post('/api/preset/load?name=' + encodeURIComponent(pre.value)) : null; })
-        .then(function () { close(); goTab('Overview'); loadSetup(); pollInputs(); return refresh(); })
-        .catch(function (e) { go.disabled = false; msg.textContent = (e && e.message) || 'That did not work. Nothing was changed.'; });
+        .then(function (r) {
+          if (r && r.ok === false) throw new Error('the preset could not be loaded');
+          close(); goTab('Overview'); loadSetup(); pollInputs(); return refresh();
+        })
+        .catch(function (e) {
+          go.disabled = false;
+          var why = (e && e.message) || 'the processor did not answer';
+          // Once the inputs and outputs are in, say so: the rest can be finished by hand.
+          msg.textContent = ioDone ? 'The inputs and outputs were set, but a later step failed (' + why + '). Check the chain switches on the Overview page and the preset, or press Set it up again.' : why.charAt(0).toUpperCase() + why.slice(1) + (/\.$/.test(why) ? '' : '.') + ' Nothing was changed.';
+          if (ioDone && sure) sure.box.checked = true;
+        });
     });
     document.body.appendChild(wrap);
   }
@@ -2816,6 +2840,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   function drawPlayout() {
     var box = $('playoutBox'); if (!box || viewer()) return;
     if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+    if (!box.dataset.wired) { box.dataset.wired = '1'; box.addEventListener('input', function (e) { if (e.target.tagName === 'INPUT') box.dataset.dirty = '1'; }); }
     fetch('/api/playout').then(jsonOf).then(function (d) {
       if (!d.kind) return;
       if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
@@ -2823,7 +2848,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       box.innerHTML = '';
       var grid = el('div', 'grid');
       var sel = selectOf(PLAYOUT, kind);
-      sel.addEventListener('change', function () { poPick = sel.value; poMsg = ''; sel.blur(); drawPlayout(); });
+      sel.addEventListener('change', function () { poPick = sel.value; poMsg = ''; box.dataset.dirty = ''; sel.blur(); drawPlayout(); });
       grid.appendChild(field('Playout system', sel));
       box.appendChild(grid);
       var here = location.protocol + '//' + location.host;
@@ -2845,8 +2870,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         save.addEventListener('click', function () {
           post('/api/playout', 'kind=' + kind + '\nurl=' + url.value.trim() + '\nstation=' + st.value.trim()).then(function (r) {
             poMsg = r.ok ? '' : 'Not saved: ' + (r.error || 'refused') + '.';
-            if (r.ok) poPick = null;
-            document.activeElement.blur(); drawPlayout();
+            if (r.ok) { poPick = null; box.dataset.dirty = ''; }
+            document.activeElement.blur(); if (r.ok) drawPlayout(); else if ($('playoutStat')) $('playoutStat').textContent = poMsg;
           });
         });
         row.appendChild(save);
@@ -2880,7 +2905,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       }
     }).catch(function () {});
   }
-  setInterval(function () { if (!poPick && $('playoutBox') && $('playoutBox').offsetParent) drawPlayout(); }, 5000);
+  setInterval(function () { var b = $('playoutBox'); if (!poPick && b && b.offsetParent && b.dataset.dirty !== '1') drawPlayout(); }, 5000);   // not while an address is being typed
 
   function goTab(name) { var b = Array.prototype.filter.call($('tabs').children, function (t) { return t.dataset.tab === name; })[0]; if (b) b.click(); }
   function segOn(seg, b) { Array.prototype.forEach.call(seg.children, function (c) { c.className = ''; }); b.className = 'on'; }

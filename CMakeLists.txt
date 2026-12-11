@@ -17,7 +17,13 @@ else()
   set(CMAKE_CXX_FLAGS_RELEASE "-O3 -ffast-math")
 endif()
 
-add_library(airproc STATIC src/processor.cpp src/fm.cpp src/params.cpp src/sts_import.cpp src/mic.cpp)
+add_library(airproc STATIC src/processor.cpp src/fm.cpp src/params.cpp src/sts_import.cpp src/mic.cpp src/finite.cpp)
+# The tests for NaN and infinity must not be compiled with fast maths, which removes them (see include/airproc/finite.h).
+if(MSVC)
+  set_source_files_properties(src/finite.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
+else()
+  set_source_files_properties(src/finite.cpp PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-fno-finite-math-only")
+endif()
 target_include_directories(airproc PUBLIC include)
 
 add_executable(airproc_cli tools/airproc_cli.cpp)

@@ -26,6 +26,13 @@ visitor would be let in with no login**. After setting up, check it: open
 the https address from another computer and make sure the login page
 appears.
 
+To take that risk away altogether, start AirProc with `--behind-proxy`
+(add it to the `ExecStart` line of the service, or to the shortcut). Then
+nothing counts as "this computer": every visitor logs in whatever the proxy
+sends or leaves out, and a browser on the computer itself logs in too. Set
+the password first, while you still can without one. Wrong passwords are
+then counted against the address the proxy reports, not against the proxy.
+
 When the proxy also sends `X-Forwarded-Proto: https` (both examples do),
 the login cookie is marked Secure, so the browser never sends it over
 plain http.

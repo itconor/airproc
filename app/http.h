@@ -240,7 +240,7 @@ private:
             const char* reason = res.status == 200 ? "OK" : res.status == 404 ? "Not Found" : res.status == 403 ? "Forbidden" : res.status == 401 ? "Unauthorized" : res.status == 429 ? "Too Many Requests" : "Error";
             std::string out = "HTTP/1.1 " + std::to_string(res.status) + " " + reason + "\r\nContent-Type: " + res.type +
                               "\r\nContent-Length: " + std::to_string(res.body.size()) +
-                              "\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n";
+                              "\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\nConnection: keep-alive\r\n";   // never inside another site's frame
             for (auto& h : res.headers) out += h.first + ": " + h.second + "\r\n";
             out += "\r\n";
             if (!sendAll(c, out.data(), out.size()) || !sendAll(c, res.body.data(), res.body.size())) return;

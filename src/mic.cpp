@@ -1,3 +1,4 @@
+#include "airproc/finite.h"
 #include "airproc/mic.h"
 #include <cstdio>
 #include <cstdlib>
@@ -345,9 +346,7 @@ const std::vector<MicSharedDef>& micSharedDefs() {
 }
 
 static bool parseNum(const std::string& value, double mn, double mx, double& v) {
-    char* end = nullptr;
-    v = std::strtod(value.c_str(), &end);
-    if (end == value.c_str() || !(v == v)) return false;
+    if (!parseFinite(value, v)) return false;                // not a number, or nan / inf: see finite.h
     v = std::clamp(v, mn, mx);
     return true;
 }

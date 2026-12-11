@@ -2,6 +2,8 @@
 // another thread, meters can be read, and the last few seconds of each
 // monitor point are kept for listening from the tuning interface.
 #pragma once
+#include "airproc/finite.h"
+#include <new>
 #include "airproc/processor.h"
 #include "airproc/mic.h"
 #include <atomic>
@@ -144,6 +146,8 @@ public:
     }
     // A chain that is switched off is not processed and gives silence.
     void setChainOff(int k, bool off) { chainOff_[k] = off; }
+    int resets() const { return resets_.load(); }        // times the processor was started afresh after a bad value
+    std::atomic<int> resets_{0};
     std::atomic<bool> chainOff_[3] = {{false}, {false}, {false}};
     // One input per chain (FM, DAB, Streaming).  "Input" on Listen is the FM chain's.
     void process(const float* const* ls, const float* const* rs, size_t n, airproc::Output& out) {
@@ -157,6 +161,22 @@ public:
         proc_.setActive(!chainOff_[0].load(), !chainOff_[1].load(), !chainOff_[2].load());
         out.clear();
         proc_.process(ls, rs, n, out);
+        // Last line of defence: if anything that is not a number reaches an
+        // output, the block is silenced and the processor started afresh, so
+        // the fault lasts a tenth of a second and not until someone restarts.
+        {
+            bool bad = false;
+            for (const std::vector<float>* b : {&out.streamL, &out.streamR, &out.dabL, &out.dabR, &out.mpx, &out.monL, &out.monR, &out.cueL, &out.cueR})
+                if (!airproc::allFinite(b->data(), b->size())) bad = true;
+            if (bad) {
+                for (std::vector<float>* b : {&out.streamL, &out.streamR, &out.dabL, &out.dabR, &out.mpx, &out.monL, &out.monR, &out.cueL, &out.cueR}) std::fill(b->begin(), b->end(), 0.0f);
+                airproc::Params p;
+                { std::lock_guard<std::mutex> g(mu_); p = params_; }
+                proc_.~Processor();
+                new (&proc_) airproc::Processor(p);
+                ++resets_;
+            }
+        }
         for (size_t i = 0; i < n; ++i) {
             push(kInput, l[i], r[i]);
             push(kInDab, ls[airproc::kChainDab][i], rs[airproc::kChainDab][i]);

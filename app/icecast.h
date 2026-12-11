@@ -100,7 +100,10 @@ struct IcecastSpec {
             else { err = "icecast option not understood: " + kv + " (codec=mp3|aac|opus, bitrate=16..512, rate=32000|44100|48000, name=, genre=, legacy=1, insecure=1)"; return false; }
         }
         if (o.codec == "opus") o.rate = 48000;
-        for (const std::string* t : {&o.name, &o.genre}) if (t->find('"') != std::string::npos) { err = "no quote marks in the icecast name or genre, please"; return false; }
+        for (const std::string* t : {&o.name, &o.genre}) {
+            if (t->find('"') != std::string::npos) { err = "no quote marks in the icecast name or genre, please"; return false; }
+            for (unsigned char c : *t) if (c < 0x20 || c == 0x7F) { err = "the icecast name and genre are one line of plain text"; return false; }
+        }
         return true;
     }
 };
@@ -138,7 +141,8 @@ private:
     void setState(const std::string& s) { std::lock_guard<std::mutex> g(mu_); state_ = s; }
 
     std::vector<std::string> command() const {
-        std::vector<std::string> a = {ffmpeg_, "-hide_banner", "-loglevel", "fatal", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0"};
+        std::vector<std::string> a = {ffmpeg_, "-hide_banner", "-loglevel", "fatal", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
+                                      "-rw_timeout", "10000000"};      // ten seconds without the server taking anything: ffmpeg ends and we connect again
         if (spec_.rate != 48000) { a.push_back("-ar"); a.push_back(std::to_string(spec_.rate)); }
         const char *codec = "libmp3lame", *fmt = "mp3", *type = "audio/mpeg";
         if (spec_.codec == "aac") { codec = "aac"; fmt = "adts"; type = "audio/aac"; }
@@ -254,7 +258,7 @@ private:
                         float v = f[i] < -1.0f ? -1.0f : (f[i] > 1.0f ? 1.0f : f[i]);
                         pcm[i] = int16_t(std::lrintf(v * 32767.0f));
                     }
-                    if (!child.write(pcm.data(), frames * 2 * sizeof(int16_t))) break;
+                    if (!child.write(pcm.data(), frames * 2 * sizeof(int16_t), 10000)) break;     // ffmpeg stuck on a dead connection: start again
                 }
                 sending_ = false;
                 if (!stop_) {

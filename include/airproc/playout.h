@@ -198,6 +198,16 @@ inline std::string address(const std::string& kind, std::string base, const std:
     return "";
 }
 
+// The address as it may be shown in a log: without a user:password@ part and without what follows a ?.
+inline std::string forLog(std::string url) {
+    size_t q = url.find('?');
+    if (q != std::string::npos) url = url.substr(0, q) + "?…";
+    size_t scheme = url.find("://"), at = url.find('@');
+    size_t slash = url.find('/', scheme == std::string::npos ? 0 : scheme + 3);
+    if (scheme != std::string::npos && at != std::string::npos && (slash == std::string::npos || at < slash)) url.erase(scheme + 3, at - scheme - 2);
+    return url;
+}
+
 // Reads the answer.  True with `text` set (empty = nothing is playing); false with `err` saying why not.
 inline bool read(const std::string& kind, const std::string& body, const std::string& station, std::string& text, std::string& err) {
     text.clear();

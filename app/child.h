@@ -2,6 +2,8 @@
 // standard input or read from its standard output.  No shell is involved:
 // the arguments are passed as they are.
 #pragma once
+#include "airproc/winquote.h"
+#include <cerrno>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -33,10 +35,7 @@ public:
             SetHandleInformation(pipe_, HANDLE_FLAG_INHERIT, 0);
         }
         std::string cmd;
-        for (const std::string& a : argv) {
-            if (a.find('"') != std::string::npos) { closeAll(rd, wr, nul); pipe_ = nullptr; return false; }
-            cmd += (cmd.empty() ? "\"" : " \"") + a + "\"";
-        }
+        for (const std::string& a : argv) { if (!cmd.empty()) cmd += ' '; cmd += airproc::winQuote(a); }
         STARTUPINFOA si{};
         si.cb = sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -73,6 +72,32 @@ public:
         }
         if (mode == kFeed) { ::close(fds[0]); pipe_ = fds[1]; }
         else if (mode == kRead) { ::close(fds[1]); pipe_ = fds[0]; }
+        return true;
+#endif
+    }
+
+    // The same, giving up when the program has taken nothing for `ms`: a
+    // helper stuck on a dead network connection must not hold its feeder for
+    // ever.  (On Windows the wait cannot be bounded here; ffmpeg is given its
+    // own network time limit instead and ends by itself.)
+    bool write(const void* p, size_t n, int ms) {
+#ifdef _WIN32
+        (void)ms;
+        return write(p, n);
+#else
+        if (pipe_ < 0) return false;
+        if (!nonBlocking_) { ::fcntl(pipe_, F_SETFL, ::fcntl(pipe_, F_GETFL) | O_NONBLOCK); nonBlocking_ = true; }
+        const char* c = static_cast<const char*>(p);
+        auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (n) {
+            ssize_t w = ::write(pipe_, c, n);
+            if (w > 0) { c += w; n -= size_t(w); continue; }
+            if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) return false;
+            auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
+            if (left <= 0) return false;
+            pollfd pf{pipe_, POLLOUT, 0};
+            ::poll(&pf, 1, int(left < 200 ? left : 200));
+        }
         return true;
 #endif
     }
@@ -147,7 +172,7 @@ public:
             proc_ = nullptr;
         }
 #else
-        if (pipe_ >= 0) { ::close(pipe_); pipe_ = -1; }
+        if (pipe_ >= 0) { ::close(pipe_); pipe_ = -1; nonBlocking_ = false; }
         if (pid_ > 0) {
             int st;
             for (int i = 0; i < 10 && ::waitpid(pid_, &st, WNOHANG) == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -163,6 +188,7 @@ private:
     HANDLE pipe_ = nullptr, proc_ = nullptr;
 #else
     int pipe_ = -1, code_ = 1;
+    bool nonBlocking_ = false;
     pid_t pid_ = -1;
 #endif
 };

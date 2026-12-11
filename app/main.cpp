@@ -757,9 +757,39 @@ static void setSessionCookie(const HttpRequest& req, HttpResponse& res, const st
 // The page was asked for by this computer's own name.  A request that came
 // through a proxy, or from a web site that points its name at 127.0.0.1,
 // carries another name and is not treated as local.
+// Exactly localhost, [::1] or a 127.x.x.x address.  A name that only begins
+// with "127." (127.0.0.1.example.com) is somebody else's: a web page there
+// could be pointed back at this computer and would otherwise count as local.
 static bool localHostName(const std::string& host) {
     std::string h = host.substr(0, host.rfind(':') == std::string::npos || host.back() == ']' ? std::string::npos : host.rfind(':'));
-    return h.empty() || h == "localhost" || h == "[::1]" || h.compare(0, 4, "127.") == 0;
+    if (h == "localhost" || h == "[::1]") return true;
+    int parts = 0, digits = 0, value = 0;
+    for (size_t i = 0; i <= h.size(); ++i) {
+        if (i < h.size() && h[i] >= '0' && h[i] <= '9') { value = value * 10 + (h[i] - '0'); if (++digits > 3 || value > 255) return false; continue; }
+        if (!digits || (i < h.size() && h[i] != '.')) return false;
+        if (parts == 0 && value != 127) return false;
+        ++parts; digits = 0; value = 0;
+    }
+    return parts == 4;
+}
+// A request counts as from this computer only when it came over loopback,
+// carries no sign of having been passed on by a proxy, and names this
+// computer.  With --behind-proxy nothing counts: every visitor logs in.
+static bool g_behindProxy = false;
+static bool fromHere(const HttpRequest& req) {
+    return req.local && !g_behindProxy && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
+}
+// Whose wrong passwords are counted.  Behind a proxy on this computer every
+// request arrives from 127.0.0.1, so the address the proxy reports is used
+// (only a loopback proxy is believed).
+static std::string guesser(const HttpRequest& req) {
+    if (!req.local) return req.peer;
+    std::string x = req.header("x-forwarded-for");
+    if (!x.empty()) { size_t c = x.rfind(','); x = c == std::string::npos ? x : x.substr(c + 1); }
+    else x = req.header("x-real-ip");
+    while (!x.empty() && x.front() == ' ') x.erase(0, 1);
+    while (!x.empty() && x.back() == ' ') x.pop_back();
+    return x.empty() || x.size() > 64 ? req.peer : x;
 }
 
 // Who may use the page: a browser on this computer always; anything else
@@ -788,30 +818,31 @@ static std::string audioExt(const std::string& name) {
 // fill the memory before the password is looked at.
 static size_t uploadLimit(App& app, const HttpRequest& req) {
     if ((req.path != "/api/inputs/upload" && !((req.path.compare(0, 3, "/s/") == 0 || req.path.compare(0, 3, "/n/") == 0) && req.path.find("/api/inputs/upload") != std::string::npos)) || req.method != "POST" || !req.headers.count("x-airproc")) return 0;
-    bool local = req.local && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
+    bool local = fromHere(req);
     if (local || app.access.sessionRole(req.cookie(kSessionCookie)) >= auth::Access::kEngineer) return kUploadMax;
     std::string h = req.header("authorization");
-    if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(req.peer) == 0) {
+    if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(guesser(req)) == 0) {
         std::string up = base64Decode(h.substr(6));
         size_t colon = up.find(':');
         if (colon != std::string::npos && app.access.basicOk(h, up.substr(colon + 1))) return kUploadMax;
+        app.access.failed(guesser(req));                               // counted here too, or this would be a way round the lock
     }
     return 0;
 }
 static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bool& local) {
     const std::string& p = req.path;
     bool isPost = req.method == "POST", trusted = req.headers.count("x-airproc") > 0;
-    local = req.local && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
+    local = fromHere(req);
     std::string token = req.cookie(kSessionCookie);
     int role = local ? auth::Access::kEngineer : app.access.sessionRole(token);
     bool authed = role > 0;
     if (!authed) {                                                 // a program giving the password with each request
         std::string h = req.header("authorization");
-        if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(req.peer) == 0) {
+        if (h.compare(0, 6, "Basic ") == 0 && app.access.lockedFor(guesser(req)) == 0) {
             std::string up = base64Decode(h.substr(6));
             size_t colon = up.find(':');
             if (colon != std::string::npos && app.access.basicOk(h, up.substr(colon + 1))) { authed = true; role = auth::Access::kEngineer; }
-            else app.access.failed(req.peer);
+            else app.access.failed(guesser(req));
         }
     }
     bool api = p.compare(0, 5, "/api/") == 0;
@@ -819,16 +850,16 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
 
     if (p == "/api/login") {
         if (!isPost || !trusted) { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; return true; }
-        int wait = app.access.lockedFor(req.peer);
+        int wait = app.access.lockedFor(guesser(req));
         if (wait > 0) { res.status = 429; res.body = "{\"ok\":false,\"error\":" + jsonStr("Too many wrong passwords. Try again in " + std::to_string(wait) + " seconds.") + "}"; return true; }
         int who = app.access.role(req.body);
         if (!who) {
-            app.access.failed(req.peer);
+            app.access.failed(guesser(req));
             std::fprintf(stderr, "Login refused for %s\n", req.peer.c_str());
             res.body = std::string("{\"ok\":false,\"error\":") + (app.access.passwordSet() ? "\"Wrong password.\"" : "\"No password has been set yet.\"") + "}";
             return true;
         }
-        app.access.succeeded(req.peer);
+        app.access.succeeded(guesser(req));
         setSessionCookie(req, res, app.access.newSession(who));
         std::printf("Login from %s%s\n", req.peer.c_str(), who == auth::Access::kViewer ? " (view only)" : "");
         std::fflush(stdout);
@@ -884,8 +915,8 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
             const std::string& pw = f["password"];
             // At the computer itself no old password is asked for: whoever sits there owns it anyway.
             if (!local && app.access.passwordSet()) {
-                if (app.access.lockedFor(req.peer) > 0) err = "Too many wrong passwords. Wait a minute.";
-                else if (!app.access.check(f["current"])) { app.access.failed(req.peer); err = "The current password is wrong."; }
+                if (app.access.lockedFor(guesser(req)) > 0) err = "Too many wrong passwords. Wait a minute.";
+                else if (!app.access.check(f["current"])) { app.access.failed(guesser(req)); err = "The current password is wrong."; }
             }
             if (err.empty() && (int(pw.size()) < auth::Access::kMinLength || pw.size() > 256)) err = "The password needs at least " + std::to_string(auth::Access::kMinLength) + " characters.";
             if (err.empty() && !app.access.setPassword(pw)) err = "The password could not be saved.";
@@ -1340,12 +1371,16 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
     } else if (p == "/api/nowplaying") {
         // For playout systems: /api/nowplaying?artist=..&title=..  or  ?text=..
         // Empty values put the station's own radiotext back.
-        std::string text = req.field("text"), artist = req.field("artist"), title = req.field("title");
-        if (text.empty()) text = artist.empty() ? title : (title.empty() ? artist : artist + " - " + title);
-        std::lock_guard<std::mutex> g(app.mu);
-        app.nowPlaying = text.substr(0, 64);
-        app.pushAndSave();
-        res.body = "{\"ok\":true,\"radiotext\":" + jsonStr(app.nowPlaying.empty() ? app.base.rdsRt : app.nowPlaying) + "}";
+        // A browser says when a request was started by a page on another site: that is never a playout system.
+        if (req.header("sec-fetch-site") == "cross-site") { res.status = 403; res.body = "{\"error\":\"not allowed\"}"; }
+        else {
+            std::string text = req.field("text"), artist = req.field("artist"), title = req.field("title");
+            if (text.empty()) text = artist.empty() ? title : (title.empty() ? artist : artist + " - " + title);
+            std::lock_guard<std::mutex> g(app.mu);
+            app.nowPlaying = text.substr(0, 64);
+            app.pushAndSave();
+            res.body = "{\"ok\":true,\"radiotext\":" + jsonStr(app.nowPlaying.empty() ? app.base.rdsRt : app.nowPlaying) + "}";
+        }
     } else if (p == "/api/playout" && !isPost) {
         std::lock_guard<std::mutex> g(app.mu);
         res.body = "{\"kind\":" + jsonStr(app.playout.kind) + ",\"url\":" + jsonStr(app.playout.url) + ",\"station\":" + jsonStr(app.playout.station) +
@@ -1367,7 +1402,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         else {
             std::lock_guard<std::mutex> g(app.mu);
             if (s.kind != app.playout.kind || s.url != app.playout.url || s.station != app.playout.station) {
-                app.events.add(0, s.kind == "off" ? "Now playing is no longer read from the playout system" : "Now playing is now read from " + playout::address(s.kind, s.url, s.station));
+                app.events.add(0, s.kind == "off" ? "Now playing is no longer read from the playout system" : "Now playing is now read from " + playout::forLog(playout::address(s.kind, s.url, s.station)));
                 app.playout = s;
                 app.playoutText.clear(); app.playoutErr.clear(); app.playoutAt = 0;
                 writeFileAtomic(app.dataDir + "/playout.txt", s.dump());
@@ -2215,6 +2250,12 @@ int main(int argc, char** argv) {
         DWORD ids[2];
         if (GetConsoleProcessList(ids, 2) <= 1) g_holdWindow = true;
     }
+    {   // A click in a console window selects text ("QuickEdit") and stops the program at its next line of output
+        // until a key is pressed.  For this program that would be the audio stopping, so it is switched off.
+        HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD mode = 0;
+        if (in && in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode)) SetConsoleMode(in, (mode & ~DWORD(ENABLE_QUICK_EDIT_MODE)) | ENABLE_EXTENDED_FLAGS);
+    }
 #endif
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -2243,6 +2284,7 @@ int main(int argc, char** argv) {
         else if (a == "--port") port = std::atoi(val().c_str());
         else if (a == "--version") { std::printf("AirProc %s%s%s%s\n%s\n", AIRPROC_VERSION, *AIRPROC_COMMIT ? " (" : "", AIRPROC_COMMIT, *AIRPROC_COMMIT ? ")" : "", AIRPROC_SOURCE_URL); return 0; }
         else if (a == "--bind") { bind = val(); app.fixedBind = true; }
+        else if (a == "--behind-proxy") g_behindProxy = true;
         else if (a == "--web") app.webDir = val();
         else if (a == "--data") app.dataDir = val();
         else if (a == "--nowplaying-file") nowFile = val();
@@ -2290,6 +2332,7 @@ int main(int argc, char** argv) {
                       "\n"
                       "  --open                      open the tuning page in the browser once running\n"
                       "  --port 8740  --bind 127.0.0.1  --data <dir>  --web <dir>  --nowplaying-file <path>\n"
+                      "  --behind-proxy              a web server on this computer passes visitors on: nobody is let in without logging in\n"
                       "  --version                   print the version and exit\n"
                       "  --password-file <path>      set the page password from the first line of this file (or the\n"
                       "                              AIRPROC_PASSWORD environment variable), for containers and scripted installs");
@@ -2422,66 +2465,6 @@ int main(int argc, char** argv) {
         }
         { std::lock_guard<std::mutex> g(app.clMu); app.loadCluster(); }
         std::thread([&app] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); clusterTick(app); } }).detach();
-        // A test tone left on is dead air: after ten minutes the programme comes back by itself.
-        std::thread([&app] {
-            for (;;) {
-                std::this_thread::sleep_for(std::chrono::seconds(1));
-                std::lock_guard<std::mutex> sg(app.sessMu);
-                std::lock_guard<std::mutex> g(app.mu);
-                if (app.base.station.tone && std::chrono::steady_clock::now() > app.toneUntil) {
-                    app.base.station.tone = 0;
-                    app.events.add(1, "Test tone switched off after 10 minutes: programme back on air");
-                    app.pushAndSave();
-                }
-            }
-        }).detach();
-        // UECP over UDP: PI, PS, radiotext, PTY, TP/TA and M/S from a playout or RDS management system.
-        std::thread([&app] {
-            sock_t fd = kBadSock;
-            int bound = 0;
-            std::vector<uint8_t> buf(2048);
-            for (;;) {
-                int want;
-                { std::lock_guard<std::mutex> g(app.mu); want = app.io.uecpPort; }
-                if (want != bound) {
-                    if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
-                    bound = want;
-                    if (want > 0) {
-                        netInit();
-                        fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-                        sockaddr_in a{};
-                        a.sin_family = AF_INET; a.sin_port = htons(uint16_t(want)); a.sin_addr.s_addr = htonl(INADDR_ANY);
-                        if (fd == kBadSock || ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
-                            std::fprintf(stderr, "UECP: cannot listen on UDP port %d\n", want);
-                            if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
-                        } else {
-#ifdef _WIN32
-                            DWORD tv = 1000;
-#else
-                            timeval tv{1, 0};
-#endif
-                            ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);
-                            std::printf("UECP: listening on UDP port %d\n", want);
-                        }
-                    }
-                }
-                if (fd == kBadSock) { std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
-                auto got = ::recv(fd, reinterpret_cast<char*>(buf.data()), int(buf.size()), 0);
-                if (got <= 0) continue;
-                UecpUpdate u;
-                if (!uecpParse(buf.data(), size_t(got), u)) continue;
-                std::lock_guard<std::mutex> sg(app.sessMu);
-                std::lock_guard<std::mutex> g(app.mu);
-                if (u.pi >= 0) app.base.rdsPi = uint16_t(u.pi);
-                if (u.pty >= 0) app.base.rdsPty = u.pty;
-                if (u.tp >= 0) app.base.station.rdsTp = u.tp != 0;
-                if (u.ta >= 0) app.base.station.rdsTa = u.ta != 0;
-                if (u.ms >= 0) app.base.station.rdsMusic = u.ms != 0;
-                if (u.hasPs) app.base.rdsPs = u.ps;
-                if (u.hasRt) app.nowPlaying = u.rt.substr(0, 64);          // like /api/nowplaying: the station's own text is kept for when it is empty
-                app.pushAndSave();
-            }
-        }).detach();
         std::thread([&app] {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(3));
@@ -2499,6 +2482,70 @@ int main(int argc, char** argv) {
             }
         }).detach();
     }
+    // These two run in every station's own copy of the program.
+    // A test tone left on is dead air: after ten minutes the programme comes back by itself.
+    std::thread([&app] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            std::lock_guard<std::mutex> sg(app.sessMu);
+            std::lock_guard<std::mutex> g(app.mu);
+            if (app.base.station.tone && std::chrono::steady_clock::now() > app.toneUntil) {
+                app.base.station.tone = 0;
+                app.events.add(1, "Test tone switched off after 10 minutes: programme back on air");
+                app.pushAndSave();
+            }
+        }
+    }).detach();
+    // UECP over UDP: PI, PS, radiotext, PTY, TP/TA and M/S from a playout or RDS management system.
+    std::thread([&app] {
+        sock_t fd = kBadSock;
+        int bound = 0;
+        std::vector<uint8_t> buf(2048);
+        for (;;) {
+            int want;
+            { std::lock_guard<std::mutex> g(app.mu); want = app.io.uecpPort; }
+            if (want != bound) {
+                if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
+                bound = want;
+                if (want > 0) {
+                    netInit();
+                    fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+                    sockaddr_in a{};
+                    a.sin_family = AF_INET; a.sin_port = htons(uint16_t(want)); a.sin_addr.s_addr = htonl(INADDR_ANY);
+                    if (fd == kBadSock || ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+                        std::fprintf(stderr, "UECP: cannot listen on UDP port %d\n", want);
+                        if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
+                    } else {
+#ifdef _WIN32
+                        DWORD tv = 1000;
+#else
+                        timeval tv{1, 0};
+#endif
+                        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);
+                        std::printf("UECP: listening on UDP port %d\n", want);
+                    }
+                }
+            }
+            if (fd == kBadSock) { std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
+            auto got = ::recv(fd, reinterpret_cast<char*>(buf.data()), int(buf.size()), 0);
+            if (got <= 0) { if (got < 0) std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }   // a socket error must not spin a core
+            UecpUpdate u;
+            if (!uecpParse(buf.data(), size_t(got), u)) continue;
+            std::lock_guard<std::mutex> sg(app.sessMu);
+            std::lock_guard<std::mutex> g(app.mu);
+            // RDS systems repeat every message several times a second: only a change is acted on and saved.
+            bool changed = false;
+            auto put = [&changed](auto& dst, const auto& v) { if (!(dst == v)) { dst = v; changed = true; } };
+            if (u.pi >= 0) put(app.base.rdsPi, uint16_t(u.pi));
+            if (u.pty >= 0) put(app.base.rdsPty, u.pty);
+            if (u.tp >= 0) put(app.base.station.rdsTp, u.tp != 0);
+            if (u.ta >= 0) put(app.base.station.rdsTa, u.ta != 0);
+            if (u.ms >= 0) put(app.base.station.rdsMusic, u.ms != 0);
+            if (u.hasPs) put(app.base.rdsPs, u.ps);
+            if (u.hasRt) put(app.nowPlaying, u.rt.substr(0, 64));      // like /api/nowplaying: the station's own text is kept for when it is empty
+            if (changed) app.pushAndSave();
+        }
+    }).detach();
     if (!app.child)
     std::printf("AirProc %s%s%s%s\n", AIRPROC_VERSION, *AIRPROC_COMMIT ? " (" : "", AIRPROC_COMMIT, *AIRPROC_COMMIT ? ")" : "");
     std::printf("AirProc running.  Tuning interface: http://%s:%d/\nsettings in %s\n", bind == "0.0.0.0" ? "127.0.0.1" : bind.c_str(), port, app.dataDir.c_str());
@@ -2532,7 +2579,12 @@ int main(int argc, char** argv) {
         auto lastNote = std::chrono::steady_clock::now() - std::chrono::minutes(5);
         for (;;) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
-            app.schedTick();
+            { std::lock_guard<std::mutex> sg(app.sessMu); app.schedTick(); }      // a scheduled preset reaches the outputs: session lock first, as everywhere
+            {
+                static int seenResets = 0;
+                int r = app.engine->resets();
+                if (r != seenResets) { seenResets = r; app.events.add(2, "The processing produced a value that is not a number and was started afresh (a tenth of a second of silence). Please report this with the settings in use."); }
+            }
             double cpu = 0;
             BlockMeters m = app.engine->meters(cpu);
             insight::Point pt;
@@ -2781,9 +2833,28 @@ int main(int argc, char** argv) {
                                         lagBlocks, int(std::chrono::duration<double>(t - lagSince).count() + 0.5), lagWorst, lagBehind);
             lagBlocks = 0; lagWorst = lagBehind = 0; lagSince = t;
         };
+        // The first sound-card output sets the pace.  If that card stops taking
+        // audio (unplugged, driver stopped) the computer's clock takes over, so
+        // the stream, the network outputs and the other cards stay on air.
+        long long paceSeen = S.io.paceAsked();
+        auto paceMoved = std::chrono::steady_clock::now();
+        bool paceLost = false;
         while (!app.reload) {
             if (S.io.hasOutput()) {
-                while (S.io.queuedFrames() < 4800) oneBlock();
+                auto now = std::chrono::steady_clock::now();
+                long long asked = S.io.paceAsked();
+                if (asked != paceSeen) {
+                    paceSeen = asked;
+                    paceMoved = now;
+                    if (paceLost) { paceLost = false; app.events.add(0, "The sound card that sets the pace is taking audio again"); }
+                } else if (!paceLost && now - paceMoved > std::chrono::milliseconds(1500)) {
+                    paceLost = true;
+                    next = now;
+                    app.events.add(2, "The sound card that sets the pace has stopped taking audio. Processing carries on by the computer's clock so the other outputs stay on air");
+                }
+            }
+            if (S.io.hasOutput() && !paceLost) {
+                while (S.io.queuedFrames() < 4800 && !app.reload) oneBlock();
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 next = std::chrono::steady_clock::now();
             } else {

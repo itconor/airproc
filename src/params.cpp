@@ -1,3 +1,4 @@
+#include "airproc/finite.h"
 #include "airproc/params.h"
 #include <cstdio>
 #include <cstdlib>
@@ -160,11 +161,11 @@ bool setParam(Params& p, const std::string& key, const std::string& value) {
     if (key == "rds.pi") { p.rdsPi = uint16_t(std::strtoul(value.c_str(), nullptr, 16)); return true; }
     {
         StationParams& st = p.station;
-        auto ms = [&](double& d) { double v = std::atof(value.c_str()); d = v < 0 ? 0 : (v > 10000 ? 10000 : v); return true; };
+        auto ms = [&](double& d) { double v; if (!parseFinite(value, v)) return false; d = v < 0 ? 0 : (v > 10000 ? 10000 : v); return true; };
         if (key == "delay.fm") return ms(st.delayMs[kChainFm]);
         if (key == "delay.dab") return ms(st.delayMs[kChainDab]);
         if (key == "delay.stream") return ms(st.delayMs[kChainStream]);
-        if (key == "cue.gain") { double v = std::atof(value.c_str()); st.cueGainDb = v < -12 ? -12 : (v > 24 ? 24 : v); return true; }
+        if (key == "cue.gain") { double v; if (!parseFinite(value, v)) return false; st.cueGainDb = v < -12 ? -12 : (v > 24 ? 24 : v); return true; }
         if (key == "tone") { int v = std::atoi(value.c_str()); st.tone = v < 0 || v > 5 ? 0 : v; return true; }
         if (key == "rds.tp") { st.rdsTp = std::atoi(value.c_str()) != 0; return true; }
         if (key == "rds.ta") { st.rdsTa = std::atoi(value.c_str()) != 0; return true; }
@@ -182,10 +183,8 @@ bool setParam(Params& p, const std::string& key, const std::string& value) {
     }
     for (const ParamDef& d : paramDefs())
         if (d.key == key) {
-            char* end = nullptr;
-            double v = std::strtod(value.c_str(), &end);
-            if (end == value.c_str()) return false;
-            if (!(v == v)) return false;
+            double v;
+            if (!parseFinite(value, v)) return false;        // not a number, or nan / inf: see finite.h
             if (v < d.min) v = d.min;
             if (v > d.max) v = d.max;
             d.set(p, v);

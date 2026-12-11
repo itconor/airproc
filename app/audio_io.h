@@ -181,6 +181,8 @@ public:
         for (size_t i = 0; i < n; ++i) { l[i] = tmp_[2 * i]; r[i] = tmp_[2 * i + 1]; }
         return true;
     }
+    // Frames the pace output's sound card has asked for so far.  A card that has stopped (unplugged, driver gone) stops asking.
+    long long paceAsked() const { return pace_ < 0 ? 0 : outs_[size_t(pace_)]->frames.load(); }
     // Frames queued for the first output, which sets the pace (48 kHz frames).
     size_t queuedFrames() const {
         if (pace_ < 0) return 0;
@@ -213,6 +215,7 @@ private:
         bool open = false, capture = false, readPrimed = false;
         int source = 0;
         std::atomic<bool> primed{false};
+        std::atomic<bool> skip{false};          // the queue overflowed: the callback drops half of it
         std::atomic<long long> xruns{0};
         std::atomic<long long> frames{0};       // frames the device has asked for
         std::atomic<long long> silent{0};       // of those, frames we filled with silence
@@ -222,8 +225,9 @@ private:
 
     void push(Port& p, const std::vector<float>& data) {
         if (!p.ring.write(data.data(), data.size())) {         // device is slower than we are: skip ahead
-            p.ring.drop(p.ring.avail() / 2 / p.ch * p.ch);
-            p.ring.write(data.data(), data.size());
+            // Only the reading side may move the ring's read position, so the
+            // device callback is asked to do the skipping; this block is lost.
+            p.skip.store(true, std::memory_order_release);
             ++p.xruns;
         }
     }
@@ -242,6 +246,7 @@ private:
             return;
         }
         float* out = static_cast<float*>(output);
+        if (p->skip.exchange(false, std::memory_order_acq_rel)) p->ring.drop(p->ring.avail() / 2 / p->ch * p->ch);
         size_t prime = size_t(p->rate) * p->ch * 40 / 1000;     // 40 ms before (re)starting
         if (!p->primed.load(std::memory_order_relaxed)) {
             if (p->ring.avail() < prime + n) { for (size_t i = 0; i < n; ++i) out[i] = 0; p->silent += frames; return; }

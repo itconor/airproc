@@ -2,6 +2,9 @@
 #include "airproc/processor.h"
 #include "airproc/uecp.h"
 #include "airproc/playout.h"
+#include "airproc/finite.h"
+#include "airproc/winquote.h"
+#include <cstring>
 #include "airproc/params.h"
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
@@ -888,14 +891,14 @@ int main() {
             f.push_back(0xFF);
             return f;
         };
-        std::vector<uint8_t> msg = {0x01, 0, 0, 0xC1, 0xFE,  0x02, 0, 0, 'N', 'O', 'V', 'A', ' ', 'O', 'N', 'E',  0x03, 0, 0, 0x03,  0x07, 0, 0, 10};
+        std::vector<uint8_t> msg = {0x01, 0, 0, 0xC1, 0xFE,  0x02, 0, 0, 'A', 'I', 'R', 'P', 'R', 'O', 'C', '1',  0x03, 0, 0, 0x03,  0x07, 0, 0, 10};
         std::string rt = "Wham! - Last Christmas";
         msg.insert(msg.end(), {0x0A, 0, 0, uint8_t(rt.size() + 1), 0x01});
         msg.insert(msg.end(), rt.begin(), rt.end());
         std::vector<uint8_t> f = frame(msg);
         UecpUpdate u;
         bool ok = uecpParse(f.data(), f.size(), u);
-        check("UECP: PI, PS, radiotext, PTY and TP/TA are read", ok && u.pi == 0xC1FE && u.ps == "NOVA ONE" && u.rt == rt && u.pty == 10 && u.tp == 1 && u.ta == 1, "%.0f messages", double(u.messages));
+        check("UECP: PI, PS, radiotext, PTY and TP/TA are read", ok && u.pi == 0xC1FE && u.ps == "AIRPROC1" && u.rt == rt && u.pty == 10 && u.tp == 1 && u.ta == 1, "%.0f messages", double(u.messages));
         check("UECP: CCITT check value", uecpCrc(reinterpret_cast<const uint8_t*>("123456789"), 9) == uint16_t(0x29B1 ^ 0xFFFF), "%04.0f", double(uecpCrc(reinterpret_cast<const uint8_t*>("123456789"), 9)));
         f[6] ^= 0x10;
         UecpUpdate bad;
@@ -1020,6 +1023,43 @@ int main() {
               playout::address("icecast", "http://h:8000", "/live") == "http://h:8000/status-json.xsl" && playout::address("text", "http://h/x?sid=1", "") == "http://h/x?sid=1", "%.0f", 4.0);
         playout::Json j;
         check("playout: broken data is refused, not half read", !playout::parseJson("{\"a\":[1,2", j) && !playout::parseJson("{\"a\":1} extra", j) && !playout::read("azuracast", "{\"now_playing\":{\"song\":", "x", t, e) && playout::parseJson(" {\"a\":[1,-2.5e3,true,null,{}]} ", j), "%.0f", 0.0);
+    }
+
+    {   // settings that are not numbers
+        Params p, q;
+        std::string before = dumpPreset(p) + dumpStation(p);
+        int taken = 0;
+        for (const char* v : {"nan", "NaN", "-nan", "nan(1)", "inf", "-inf", "INFINITY", "1e999", "", "abc"})
+            for (const char* k : {"input.hpf", "agc.target", "fm.xover.2", "stream.target", "delay.fm", "cue.gain"}) taken += setParam(p, k, v) ? 1 : 0;
+        check("settings: nan, inf and text are refused everywhere", taken == 0 && dumpPreset(p) + dumpStation(p) == before, "%.0f taken", double(taken));
+        check("settings: a real number still goes in", setParam(q, "delay.fm", "250") && q.station.delayMs[kChainFm] == 250 && setParam(q, "agc.target", "-20.5") && setParam(q, "cue.gain", "1e1") && q.station.cueGainDb == 10, "%.0f", q.station.delayMs[kChainFm]);
+        float fn, fi;
+        uint32_t nb = 0x7FC00000u, ib = 0x7F800000u;
+        std::memcpy(&fn, &nb, 4); std::memcpy(&fi, &ib, 4);
+        check("settings: the bit test knows nan and inf", !finiteBits(fn) && !finiteBits(fi) && !finiteBits(double(fn)) && finiteBits(1.0f) && finiteBits(0.0) && finiteBits(-1e300), "%.0f", 0.0);
+        // a bad sample in the input does not stay in the processing
+        Processor pr(q);
+        Output o;
+        std::vector<float> x(4800);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.3 * std::sin(6.283185307179586 * 440.0 * double(i) / 48000.0));
+        std::vector<float> bad = x;
+        bad[100] = fn; bad[200] = fi;
+        pr.process(bad.data(), bad.data(), 4800, o);
+        bool clean = true;
+        double level = 0;
+        for (int b = 0; b < 30; ++b) {
+            pr.process(x.data(), x.data(), 4800, o);
+            for (const std::vector<float>* buf : {&o.streamL, &o.dabL, &o.monL, &o.mpx, &o.cueL}) if (!allFinite(buf->data(), buf->size())) clean = false;
+            if (b == 29) for (float v : o.streamL) level = std::max(level, double(std::fabs(v)));
+        }
+        check("audio: a nan or inf sample in the input does not stick", clean && level > 0.01, "stream peak %.3f afterwards", level);
+    }
+    {   // helper programs on Windows
+        using airproc::winQuote;
+        check("windows: arguments are quoted so that none runs into the next",
+              winQuote("plain") == "\"plain\"" && winQuote("C:\\AirProc\\web\\") == "\"C:\\AirProc\\web\\\\\"" && winQuote("{\"text\":\"a\"}") == "\"{\\\"text\\\":\\\"a\\\"}\"" &&
+              winQuote("a\\\"b") == "\"a\\\\\\\"b\"" && winQuote("") == "\"\"" && winQuote("two words\\x") == "\"two words\\x\"", "%.0f", 0.0);
+        check("playout: an address is logged without its password or key", playout::forLog("https://user:secret@radio.example.org/api/x?key=abc") == "https://radio.example.org/api/x?\xE2\x80\xA6" && playout::forLog("http://h:8000/status-json.xsl") == "http://h:8000/status-json.xsl", "%.0f", 0.0);
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

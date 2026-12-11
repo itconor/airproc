@@ -1,3 +1,4 @@
+#include "airproc/finite.h"
 #include "airproc/processor.h"
 #if defined(__SSE2__) || defined(_M_X64) || defined(_M_IX86)
 #include <immintrin.h>
@@ -143,15 +144,18 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         if (loud_[chain].process(a, b)) trim_[o].hop(loud_[chain]);
     };
 
+    // A sample that is not a number (a faulty driver or decoder can give one) would stay in the filters for ever.
+    auto fin = [](float v) { return finiteOrZero(v); };
     for (size_t i = 0; i < n; ++i) {
-        pk(bm_.inPeak[0], inL[i]);
-        pk(bm_.inPeak[1], inR[i]);
+        pk(bm_.inPeak[0], fin(inL[i]));
+        pk(bm_.inPeak[1], fin(inR[i]));
         double fl_[kChains], fr_[kChains];
         for (int k = 0; k < kChains; ++k) {
             if (lead[k] != k) { fl_[k] = fl_[lead[k]]; fr_[k] = fr_[lead[k]]; continue; }
-            pk(bm_.chainInPeak[k], inLs[k][i]); pk(bm_.chainInPeak[k], inRs[k][i]);
-            fl_[k] = rot_[k][0].process(hpf_[k][0].process(inLs[k][i]));
-            fr_[k] = rot_[k][1].process(hpf_[k][1].process(inRs[k][i]));
+            const float xl = fin(inLs[k][i]), xr = fin(inRs[k][i]);
+            pk(bm_.chainInPeak[k], xl); pk(bm_.chainInPeak[k], xr);
+            fl_[k] = rot_[k][0].process(hpf_[k][0].process(xl));
+            fr_[k] = rot_[k][1].process(hpf_[k][1].process(xr));
             exp_[k].process(fl_[k], fr_[k]);
             if (exp_[k].reductionDb() > bm_.expanderDb[k]) bm_.expanderDb[k] = float(exp_[k].reductionDb());
             sp_[k].process(fl_[k], fr_[k]);
