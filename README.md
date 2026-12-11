@@ -142,10 +142,12 @@ It is a screen, not a legal opinion.
 ## Not built yet
 
 RDS clock time; accented characters in RDS text (it is sent in plain
-letters); drift correction between sound cards on different clocks, and for
-network inputs; Axia's own Livewire clock and channel advertisements; SNMP;
-a signed Windows installer; different processing for voice and music (held
-back: see the patent review).
+letters); drift correction for sound cards on different clocks and for
+network inputs (network outputs have it; the others slip a few milliseconds
+when the clocks have drifted that far); Axia's own Livewire clock and
+channel advertisements (Livewire audio in and out works, timed by PTP when
+there is a grandmaster); SNMP; a signed Windows installer; different
+processing for voice and music (held back: see the patent review).
 
 ## Licence
 
