@@ -73,6 +73,7 @@ endforeach()
 file(WRITE "${CMAKE_BINARY_DIR}/shipped_presets.inc.new" "${_shipped}")
 configure_file("${CMAKE_BINARY_DIR}/shipped_presets.inc.new" "${CMAKE_BINARY_DIR}/generated/shipped_presets.inc" COPYONLY)
 target_include_directories(airproc_app PRIVATE "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(airproc_selftest PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # The git commit, shown on the About page.  Read when CMake configures; a new
 # commit makes it configure again.  A source copy without .git gets none,

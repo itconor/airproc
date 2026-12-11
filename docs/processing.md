@@ -196,6 +196,21 @@ inputs and outputs are not part of it. The preset bar at the top of every
 page shows the preset in use and whether it has been changed since it was
 loaded (**Save**, **Save as…**, **Revert**).
 
+Six presets come with the program and are put in the data folder the first
+time it runs (one you have changed is never overwritten):
+
+| Preset | For | How it was made |
+|---|---|---|
+| Hit Music | chart and pop: dense, loud, bright | tuned on a real station's output and listened to |
+| Christmas | a playlist of records from every era, for streaming | tuned on twelve records and listened to on air |
+| Community Mix | a bit of everything: music of every decade and speech | worked out and measured; not tuned by ear |
+| Rock | rock, indie and guitar music | worked out and measured; not tuned by ear |
+| Speech and Talk | talk, news, sport, phone-ins (expander on) | worked out and measured; not tuned by ear |
+| Classical and Jazz | dynamics kept; quiet on FM by design | worked out and measured; not tuned by ear |
+
+The four that were not tuned by ear are starting points. Each file's first
+lines say what it measured on two minutes of pop music.
+
 - Presets are `key=value` text files in the data folder's `presets` folder.
   **Export** downloads one; **Import a file** loads one, with the option of
   putting it on air at once. Missing settings take their defaults.

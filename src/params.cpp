@@ -165,6 +165,7 @@ bool setParam(Params& p, const std::string& key, const std::string& value) {
         if (key == "delay.dab") return ms(st.delayMs[kChainDab]);
         if (key == "delay.stream") return ms(st.delayMs[kChainStream]);
         if (key == "cue.gain") { double v = std::atof(value.c_str()); st.cueGainDb = v < -12 ? -12 : (v > 24 ? 24 : v); return true; }
+        if (key == "tone") { int v = std::atoi(value.c_str()); st.tone = v < 0 || v > 5 ? 0 : v; return true; }
         if (key == "rds.tp") { st.rdsTp = std::atoi(value.c_str()) != 0; return true; }
         if (key == "rds.ta") { st.rdsTa = std::atoi(value.c_str()) != 0; return true; }
         if (key == "rds.ms") { st.rdsMusic = std::atoi(value.c_str()) != 0; return true; }

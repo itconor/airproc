@@ -19,6 +19,14 @@ it needs only a C++17 compiler and CMake.
 
 ## First run
 
+The first time the page opens on a station with no inputs and no outputs, a
+set-up guide asks four questions (what the station feeds, where the
+programme comes from, what it plays, where the processed audio goes) and
+sets the inputs, the outputs and a preset from the answers. It also switches
+off the processing chains that feed nothing. It can be run again from the
+Overview page (*Set-up guide*); everything it sets can be changed by hand.
+
+
 Double-click `airproc` (`airproc.exe` on Windows). A terminal window opens
 and your browser shows the page at http://127.0.0.1:8740/. Close the terminal
 window to stop it. Opening the program a second time just shows the page of

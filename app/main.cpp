@@ -653,6 +653,8 @@ struct App {
         }
     }
 
+    std::chrono::steady_clock::time_point toneUntil{};   // a test tone switches itself off then
+
     // call with sessMu and mu held
     void pushAndSave() {
         Params eff = base;
@@ -1165,7 +1167,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         o += "},\"rds\":{\"pi\":" + jsonStr(pi) + ",\"pty\":" + std::to_string(app.base.rdsPty) + ",\"ps\":" + jsonStr(app.base.rdsPs) +
              ",\"rt\":" + jsonStr(app.base.rdsRt) + ",\"nowPlaying\":" + jsonStr(app.nowPlaying) +
              ",\"tp\":" + (app.base.station.rdsTp ? "1" : "0") + ",\"ta\":" + (app.base.station.rdsTa ? "1" : "0") + ",\"ms\":" + (app.base.station.rdsMusic ? "1" : "0") +
-             ",\"rtplus\":" + (app.base.station.rdsRtPlus ? "1" : "0") + ",\"af\":" + jsonStr(app.base.station.rdsAf) + "},\"station\":{\"delayFm\":" + num(app.base.station.delayMs[0]) +
+             ",\"rtplus\":" + (app.base.station.rdsRtPlus ? "1" : "0") + ",\"af\":" + jsonStr(app.base.station.rdsAf) + "},\"station\":{\"tone\":" + std::to_string(app.base.station.tone) + ",\"delayFm\":" + num(app.base.station.delayMs[0]) +
              ",\"delayDab\":" + num(app.base.station.delayMs[1]) + ",\"delayStream\":" + num(app.base.station.delayMs[2]) + ",\"cueGain\":" + num(app.base.station.cueGainDb) + "},\"input\":" + jsonStr(S ? S->router.status().onAir : std::string()) +
              ",\"preset\":{\"name\":" + jsonStr(app.presetName) + ",\"modified\":" + (!app.presetName.empty() && app.presetRef != dumpPreset(app.base) ? "true" : "false") + "},\"presets\":[";
         first = true;
@@ -1188,7 +1190,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
                  ",\"speech\":" + (m.speech[k] ? "true" : "false") + ",\"speechProb\":" + num(m.speechProb[k]) + "}";
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
-             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") +
+             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"tone\":" + std::to_string(app.base.station.tone) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") +
              ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) +
              ",\"corr\":[" + num(m.corr[0]) + "," + num(m.corr[1]) + "," + num(m.corr[2]) + "],\"side\":[" + num(m.sideDb[0]) + "," + num(m.sideDb[1]) + "," + num(m.sideDb[2]) + "]" + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
@@ -1663,7 +1665,13 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         res.body = std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"name\":" + jsonStr(name) + "}";
     } else if (p == "/api/set") {
         std::lock_guard<std::mutex> g(app.mu);
+        int toneWas = app.base.station.tone;
         int n = loadText(app.base, req.body);
+        if (app.base.station.tone != toneWas) {
+            static const char* names[] = {"", "1 kHz at -18 dBFS", "1 kHz, left only", "FM 400 Hz at 100 %", "FM pilot only", "FM carrier-null tone"};
+            app.toneUntil = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+            app.events.add(1, app.base.station.tone ? std::string("Test tone on air in place of the programme: ") + names[app.base.station.tone] : std::string("Test tone off: programme back on air"));
+        }
         app.pushAndSave();
         res.body = "{\"ok\":true,\"applied\":" + std::to_string(n) + "}";
     } else if (p == "/api/preset/save") {
@@ -2363,6 +2371,19 @@ int main(int argc, char** argv) {
         }
         { std::lock_guard<std::mutex> g(app.clMu); app.loadCluster(); }
         std::thread([&app] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); clusterTick(app); } }).detach();
+        // A test tone left on is dead air: after ten minutes the programme comes back by itself.
+        std::thread([&app] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+                std::lock_guard<std::mutex> sg(app.sessMu);
+                std::lock_guard<std::mutex> g(app.mu);
+                if (app.base.station.tone && std::chrono::steady_clock::now() > app.toneUntil) {
+                    app.base.station.tone = 0;
+                    app.events.add(1, "Test tone switched off after 10 minutes: programme back on air");
+                    app.pushAndSave();
+                }
+            }
+        }).detach();
         // UECP over UDP: PI, PS, radiotext, PTY, TP/TA and M/S from a playout or RDS management system.
         std::thread([&app] {
             sock_t fd = kBadSock;
@@ -2398,6 +2419,7 @@ int main(int argc, char** argv) {
                 if (got <= 0) continue;
                 UecpUpdate u;
                 if (!uecpParse(buf.data(), size_t(got), u)) continue;
+                std::lock_guard<std::mutex> sg(app.sessMu);
                 std::lock_guard<std::mutex> g(app.mu);
                 if (u.pi >= 0) app.base.rdsPi = uint16_t(u.pi);
                 if (u.pty >= 0) app.base.rdsPty = u.pty;

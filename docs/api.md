@@ -66,6 +66,7 @@ writes.
 | `GET /api/inputs` | each input's level and state, what is on air, the outputs, recent switches |
 | `POST /api/inputs/fix?input=N&trim=&balance=&channels=&invL=&invR=` | the input tools of input N (its place in the list): `trim` and `balance` in dB, `channels` 0 stereo, 1 swapped, 2 left on both, 3 right on both, 4 mono, `invL` / `invR` 1 or 0. Give only what changes. Takes effect at once |
 | `POST /api/set` with `rds.ta=1` (or `rds.tp`, `rds.ms`, `rds.af`, `rds.rtplus`, `delay.fm`, `delay.dab`, `delay.stream`, `cue.gain`) | station settings: traffic flag, alternative frequencies, output delays, presenter monitor level |
+| `POST /api/set` with `tone=N` | a test tone in place of the programme: 0 off, 1 1 kHz at -18 dBFS, 2 the same on the left only, 3 FM 400 Hz at 100 %, 4 FM pilot only, 5 FM carrier-null tone. Not saved; off by itself after ten minutes. `tone` is in `/api/meters` |
 | `POST /api/inputs/set?force=N` | hold input N on air (`-1` = automatic) |
 | `POST /api/inputs/set?silenceDb=&silenceSecs=&returnSecs=` | the switch-over times |
 | `POST /api/inputs/set?off=fm\|dab\|stream&value=1\|0` | switch a processing chain off or on |

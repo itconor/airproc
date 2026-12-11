@@ -36,6 +36,13 @@ struct StationParams {
     bool rdsTp = false, rdsTa = false, rdsMusic = true;
     bool rdsRtPlus = false;                  // tag artist and title in the radiotext (RT+)
     std::string rdsAf;                       // alternative frequencies, MHz, separated by commas
+    // Test tone in place of the programme, for lining up what follows.  Not saved: a restart is back on programme.
+    //   1  1 kHz at -18 dBFS on both channels of every output (MPX: the same tone in mono, no pilot)
+    //   2  the same on the left channel only
+    //   3  FM: 400 Hz at 100 % modulation on the MPX output, no pilot (set the exciter to +-75 kHz with it)
+    //   4  FM: the pilot by itself, at its set level
+    //   5  FM: 31187.3 Hz at 100 %: at exactly +-75 kHz the carrier disappears (first Bessel null)
+    int tone = 0;
 };
 
 struct Params {
@@ -151,6 +158,7 @@ public:
     // Leave whole outputs out (the offline tuner uses this to save time).  An
     // output that is off still delivers samples, all zero.
     void setActive(bool fm, bool dab, bool stream) { active_[kChainFm] = fm; active_[kChainDab] = dab; active_[kChainStream] = stream; }
+    void tone(Output& out);              // overwrite the outputs with the test tone that is set
     void resetLoudness();                // start the programme-loudness figures again
     SpeechDetector& speechDetector(int chain) { return sp_[chain]; }
     Meters meters() const;
@@ -178,6 +186,7 @@ private:
         double cLR = 0, cLL = 0, cRR = 0;    // running products for the correlation meter
     };
     LongDelay dly_[kChains][2], dlyMpx_;
+    double tonePh_ = 0, tonePhM_ = 0;
     void corr(int k, double l, double r) { ChainState& c = ch_[k]; c.cLR += 2e-4 * (l * r - c.cLR); c.cLL += 2e-4 * (l * l - c.cLL); c.cRR += 2e-4 * (r * r - c.cRR); }
     double cueGain_ = 2;
     ChainState ch_[kChains];

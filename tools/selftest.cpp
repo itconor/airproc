@@ -912,6 +912,72 @@ int main() {
         check("station settings: kept apart from presets", ok, "%.0f applied", double(nset));
     }
 
+    {   // test tones: level and frequency of each, and that the programme is replaced
+        auto amp = [](const std::vector<float>& x, double f, double fs) {      // amplitude of the part of x at f
+            double c = 0, q = 0;
+            for (size_t i = 0; i < x.size(); ++i) { double w = 6.283185307179586 * f * double(i) / fs; c += x[i] * std::cos(w); q += x[i] * std::sin(w); }
+            return 2.0 * std::sqrt(c * c + q * q) / double(x.size());
+        };
+        auto peak = [](const std::vector<float>& x) { double m = 0; for (float v : x) m = std::max(m, double(std::fabs(v))); return m; };
+        std::vector<float> in(48000);
+        for (size_t i = 0; i < in.size(); ++i) in[i] = float(0.5 * std::sin(6.283185307179586 * 3000.0 * double(i) / 48000.0));
+        auto run = [&](int mode, Output& all) {
+            Params p;
+            p.station.tone = mode;
+            Processor pr(p);
+            Output o;
+            all.clear();
+            for (size_t i = 0; i < in.size(); i += 4800) {
+                pr.process(&in[i], &in[i], 4800, o);
+                all.streamL.insert(all.streamL.end(), o.streamL.begin(), o.streamL.end());
+                all.streamR.insert(all.streamR.end(), o.streamR.begin(), o.streamR.end());
+                all.dabL.insert(all.dabL.end(), o.dabL.begin(), o.dabL.end());
+                all.mpx.insert(all.mpx.end(), o.mpx.begin(), o.mpx.end());
+            }
+        };
+        Output o;
+        run(1, o);
+        double a1 = amp(o.streamL, 1000, 48000), d1 = amp(o.dabL, 1000, 48000), prog = amp(o.streamL, 3000, 48000);
+        check("test tone: 1 kHz at -18 dBFS on the audio outputs", std::fabs(20 * std::log10(a1) + 18) < 0.05 && std::fabs(20 * std::log10(d1) + 18) < 0.05 && prog < 1e-4, "%.2f dBFS, programme left %.5f", 20 * std::log10(a1), prog);
+        run(2, o);
+        check("test tone: left only is silent on the right", std::fabs(20 * std::log10(amp(o.streamL, 1000, 48000)) + 18) < 0.05 && peak(o.streamR) == 0, "left %.2f dBFS, right peak %.4f", 20 * std::log10(amp(o.streamL, 1000, 48000)), peak(o.streamR));
+        run(3, o);
+        double m3 = amp(o.mpx, 400, 192000), pil3 = amp(o.mpx, 19000, 192000);
+        check("test tone: FM 400 Hz is 100 % with no pilot", std::fabs(m3 - 1) < 0.002 && pil3 < 1e-3 && peak(o.mpx) <= 1.0001, "%.2f %%, pilot %.3f %%", 100 * m3, 100 * pil3);
+        run(4, o);
+        double pil4 = amp(o.mpx, 19000, 192000);
+        check("test tone: pilot only at the pilot level", std::fabs(pil4 - 0.09) < 0.0005 && std::fabs(peak(o.mpx) - 0.09) < 0.001 && peak(o.streamL) == 0, "%.2f %%, peak %.2f %%", 100 * pil4, 100 * peak(o.mpx));
+        run(5, o);
+        // 31 187.3 Hz = 75 000 / 2.40483, the first zero of the Bessel function J0
+        double m5 = amp(o.mpx, 31187.3, 192000);
+        check("test tone: carrier-null tone is 75 kHz / 2.405 at 100 %", std::fabs(m5 - 1) < 0.002 && std::fabs(31187.3 - 75000.0 / 2.404826) < 0.1, "%.2f %%, %.1f Hz", 100 * m5, 75000.0 / 2.404826);
+        run(0, o);
+        check("test tone: off leaves the programme", amp(o.streamL, 3000, 48000) > 0.01 && amp(o.streamL, 1000, 48000) < 0.01, "3 kHz %.3f, 1 kHz %.4f", amp(o.streamL, 3000, 48000), amp(o.streamL, 1000, 48000));
+        Params p;
+        loadText(p, "tone=3\n");
+        check("test tone: never saved", p.station.tone == 3 && dumpStation(p).find("tone") == std::string::npos && dumpPreset(p).find("tone") == std::string::npos, "%.0f", double(p.station.tone));
+    }
+    {   // every preset built into the program loads completely
+        static const std::pair<const char*, const char*> shipped[] = {
+#include "shipped_presets.inc"
+            {nullptr, nullptr}};
+        int n = 0, bad = 0;
+        for (const auto* sp = shipped; sp->first; ++sp, ++n) {
+            std::string text = sp->second;
+            int lines = 0;
+            for (size_t a = 0; a < text.size();) {
+                size_t e = text.find('\n', a);
+                if (e == std::string::npos) e = text.size();
+                if (e > a && text[a] != '#' && text.find('=', a) < e) ++lines;
+                a = e + 1;
+            }
+            Params p;
+            int applied = loadText(p, text);
+            if (applied != lines) { ++bad; std::printf("     %s: %d of %d lines applied\n", sp->first, applied, lines); }
+        }
+        check("shipped presets: every line of every preset is understood", n >= 6 && bad == 0, "%.0f presets, %.0f with a line not understood", double(n), double(bad));
+    }
+
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");
     return failures ? 1 : 0;
 }

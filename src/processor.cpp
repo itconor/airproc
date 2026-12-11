@@ -307,6 +307,39 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     long long t1 = clip_[0].totalCount() + clip_[1].totalCount(), ct1 = enc_.totalCount();
     if (t1 > t0) bm_.clipFraction = float(double(clip_[0].clippedCount() + clip_[1].clippedCount() - c0) / double(t1 - t0));
     if (ct1 > ct0) bm_.compositeClipFraction = float(double(enc_.clippedCount() - cc0) / double(ct1 - ct0));
+    if (p_.station.tone) tone(out);
+}
+
+void Processor::tone(Output& out) {
+    const int mode = p_.station.tone;
+    const double twoPi = 6.283185307179586, ref = 0.12589254117941673;      // -18 dBFS
+    const double fa = mode == 3 ? 400.0 : 1000.0;
+    const size_t n = out.streamL.size();
+    const double ph0 = tonePh_;
+    for (size_t i = 0; i < n; ++i) {
+        float s = float(ref * std::sin(tonePh_));
+        tonePh_ += twoPi * fa / 48000.0;
+        if (tonePh_ > twoPi) tonePh_ -= twoPi;
+        float l = mode >= 4 ? 0.0f : s, r = (mode == 2 || mode >= 4) ? 0.0f : s;
+        out.streamL[i] = l; out.streamR[i] = r;
+        if (i < out.dabL.size()) { out.dabL[i] = l; out.dabR[i] = r; }
+        if (i < out.monL.size()) { out.monL[i] = l; out.monR[i] = r; }
+        if (i < out.cueL.size()) { out.cueL[i] = l; out.cueR[i] = r; }
+    }
+    double pa = ph0;                                                        // the MPX copy of the audio tone, in step with it
+    for (size_t i = 0; i < out.mpx.size(); ++i) {
+        double v;
+        if (mode == 1) v = ref * std::sin(pa);
+        else if (mode == 2) v = 0.5 * ref * std::sin(pa);
+        else if (mode == 3) v = std::sin(pa);
+        else { v = (mode == 4 ? p_.mpx.pilotLevel : 1.0) * std::sin(tonePhM_); tonePhM_ += twoPi * (mode == 4 ? 19000.0 : 31187.3) / 192000.0; if (tonePhM_ > twoPi) tonePhM_ -= twoPi; }
+        pa += twoPi * fa / 192000.0;
+        out.mpx[i] = float(v);
+    }
+    // The meters show the tone, not the programme it replaced.
+    const float a = mode >= 4 ? 0.0f : float(ref);
+    bm_.streamPeak = bm_.dabPeak = bm_.monPeak = a;
+    bm_.mpxPeak = float(mode == 1 ? ref : mode == 2 ? 0.5 * ref : mode == 4 ? p_.mpx.pilotLevel : 1.0);
 }
 
 Meters Processor::meters() const {
