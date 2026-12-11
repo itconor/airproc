@@ -41,8 +41,10 @@ void Processor::apply(const Params& p, bool first) {
             hpf_[k][c].setHighpass(fs, p.hpfHz, 0.7071067811865476);
             rot_[k][c].setup(fs, p.rotator);
             ch_[k].xo[c].setup(fs, p.chain[size_t(k)].crossover);
+            ch_[k].eq[c].setup(fs, p.chain[size_t(k)].eq);
         }
         pre_[c].setup(kMpxRate, p.preEmphasisUs);
+        bassClip_[c].setup(fs, p.bassClip);
         de_[c].setup(kMpxRate, p.preEmphasisUs);
         if (first) {
             // interpolate x4 and band-limit to 15 kHz in one filter
@@ -52,7 +54,9 @@ void Processor::apply(const Params& p, bool first) {
             clip_[c].update(p.clip);
         }
     }
-    for (int k = 0; k < kChains; ++k) agc_[k].setup(fs, p.agc);
+    for (int k = 0; k < kChains; ++k) { agc_[k].setup(fs, p.agc); exp_[k].setup(fs, p.expander); }
+    hfLim_.setup(kMpxRate, p.preEmphasisUs, p.clip.threshold, p.hfLimit);
+    bassLevel_ = p.clip.threshold * dbToLin(p.bassClip.levelDb);
     MbAgcParams mb = p.mbagc;                // band targets are kept relative to the AGC target
     for (double& t : mb.targetDb) t += p.agc.targetDb;
     for (int k = 0; k < kChains; ++k) ch_[k].mb.setup(fs, mb);
@@ -110,6 +114,7 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     bm_ = BlockMeters{};
     long long c0 = clip_[0].clippedCount() + clip_[1].clippedCount(), t0 = clip_[0].totalCount() + clip_[1].totalCount();
     long long cc0 = enc_.clippedCount(), ct0 = enc_.totalCount();
+    const long long bc0 = bassClipped_, bt0 = bassTotal_;
     auto pk = [](float& m, float v) { v = std::fabs(v); if (v > m) m = v; };
     const bool tp = p_.truePeak;
     // One output through its limiter: o = 0 DAB, 1 streaming.
@@ -135,6 +140,8 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             pk(bm_.chainInPeak[k], inLs[k][i]); pk(bm_.chainInPeak[k], inRs[k][i]);
             fl_[k] = rot_[k][0].process(hpf_[k][0].process(inLs[k][i]));
             fr_[k] = rot_[k][1].process(hpf_[k][1].process(inRs[k][i]));
+            exp_[k].process(fl_[k], fr_[k]);
+            if (exp_[k].reductionDb() > bm_.expanderDb[k]) bm_.expanderDb[k] = float(exp_[k].reductionDb());
             sp_[k].process(fl_[k], fr_[k]);
             agc_[k].process(fl_[k], fr_[k]);
         }
@@ -157,7 +164,7 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
                 accL += bl[b] * c.mix[b];
                 accR += br[b] * c.mix[b];
             }
-            sumL[k] = accL; sumR[k] = accR;
+            sumL[k] = c.eq[0].process(accL); sumR[k] = c.eq[1].process(accR);
         }
         const double sl = sumL[kChainFm], sr = sumR[kChainFm], dl = sumL[kChainDab], dr = sumR[kChainDab];
         const double stl = sumL[kChainStream], str = sumR[kChainStream];
@@ -191,9 +198,14 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         adaptLin_ += (adaptTarget_ - adaptLin_) * (1.0 / 2400.0);   // ~50 ms glide
         double fmG = fmDrive_ * adaptLin_ * mpxCtl_.gain();
         upL_.clear(); upR_.clear();
-        up_[0].push(float(sl * fmG), upL_);
-        up_[1].push(float(sr * fmG), upR_);
+        double bl2 = sl * fmG, br2 = sr * fmG;
+        if (bassClip_[0].process(bl2, bassLevel_)) ++bassClipped_;
+        if (bassClip_[1].process(br2, bassLevel_)) ++bassClipped_;
+        bassTotal_ += 2;
+        up_[0].push(float(bl2), upL_);
+        up_[1].push(float(br2), upR_);
         for (size_t k = 0; k < upL_.size(); ++k) {
+            hfLim_.process(upL_[k], upR_[k]);
             float rl = clipRef_[0].process(upL_[k]), rr = clipRef_[1].process(upR_[k]);
             float pl = pre_[0].pre(upL_[k]), pr = pre_[1].pre(upR_[k]);
             watchPeak_ = std::max(watchPeak_, std::max(std::fabs(pl), std::fabs(pr)));
@@ -231,6 +243,7 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         if (lead[k] != k) {                              // keep the idle front ends in step, so a later split starts clean
             hpf_[k][0] = hpf_[lead[k]][0]; hpf_[k][1] = hpf_[lead[k]][1]; agc_[k] = agc_[lead[k]];
             rot_[k][0] = rot_[lead[k]][0]; rot_[k][1] = rot_[lead[k]][1]; sp_[k] = sp_[lead[k]];
+            exp_[k] = exp_[lead[k]]; bm_.expanderDb[k] = bm_.expanderDb[lead[k]];
             bm_.chainInPeak[k] = bm_.chainInPeak[lead[k]];
         }
         bm_.chainAgcDb[k] = float(agc_[k].gainDb());
@@ -247,6 +260,10 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     bm_.mpxPowerRedDb = float(mpxCtl_.reductionDb());
     bm_.fmAudibleShare = float(adapt_.sharePct());
     bm_.fmAdaptDb = float(adapt_.offsetDb());
+    bm_.hfLimitDb = float(hfLim_.takeReductionDb());
+    if (bassTotal_ > bt0) bm_.bassClipFraction = float(double(bassClipped_ - bc0) / double(bassTotal_ - bt0));
+    m_.hfLimitMaxDb = std::max(m_.hfLimitMaxDb, double(bm_.hfLimitDb));
+    m_.expanderMaxDb = std::max(m_.expanderMaxDb, double(bm_.expanderDb[kChainFm]));
     ++totalHops_;
     for (int b = 0; b < kBands; ++b) mbSum_[b] += ch_[kChainFm].mb.gainDb(b);
     if (sp_[kChainFm].speech()) ++speechHops_;
@@ -274,6 +291,7 @@ Meters Processor::meters() const {
     m.speechShare = totalHops_ ? double(speechHops_) / double(totalHops_) : 0;
     m.fmAudiblePct = watchJudged_ ? 100.0 * double(watchAudible_) / double(watchJudged_) : 0;
     m.fmAdaptDb = adapt_.offsetDb();
+    m.bassClipFraction = bassTotal_ ? double(bassClipped_) / double(bassTotal_) : 0;
     return m;
 }
 

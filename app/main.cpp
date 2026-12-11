@@ -9,6 +9,7 @@
 #include "net_audio.h"
 #include "webstream.h"
 #include "router.h"
+#include <map>
 #include "secrets.h"
 #include "auth.h"
 #include "cluster.h"
@@ -109,12 +110,19 @@ struct IoConfig {
     std::string route[3];        // per processing chain (FM, DAB, Streaming): the input entry it takes, empty = the on-air programme
     int netTtl = 16, ptpDomain = 0, netBufferMs = 150;
     bool ptp = false;
+    std::map<std::string, Router::Fix> fix;   // by input entry: trim, balance, channels, polarity
 
     std::string dump() const {
         std::string o;
         for (const std::string& i : inputs) o += "input=" + i + "\n";
         for (const std::string& x : outputs) o += "output=" + x + "\n";
         for (int i = 0; i < 4; ++i) if (!mic[i].empty()) o += "mic" + std::to_string(i + 1) + "=" + mic[i] + "\n";
+        for (const auto& f : fix) {
+            if (f.second.plain() || std::find(inputs.begin(), inputs.end(), f.first) == inputs.end()) continue;
+            char b[96];
+            std::snprintf(b, sizeof b, "inputFix=%g;%g;%d;%d;%d;", f.second.trimDb, f.second.balanceDb, f.second.channels, int(f.second.invL), int(f.second.invR));
+            o += b + f.first + "\n";
+        }
         o += "routeFm=" + route[0] + "\nrouteDab=" + route[1] + "\nrouteStream=" + route[2] + "\n";
         o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
         return o;
@@ -131,6 +139,14 @@ struct IoConfig {
             if (k == "input" && !v.empty()) inputs.push_back(v);
             else if (k == "output" && !v.empty()) outputs.push_back(v);
             else if (k.size() == 4 && k.compare(0, 3, "mic") == 0 && k[3] >= '1' && k[3] <= '4') { mic[k[3] - '1'] = v; micGiven[k[3] - '1'] = true; }
+            else if (k == "inputFix") {
+                Router::Fix f; int a = 0, b = 0, used = 0;
+                if (std::sscanf(v.c_str(), "%lf;%lf;%d;%d;%d;%n", &f.trimDb, &f.balanceDb, &f.channels, &a, &b, &used) >= 5 && used > 0) {
+                    f.trimDb = std::max(-24.0, std::min(24.0, f.trimDb)); f.balanceDb = std::max(-12.0, std::min(12.0, f.balanceDb));
+                    f.channels = std::max(0, std::min(4, f.channels)); f.invL = a != 0; f.invR = b != 0;
+                    fix[v.substr(size_t(used))] = f;
+                }
+            }
             else if (k == "backup") backupDir = v;
             else if (k == "routeFm") route[0] = v;
             else if (k == "routeDab") route[1] = v;
@@ -1165,7 +1181,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
                  ",\"speech\":" + (m.speech[k] ? "true" : "false") + ",\"speechProb\":" + num(m.speechProb[k]) + "}";
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
-             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") + ",\"cpu\":" + num(cpu) +
+             ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") +
+             ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
         res.body = o;
     } else if (p == "/api/audio") {
@@ -1196,7 +1213,9 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         for (size_t i = 0; i < st.rows.size(); ++i) {
             const Router::Row& r = st.rows[i];
             o += std::string(i ? "," : "") + "{\"name\":" + jsonStr(r.name) + ",\"kind\":" + jsonStr(r.kind) + ",\"level\":" + num(r.levelDb) +
-                 ",\"silentFor\":" + num(r.silentFor) + ",\"failed\":" + (r.failed ? "true" : "false") + ",\"onAir\":" + (r.onAir ? "true" : "false") + "}";
+                 ",\"silentFor\":" + num(r.silentFor) + ",\"failed\":" + (r.failed ? "true" : "false") + ",\"onAir\":" + (r.onAir ? "true" : "false") +
+                 ",\"fix\":{\"trim\":" + num(r.fix.trimDb) + ",\"balance\":" + num(r.fix.balanceDb) + ",\"channels\":" + std::to_string(r.fix.channels) +
+                 ",\"invL\":" + (r.fix.invL ? "true" : "false") + ",\"invR\":" + (r.fix.invR ? "true" : "false") + "}}";
         }
         o += "],\"backup\":{\"files\":" + std::to_string(st.backupFiles) + ",\"track\":" + jsonStr(st.backupTrack) +
              ",\"failed\":" + (st.backupFailed ? "true" : "false") + ",\"problem\":" + jsonStr(st.backupProblem) + "},\"outputs\":[";
@@ -1432,6 +1451,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         next.load(req.body);
         std::string label, safe, err;
         for (int i = 0; i < 4; ++i) if (!next.micGiven[i]) next.mic[i] = app.io.mic[i];      // an older page does not send them: they stay
+        next.fix = app.io.fix;                                                               // the input tools are set on their own (/api/inputs/fix)
         if (next.inputs.size() > 16 || next.outputs.size() > 32) err = "16 inputs and 32 outputs at most";
         for (size_t i = 0; err.empty() && i < next.inputs.size(); ++i) checkInput(next.inputs[i], label, err);
         for (int i = 0; err.empty() && i < 4; ++i) {
@@ -1540,6 +1560,24 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         }
         if (err.empty()) app.events.add(0, "Audio file uploaded: " + stem + "." + ext);
         res.body = err.empty() ? "{\"ok\":true,\"path\":" + jsonStr(path) + ",\"name\":" + jsonStr(stem + "." + ext) + "}" : "{\"ok\":false,\"error\":" + jsonStr(err) + "}";
+    } else if (p == "/api/inputs/fix") {
+        // ?input=<n> (place in the inputs list) with any of trim, balance (dB), channels (0 stereo, 1 swapped, 2 left on both,
+        // 3 right on both, 4 mono), invL, invR (1 or 0).  Takes effect at once, without a break in the audio.
+        std::lock_guard<std::mutex> g(app.mu);
+        int idx = req.param("input").empty() ? -1 : std::atoi(req.param("input").c_str());
+        if (!isPost || !S || idx < 0 || idx >= int(S->inSpecs.size())) { res.body = "{\"ok\":false}"; return; }
+        const std::string& spec = S->inSpecs[size_t(idx)];
+        Router::Fix f = app.io.fix[spec];
+        auto clampd = [](double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); };
+        if (!req.param("trim").empty()) f.trimDb = clampd(std::atof(req.param("trim").c_str()), -24, 24);
+        if (!req.param("balance").empty()) f.balanceDb = clampd(std::atof(req.param("balance").c_str()), -12, 12);
+        if (!req.param("channels").empty()) f.channels = int(clampd(std::atoi(req.param("channels").c_str()), 0, 4));
+        if (!req.param("invL").empty()) f.invL = req.param("invL") == "1";
+        if (!req.param("invR").empty()) f.invR = req.param("invR") == "1";
+        app.io.fix[spec] = f;
+        S->router.setFix(size_t(idx), f);
+        app.saveIo();
+        res.body = "{\"ok\":true}";
     } else if (p == "/api/inputs/set") {
         // silenceDb, silenceSecs, returnSecs; force = input number to hold on air, -1 = automatic
         std::lock_guard<std::mutex> g(app.mu);
@@ -1834,6 +1872,7 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
         } else {
             s->inSpecs.push_back(pl.spec);
             s->router.add(name, kind, pull);
+            { auto f = cfg.fix.find(pl.spec); if (f != cfg.fix.end()) s->router.setFix(s->router.inputs() - 1, f->second); }
         }
     }
     if (!cfg.backupDir.empty()) {

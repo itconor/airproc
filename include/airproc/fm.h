@@ -3,6 +3,7 @@
 #pragma once
 #include "filters.h"
 #include <cstdint>
+#include <deque>
 #include <string>
 
 namespace airproc {
@@ -40,6 +41,86 @@ public:
 private:
     bool on_ = false;
     double p_ = 0, x1_ = 0, y1_ = 0;
+};
+
+// ---------------------------------------------------------------------------
+// High-frequency limiter for FM, at 192 kHz just ahead of the pre-emphasis.
+//
+// Pre-emphasis lifts the top of the band by up to 14 dB (50 us) or 17 dB
+// (75 us), so a bright cymbal or an "s" that sat within the limiters' level
+// arrives at the final clipper far over it.  This stage works out, sample by
+// sample, what the pre-emphasised signal will be, and when that would pass
+// the clipper's level by more than allowDb it gives the signal less
+// pre-emphasis for that moment: the output is a mix of the signal and its
+// de-emphasised self, which after the real pre-emphasis is the signal with
+// only part of the boost.  Only the highs come down, only while they are
+// too much, and never by more than the pre-emphasis put on.
+// (A variable-emphasis limiter, as in ITU-R BS.642-1 annex 2, 1990, with a
+// short look-ahead so the gain is there before the peak.)  Stereo linked.
+// ---------------------------------------------------------------------------
+struct HfLimitParams {
+    bool   enabled   = false;
+    double allowDb   = 2.0;     // how far over its level the clipper may still be driven by the highs
+    double releaseMs = 15.0;
+};
+
+class HfLimiter {
+public:
+    static constexpr int kLook = 192;                 // 1 ms at 192 kHz
+    void setup(double fs, double tauUs, double clipLevel, const HfLimitParams& p) {
+        on_ = p.enabled && tauUs > 0;
+        level_ = clipLevel * std::pow(10.0, p.allowDb / 20.0);
+        cRel_ = 1 - std::exp(-1000.0 / (fs * p.releaseMs));
+        for (int c = 0; c < 2; ++c) { side_[c].setup(fs, tauUs); de_[c].setup(fs, tauUs); }
+        wt_ = 2 * kPi * 10000.0 * tauUs * 1e-6;
+        if (!ready_) {
+            ready_ = true;
+            for (Delay& d : dl_) d.set(kLook - 1);
+            box_.assign(kLook, 1.0); boxSum_ = kLook; boxPos_ = 0;
+            minq_.clear(); idx_ = 0; rel_ = 1.0;
+        }
+    }
+    inline void process(float& l, float& r) {
+        double need = 1.0;
+        if (on_) need = std::min(needFor(0, l), needFor(1, r));
+        while (!minq_.empty() && minq_.back().second >= need) minq_.pop_back();
+        minq_.emplace_back(idx_, need);
+        if (minq_.front().first <= idx_ - kLook) minq_.pop_front();
+        ++idx_;
+        rel_ = std::min(minq_.front().second, rel_ + cRel_ * (1.0 - rel_));
+        boxSum_ += rel_ - box_[size_t(boxPos_)];
+        box_[size_t(boxPos_)] = rel_;
+        if (++boxPos_ == kLook) { boxPos_ = 0; boxSum_ = 0; for (double v : box_) boxSum_ += v; }
+        double g = boxSum_ / kLook;
+        if (g < gMin_) gMin_ = g;
+        float dl = dl_[0].process(l), dr = dl_[1].process(r);
+        float el = de_[0].de(dl), er = de_[1].de(dr);          // kept running so there is no step when it starts to work
+        l = float(g * dl + (1 - g) * el);
+        r = float(g * dr + (1 - g) * er);
+    }
+    // The most it took off at 10 kHz since the last call, dB.
+    double takeReductionDb() {
+        double g = gMin_; gMin_ = 1.0;
+        return 10 * std::log10((1 + wt_ * wt_) / (1 + g * g * wt_ * wt_));
+    }
+
+private:
+    // The largest share of the pre-emphasis boost this sample can have.
+    inline double needFor(int c, float x) {
+        double e = double(side_[c].pre(x)) - x;                // what pre-emphasis adds
+        double ax = std::fabs(double(x));
+        if (std::fabs(x + e) <= level_) return 1.0;
+        if (ax >= level_) return 0.0;
+        return e > 0 ? (level_ - x) / e : (level_ + x) / -e;
+    }
+    bool on_ = false, ready_ = false;
+    double level_ = 1, cRel_ = 0, rel_ = 1, boxSum_ = 0, gMin_ = 1, wt_ = 0;
+    int boxPos_ = 0;
+    long long idx_ = 0;
+    PreEmphasis side_[2], de_[2];
+    Delay dl_[2];
+    std::vector<double> box_;
+    std::deque<std::pair<long long, double>> minq_;
 };
 
 // ---------------------------------------------------------------------------

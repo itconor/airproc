@@ -21,6 +21,12 @@ Inputs are listed in priority order. The first one that has audio is on air.
 The three times are on the Overview page, or `--silence-db`,
 `--silence-secs` and `--return-secs`.
 
+An input that arrives too quiet, lopsided, with left and right the wrong way
+round or with one channel out of polarity is put right with its **input
+tools** on the **Input & AGC** tab: trim, balance, channels and polarity.
+Each input keeps its own, a change takes effect without a break, and the
+silence switch judges the input after them.
+
 | Input | On the command line | Notes |
 |---|---|---|
 | Sound card | `--input device:<name or number>` | `device:default` for the system default. `--list-devices` shows the names. |

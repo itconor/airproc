@@ -133,6 +133,8 @@ int main(int argc, char** argv) {
     std::printf("Speech    detector said speech %.0f %% of the time\n", 100 * m.speechShare);
     std::printf("MPX power (BS.412) highest 60 s %+.2f dBr, last 60 s %+.2f dBr, reduction now %.1f dB\n", m.mpxPowerMaxDbr, m.mpxPowerDbr, m.mpxPowerReductionDb);
     std::printf("Clipper   final clipper touched %.2f %% of samples, composite clipper %.3f %%\n", 100 * m.clipFraction, 100 * m.compositeClipFraction);
+    if (m.hfLimitMaxDb > 0.05 || m.bassClipFraction > 0 || m.expanderMaxDb > 0.05)
+        std::printf("Stages    HF limiter took off up to %.1f dB at 10 kHz, bass clipper touched %.2f %% of samples, expander up to %.1f dB\n", m.hfLimitMaxDb, 100 * m.bassClipFraction, m.expanderMaxDb);
     std::printf("Clipper   its own distortion audible in %.1f %% of judged frames", m.fmAudiblePct);
     if (p.clipAdapt.enabled) std::printf("; adaptive drive %+.1f dB now, %+.1f to %+.1f dB over the run", m.fmAdaptDb, m.fmAdaptMinDb, m.fmAdaptMaxDb);
     std::printf("\n");

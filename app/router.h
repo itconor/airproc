@@ -132,10 +132,21 @@ public:
         int force = -1;             // -1 automatic, else the index held on air
         int chainSrc[3] = {-1, -1, -1};   // per processing chain (FM, DAB, Streaming): -1 = the on-air programme, else that input
     };
+    // Put right at the input, before anything listens to it: level, balance,
+    // which channel is which, and polarity.
+    struct Fix {
+        double trimDb = 0;          // gain on both channels
+        double balanceDb = 0;       // above 0 the left is turned down by this much, below 0 the right
+        int channels = 0;           // 0 stereo, 1 left and right swapped, 2 left on both, 3 right on both, 4 mono (left + right)
+        bool invL = false, invR = false;   // polarity turned over
+        bool plain() const { return trimDb == 0 && balanceDb == 0 && channels == 0 && !invL && !invR; }
+        bool operator==(const Fix& o) const { return trimDb == o.trimDb && balanceDb == o.balanceDb && channels == o.channels && invL == o.invL && invR == o.invR; }
+    };
     struct Row {
         std::string name, kind;
         double levelDb = -120, silentFor = 0;
         bool failed = false, onAir = false;
+        Fix fix;
     };
     struct Status {
         std::vector<Row> rows;      // inputs in priority order; the backup folder, if any, is last
@@ -154,6 +165,7 @@ public:
         in.name = name; in.kind = kind; in.pull = std::move(pull);
         in_.push_back(std::move(in));
     }
+    void setFix(size_t idx, const Fix& f) { std::lock_guard<std::mutex> g(mu_); if (idx < in_.size()) in_[idx].want = f; }
     void setBackup(BackupPlayer* b) { backup_ = b; }
     size_t inputs() const { return in_.size(); }
     void set(const Settings& s) { std::lock_guard<std::mutex> g(mu_); s_ = s; }
@@ -162,7 +174,7 @@ public:
     // Fills l/r with n frames of whichever input is on air.
     void process(float* l, float* r, size_t n) {
         Settings s;
-        { std::lock_guard<std::mutex> g(mu_); s = s_; }
+        { std::lock_guard<std::mutex> g(mu_); s = s_; for (Input& in : in_) in.next = in.want; }
         const double dt = double(n) / 48000.0;
         const float thr = float(std::pow(10.0, s.silenceDb / 20.0));
         const int nIn = int(in_.size()), backupIdx = backup_ ? nIn : -1;
@@ -175,6 +187,18 @@ public:
         for (Input& in : in_) {
             in.l.resize(n); in.r.resize(n);
             if (!in.pull(in.l.data(), in.r.data(), n)) { std::fill(in.l.begin(), in.l.end(), 0.0f); std::fill(in.r.begin(), in.r.end(), 0.0f); }
+            if (!in.next.plain() || !in.fix.plain()) {          // a change glides in over this block
+                const bool same = in.next == in.fix;
+                const Lin a = linOf(in.fix), b = linOf(in.next);
+                for (size_t i = 0; i < n; ++i) {
+                    float t = float(i + 1) / float(n), al = in.l[i], ar = in.r[i], bl = al, br = ar;
+                    applyFix(a, al, ar);
+                    if (same) { in.l[i] = al; in.r[i] = ar; continue; }
+                    applyFix(b, bl, br);
+                    in.l[i] = al * (1 - t) + bl * t; in.r[i] = ar * (1 - t) + br * t;
+                }
+                in.fix = in.next;
+            }
             float pk = 0;
             for (size_t i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(in.l[i]), std::fabs(in.r[i])));
             in.level = std::max(pk, in.level * 0.97f);
@@ -241,6 +265,7 @@ public:
             row.name = in_[i].name; row.kind = in_[i].kind;
             row.levelDb = in_[i].level < 1e-6f ? -120.0 : 20.0 * std::log10(double(in_[i].level));
             row.silentFor = in_[i].quiet; row.failed = in_[i].failed; row.onAir = int(i) == cur_;
+            row.fix = in_[i].want;
         }
         if (backup_) {
             Row& row = snap_.back();
@@ -304,7 +329,26 @@ private:
         float level = 0;
         double quiet = 0, good = 0;
         bool failed = false;
+        Fix want, next, fix;        // asked for (under mu_), taken for this block, in use
     };
+    struct Lin { int channels; float gl, gr; };          // a Fix worked out once for a block
+    static Lin linOf(const Fix& f) {
+        float g = float(std::pow(10.0, f.trimDb / 20.0));
+        float gl = f.balanceDb > 0 ? g * float(std::pow(10.0, -f.balanceDb / 20.0)) : g;
+        float gr = f.balanceDb < 0 ? g * float(std::pow(10.0, f.balanceDb / 20.0)) : g;
+        return {f.channels, f.invL ? -gl : gl, f.invR ? -gr : gr};
+    }
+    static inline void applyFix(const Lin& f, float& l, float& r) {
+        float a = l, b = r;
+        switch (f.channels) {
+            case 1: l = b; r = a; break;
+            case 2: r = a; break;
+            case 3: l = b; break;
+            case 4: l = r = 0.5f * (a + b); break;
+            default: break;
+        }
+        l *= f.gl; r *= f.gr;
+    }
     static std::string secs(double s) { char b[32]; std::snprintf(b, sizeof b, "%.0f s", s); return b; }
     std::string nameOf(int idx) const { return idx < int(in_.size()) ? in_[size_t(idx)].name : "Backup folder"; }
     void note(const std::string& text) {                // mu_ held

@@ -45,6 +45,9 @@ public:
             m.clipFraction = std::max(m.clipFraction, h.clipFraction);
             m.compositeClipFraction = std::max(m.compositeClipFraction, h.compositeClipFraction);
             for (int k = 0; k < airproc::kChains; ++k) m.truePeak[k] = std::max(m.truePeak[k], h.truePeak[k]);
+            for (int k = 0; k < airproc::kChains; ++k) m.expanderDb[k] = std::max(m.expanderDb[k], h.expanderDb[k]);
+            m.hfLimitDb = std::max(m.hfLimitDb, h.hfLimitDb);
+            m.bassClipFraction = std::max(m.bassClipFraction, h.bassClipFraction);
         }
         const airproc::BlockMeters& last = hist_[(histPos_ + kHist - 1) % kHist];      // slow readings: the newest
         for (int k = 0; k < airproc::kChains; ++k) {

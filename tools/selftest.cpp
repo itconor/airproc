@@ -1,5 +1,6 @@
 // Self-test on synthetic signals.  Exit code 0 only if every check passes.
 #include "airproc/processor.h"
+#include "airproc/params.h"
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
 #include "analysis.h"
@@ -627,6 +628,126 @@ int main() {
             check("adaptive drive: a cut comes back once nothing is heard", cut < -2 && after > cut + 2 && after <= 0,
                   "%+.1f dB after the loud part, %+.1f dB after 90 s of a quieter one", cut, after);
         }
+    }
+
+    {   // downward expander
+        ExpanderParams ep; ep.enabled = true; ep.thresholdDb = -50; ep.ratio = 2; ep.rangeDb = 12; ep.releaseMs = 100;
+        auto run = [&](double amp) {
+            Expander e; e.setup(48000, ep);
+            auto x = sine(48000, 1000, amp, 2.0);
+            std::vector<float> y(x.size());
+            for (size_t i = 0; i < x.size(); ++i) { double l = x[i], r = x[i]; e.process(l, r); y[i] = float(l); }
+            return linToDb(std::abs(analysis::tone(y, 48000, 1000, 48000)) / amp);
+        };
+        double loud = run(dbToLin(-30)), low = run(dbToLin(-58)), floor_ = run(dbToLin(-80));
+        check("expander: programme is left alone", std::fabs(loud) < 0.05, "%.2f dB at -30 dBFS", loud);
+        check("expander: turns down what is under the threshold", std::fabs(low + 8) < 1.0 && std::fabs(floor_ + 12) < 0.3,
+              "%.1f dB at -58 dBFS, %.1f dB at -80", low, floor_);
+        Params q; q.expander = ep; q.expander.enabled = false;
+        ep.enabled = false;
+        check("expander: off is off", std::fabs(run(dbToLin(-70))) < 1e-6, "%.3f dB", run(dbToLin(-70)));
+    }
+    {   // equaliser
+        EqParams ep; ep.enabled = true; ep.mid2Hz = 1000; ep.mid2Db = 6; ep.mid2Q = 1; ep.lowHz = 100; ep.lowDb = -4; ep.highHz = 8000; ep.highDb = 3;
+        auto at = [&](double f, const EqParams& e) {
+            Eq4 q; q.setup(48000, e);
+            auto x = sine(48000, f, 0.25, 1.0);
+            std::vector<float> y(x.size());
+            for (size_t i = 0; i < x.size(); ++i) y[i] = float(q.process(x[i]));
+            return linToDb(std::abs(analysis::tone(y, 48000, f, 24000)) / 0.25);
+        };
+        double bell = at(1000, ep), lo = at(30, ep), hi = at(16000, ep), between = at(300, ep);
+        check("equaliser: bell, low shelf and high shelf", std::fabs(bell - 6) < 0.3 && std::fabs(lo + 4) < 0.4 && std::fabs(hi - 3) < 0.4,
+              "1 kHz %+.1f dB, 30 Hz %+.1f dB (16 kHz %+.1f)", bell, lo);
+        (void)hi;
+        check("equaliser: the rest is left alone", std::fabs(between) < 1.2, "300 Hz %+.2f dB", between);
+        ep.enabled = false;
+        check("equaliser: off is off", std::fabs(at(1000, ep)) < 1e-6, "%.3f dB", at(1000, ep));
+    }
+    {   // bass clipper
+        BassClipParams bp; bp.enabled = true; bp.splitHz = 150; bp.levelDb = 0;
+        const double fs = 48000, t = 0.5;
+        auto run = [&](double bassAmp, double& bassPk, double& hiDb, double& buzzDb) {
+            BassClipper b; b.setup(fs, bp);
+            auto lo = sine(fs, 60, bassAmp, 2.0), hi = sine(fs, 3000, 0.2, 2.0);
+            std::vector<float> y(lo.size()), yb(lo.size());
+            BassClipper only; only.setup(fs, bp);
+            for (size_t i = 0; i < lo.size(); ++i) {
+                double v = lo[i] + hi[i]; b.process(v, t); y[i] = float(v);
+                double w = lo[i]; only.process(w, t); yb[i] = float(w);
+            }
+            bassPk = analysis::peak(yb, 48000);
+            hiDb = linToDb(std::abs(analysis::tone(y, fs, 3000, 48000)) / 0.2);
+            buzzDb = linToDb(std::abs(analysis::tone(yb, fs, 60 * 21, 48000)) / (std::abs(analysis::tone(yb, fs, 60, 48000)) + 1e-12));
+        };
+        double pk, hiDb, buzz;
+        run(1.0, pk, hiDb, buzz);
+        check("bass clipper: holds the bass within 1 dB of its level", pk < t * 1.13 && pk > t * 0.9, "peak %.3f for a level of %.2f, 6 dB over", pk, t);
+        check("bass clipper: what rides on the bass is untouched", std::fabs(hiDb) < 0.1, "3 kHz %+.3f dB", hiDb);
+        check("bass clipper: the buzz of the clipping is filtered off", buzz < -50, "21st harmonic %.0f dB under the bass", buzz);
+        run(0.3, pk, hiDb, buzz);
+        check("bass clipper: bass under its level passes whole", std::fabs(pk - 0.3) < 0.003, "peak %.4f", pk);
+    }
+    {   // HF limiter
+        const double fs = kMpxRate;
+        HfLimitParams hp; hp.enabled = true; hp.allowDb = 0; hp.releaseMs = 50;
+        auto run = [&](double f1, double a1, double f2, double a2, double& prePk, double& d1, double& d2, double& red) {
+            HfLimiter h; h.setup(fs, 50, 1.0, hp);
+            PreEmphasis pe; pe.setup(fs, 50);
+            auto x1 = sine(fs, f1, a1, 1.0), x2 = sine(fs, f2, a2, 1.0);
+            std::vector<float> y(x1.size()), py(x1.size());
+            for (size_t i = 0; i < y.size(); ++i) { float l = x1[i] + x2[i], r = l; h.process(l, r); y[i] = l; py[i] = pe.pre(l); }
+            prePk = analysis::peak(py, size_t(fs / 2));
+            d1 = linToDb(std::abs(analysis::tone(y, fs, f1, size_t(fs / 2))) / a1);
+            d2 = a2 > 0 ? linToDb(std::abs(analysis::tone(y, fs, f2, size_t(fs / 2))) / a2) : 0;
+            red = h.takeReductionDb();
+        };
+        double pk, d1, d2, red;
+        run(400, 0.9, 10000, 0.0, pk, d1, d2, red);
+        check("HF limiter: leaves alone what fits", std::fabs(d1) < 0.01 && red < 0.01, "400 Hz %+.3f dB, took off %.2f dB", d1, red);
+        run(400, 0.4, 10000, 0.4, pk, d1, d2, red);
+        check("HF limiter: bright peaks stay at the clipper's level", pk < 1.03, "pre-emphasised peak %.3f (%.2f without it)", pk, 0.4 * 1.004 + 0.4 * 3.296);
+        check("HF limiter: only the highs come down", std::fabs(d1) < 0.15 && d2 < -3, "400 Hz %+.2f dB, 10 kHz %+.1f dB", d1, d2);
+        hp.enabled = false;
+        run(400, 0.4, 10000, 0.4, pk, d1, d2, red);
+        check("HF limiter: off is off", std::fabs(d2) < 0.01 && red < 0.01, "10 kHz %+.3f dB", d2);
+    }
+    {   // the HF limiter in the chain: a bright programme reaches the clipper less far over its level
+        std::mt19937 rng(11);
+        std::normal_distribution<double> nd;
+        const double fs = 48000;
+        const size_t n = size_t(fs * 20);
+        std::vector<float> x(n);
+        double hpz = 0, prev = 0;
+        for (size_t i = 0; i < n; ++i) {
+            double t = double(i) / fs, w = nd(rng);
+            hpz = 0.6 * hpz + 0.4 * (w - prev); prev = w;                 // hiss, tilted up: cymbals
+            double burst = std::fmod(t, 0.5) < 0.12 ? 1.0 : 0.15;
+            x[i] = float(0.25 * std::sin(2 * kPi * 220 * t) + 0.12 * std::sin(2 * kPi * 880 * t) + 0.35 * burst * hpz);
+        }
+        auto runFm = [&](bool hf) {
+            Params q;
+            q.hfLimit.enabled = hf;
+            Processor pq(q);
+            pq.setActive(true, false, false);
+            Output o;
+            for (size_t i = 0; i < n; i += 4800) { o.clear(); pq.process(&x[i], &x[i], std::min<size_t>(4800, n - i), o); }
+            return pq.meters();
+        };
+        Meters off = runFm(false), on = runFm(true);
+        check("HF limiter: the clipper has less to do on bright audio", on.clipFraction < 0.6 * off.clipFraction && on.hfLimitMaxDb > 1,
+              "clipped %.1f %% -> %.1f %%", 100 * off.clipFraction, 100 * on.clipFraction);
+        check("HF limiter: loudness is kept", std::fabs(on.loudness[kChainFm] - off.loudness[kChainFm]) < 1.5,
+              "%.1f -> %.1f LUFS", off.loudness[kChainFm], on.loudness[kChainFm]);
+    }
+    {   // the new settings go through the preset text
+        Params a;
+        int nset = loadText(a, "expander.enabled=1\nexpander.threshold=-55\nfm.eq.enabled=1\nfm.eq.low.gain=3\nstream.eq.mid2.freq=4000\nfm.bassClip=1\nfm.bassClipLevel=-4\nfm.hfLimit=1\nfm.hfLimitAllow=1.5\n");
+        Params b;
+        loadText(b, dumpPreset(a));
+        bool ok = nset == 9 && b.expander.enabled && b.expander.thresholdDb == -55 && b.chain[kChainFm].eq.enabled && b.chain[kChainFm].eq.lowDb == 3 &&
+                  b.chain[kChainStream].eq.mid2Hz == 4000 && !b.chain[kChainDab].eq.enabled && b.bassClip.enabled && b.bassClip.levelDb == -4 && b.hfLimit.enabled && b.hfLimit.allowDb == 1.5;
+        check("new stages: settings round trip by name", ok, "%.0f applied", double(nset));
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

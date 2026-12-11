@@ -25,6 +25,12 @@ static std::vector<ParamDef> build() {
     flag("rotator.enabled", "Phase rotator", "Input", [](Params& p) -> bool& { return p.rotator.enabled; });
     num("rotator.freq", "Rotator frequency", "Input", "Hz", 100, 400, 10, [](Params& p) -> double& { return p.rotator.freqHz; });
 
+    flag("expander.enabled", "Expander on", "Expander", [](Params& p) -> bool& { return p.expander.enabled; });
+    num("expander.threshold", "Threshold", "Expander", "dB", -70, -30, 1, [](Params& p) -> double& { return p.expander.thresholdDb; });
+    num("expander.ratio", "Ratio", "Expander", ":1", 1.2, 4, 0.1, [](Params& p) -> double& { return p.expander.ratio; });
+    num("expander.range", "Most taken off", "Expander", "dB", 0, 24, 1, [](Params& p) -> double& { return p.expander.rangeDb; });
+    num("expander.release", "Release", "Expander", "ms", 50, 1000, 10, [](Params& p) -> double& { return p.expander.releaseMs; });
+
     flag("agc.enabled", "AGC on", "AGC", [](Params& p) -> bool& { return p.agc.enabled; });
     num("agc.target", "Target level", "AGC", "dB", -30, -10, 0.5, [](Params& p) -> double& { return p.agc.targetDb; });
     num("agc.gate", "Gate", "AGC", "dB", -70, -25, 1, [](Params& p) -> double& { return p.agc.gateDb; });
@@ -68,6 +74,20 @@ static std::vector<ParamDef> build() {
             num(k + "limit.release", "Limit release", g, "ms", 10, 500, 5, [ci, i](Params& p) -> double& { return p.chain[ci].limit[i].releaseMs; });
             num(k + "mix", "Band mix", g, "dB", -12, 12, 0.5, [ci, i](Params& p) -> double& { return p.chain[ci].bandMixDb[i]; });
         }
+        {
+            std::string g = gp + "Equaliser", k = pre + "eq.";
+            flag(k + "enabled", "Equaliser on", g, [ci](Params& p) -> bool& { return p.chain[ci].eq.enabled; });
+            num(k + "low.freq", "Low shelf", g, "Hz", 30, 300, 5, [ci](Params& p) -> double& { return p.chain[ci].eq.lowHz; });
+            num(k + "low.gain", "Low shelf gain", g, "dB", -12, 12, 0.5, [ci](Params& p) -> double& { return p.chain[ci].eq.lowDb; });
+            num(k + "mid1.freq", "Bell 1", g, "Hz", 60, 2000, 10, [ci](Params& p) -> double& { return p.chain[ci].eq.mid1Hz; });
+            num(k + "mid1.gain", "Bell 1 gain", g, "dB", -12, 12, 0.5, [ci](Params& p) -> double& { return p.chain[ci].eq.mid1Db; });
+            num(k + "mid1.q", "Bell 1 width (Q)", g, "", 0.3, 6, 0.1, [ci](Params& p) -> double& { return p.chain[ci].eq.mid1Q; });
+            num(k + "mid2.freq", "Bell 2", g, "Hz", 500, 12000, 50, [ci](Params& p) -> double& { return p.chain[ci].eq.mid2Hz; });
+            num(k + "mid2.gain", "Bell 2 gain", g, "dB", -12, 12, 0.5, [ci](Params& p) -> double& { return p.chain[ci].eq.mid2Db; });
+            num(k + "mid2.q", "Bell 2 width (Q)", g, "", 0.3, 6, 0.1, [ci](Params& p) -> double& { return p.chain[ci].eq.mid2Q; });
+            num(k + "high.freq", "High shelf", g, "Hz", 2000, 14000, 100, [ci](Params& p) -> double& { return p.chain[ci].eq.highHz; });
+            num(k + "high.gain", "High shelf gain", g, "dB", -12, 12, 0.5, [ci](Params& p) -> double& { return p.chain[ci].eq.highDb; });
+        }
     }
 
     num("fm.preemphasis", "Pre-emphasis (0, 50 or 75)", "FM", "us", 0, 75, 25, [](Params& p) -> double& { return p.preEmphasisUs; });
@@ -80,6 +100,13 @@ static std::vector<ParamDef> build() {
     d.push_back({"fm.iterations", "Overshoot passes", "FM", "", 0, 6, 1, false,
                  [](const Params& p) { return double(p.clip.iterations); },
                  [](Params& p, double v) { p.clip.iterations = int(v + 0.5); }});
+
+    flag("fm.bassClip", "Bass clipper", "FM bass clipper", [](Params& p) -> bool& { return p.bassClip.enabled; });
+    num("fm.bassClipFreq", "Works below", "FM bass clipper", "Hz", 60, 250, 5, [](Params& p) -> double& { return p.bassClip.splitHz; });
+    num("fm.bassClipLevel", "Clip level, under the final clipper's", "FM bass clipper", "dB", -12, 0, 0.5, [](Params& p) -> double& { return p.bassClip.levelDb; });
+    flag("fm.hfLimit", "HF limiter", "FM HF limiter", [](Params& p) -> bool& { return p.hfLimit.enabled; });
+    num("fm.hfLimitAllow", "Left for the clipper", "FM HF limiter", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.hfLimit.allowDb; });
+    num("fm.hfLimitRelease", "Release", "FM HF limiter", "ms", 10, 300, 5, [](Params& p) -> double& { return p.hfLimit.releaseMs; });
 
     flag("mpx.stereo", "Stereo", "Stereo & RDS", [](Params& p) -> bool& { return p.mpx.stereo; });
     num("mpx.pilot", "Pilot level", "Stereo & RDS", "%", 6, 12, 0.1, [](Params& p) -> double& { return p.mpx.pilotLevel; }, 100.0);

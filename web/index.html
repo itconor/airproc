@@ -433,6 +433,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
 .btn.tog.on { background: var(--acc); color: var(--ink); border-color: var(--acc); }
 .miced { border: 1px solid var(--bor); border-radius: 12px; padding: 4px 16px 16px; margin-bottom: 18px; }
 .mrows { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.intools { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-bottom: 6px; }
+.intools .fform { margin: 0; }
 .mrows > .mrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 24px; padding-top: 10px; border-top: 1px solid var(--bor); }
 .miced canvas { display: block; width: 100%; height: 120px; background: var(--well); border-radius: 8px; margin-bottom: 12px; }
 .ctl .row select { flex: 1; background: var(--well); border: 1px solid var(--bor); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; }
@@ -702,6 +704,8 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     V.loud.textContent = ch.loudS > -69 ? ch.loudS.toFixed(1) : '-';
     var lines = [(ch.speech ? 'Speech' : 'Music') + '  (' + Math.round(100 * ch.speechProb) + ' % voice)'];
     if (meterChain === 'fm' && m.audible !== undefined) lines.push('Clipper distortion audible ' + m.audible.toFixed(1) + ' %' + (m.adaptOn ? '   adaptive drive ' + (m.adapt >= 0 ? '+' : '') + m.adapt.toFixed(1) + ' dB' : ''));
+    if (m.expander) { var xg = m.expander[meterChain === 'dab' ? 1 : meterChain === 'stream' ? 2 : 0]; if (xg > 0.05) lines.push('Expander \u2212' + xg.toFixed(1) + ' dB'); }
+    if (meterChain === 'fm' && (m.hfLimit > 0.05 || m.bassClip > 0.05)) lines.push((m.hfLimit > 0.05 ? 'HF limiter \u2212' + m.hfLimit.toFixed(1) + ' dB at 10 kHz' : '') + (m.hfLimit > 0.05 && m.bassClip > 0.05 ? '   ' : '') + (m.bassClip > 0.05 ? 'Bass clipped ' + m.bassClip.toFixed(1) + ' %' : ''));
     if (meterChain === 'fm') lines.push('MPX power ' + (m.mpxPower > -90 ? (m.mpxPower >= 0 ? '+' : '') + m.mpxPower.toFixed(1) + ' dBr' : '-') + (m.mpxPowerRed > 0.05 ? '  held back ' + m.mpxPowerRed.toFixed(1) + ' dB' : ''));
     else lines.push('True peak ' + (ch.tp > -100 ? ch.tp.toFixed(1) + ' dBTP' : '-') + (Math.abs(ch.trim) > 0.05 ? '   loudness trim ' + (ch.trim >= 0 ? '+' : '') + ch.trim.toFixed(1) + ' dB' : ''));
     V.detail.textContent = lines.join('\n');
@@ -737,6 +741,17 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'mbagc.rise': 'How slowly a band comes up when it is low.',
     'mbagc.fall': 'How quickly a band comes down when it is high.',
     'mbagc.bandGate': 'A band this far below its level is treated as empty and left alone, so hiss is not pulled up under a bare voice.',
+    'expander.enabled': 'Turns down what is under the threshold, so line noise is not pulled up in the pauses. Leave off for clean sources.',
+    'expander.threshold': 'The input level under which it starts to work. Set it just above the noise and well under the quietest speech.',
+    'expander.ratio': 'How steeply the level falls under the threshold. At 2, a sound 5 dB under comes out 10 dB under.',
+    'expander.range': 'The most it ever takes off, so the background drops and never vanishes.',
+    'expander.release': 'How quickly it closes when the sound stops. Longer lets the ends of words and room sound through.',
+    'fm.bassClip': 'A clipper for the bass alone, before the final clipper. Stops heavy bass making the voices and highs on top of it distort.',
+    'fm.bassClipFreq': 'Everything below this frequency goes through the bass clipper.',
+    'fm.bassClipLevel': 'How far under the final clipper\'s level the bass is held. Lower leaves more room for everything else and rounds the bass off more.',
+    'fm.hfLimit': 'Gives bright peaks less pre-emphasis for a moment, so the final clipper does not have to cut them hard.',
+    'fm.hfLimitAllow': 'How far over its level the highs may still drive the clipper. 0 leaves the clipper nothing to do on bright sounds (cleanest, a little duller); more is brighter and less clean.',
+    'fm.hfLimitRelease': 'How quickly the highs come back after a bright peak.',
     'fm.preemphasis': 'The treble boost every FM transmitter uses: 50 in Europe and most of the world, 75 in the Americas and South Korea. Use 0 only if the transmitter adds it itself.',
     'fm.drive': 'How hard the final clipper works. More is louder and less clean. Watch the Clipper meter: a few percent is typical, well over ten is heavy.',
     'fm.lfCancel': 'Takes out the bass distortion the clipper would add. 1 is the cleanest bass; lower lets a little more level through.',
@@ -788,12 +803,23 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'Stream output': 'The level going to the streaming output. It stops at the ceiling.',
     'MPX': 'FM modulation. The line is 100 %, the legal maximum.',
     'Loudness': 'How loud this output is to the ear over the last three seconds (ITU-R BS.1770).',
-    'Detail': 'Whether the programme looks like a bare voice or music (a reading only), and the true peak, loudness trim or multiplex power for this output.'
+    'Detail': 'Whether the programme looks like a bare voice or music (a reading only), and the true peak, loudness trim or multiplex power for this output. When they are working, also what the expander, the HF limiter and the bass clipper are taking off.'
+  };
+  var EQ_TIPS = {
+    'enabled': 'Switches the four equaliser sections on. With every gain at 0 it changes nothing.',
+    'low.freq': 'Everything below about this frequency is raised or lowered by the low shelf.',
+    'low.gain': 'Bass up or down. A boost here drives the clipper or limiter harder.',
+    'mid1.freq': 'The centre of the first bell.', 'mid1.gain': 'How much the first bell adds or takes away at its centre.', 'mid1.q': 'How narrow the first bell is. 1 is broad and musical; 4 and up picks out one narrow region.',
+    'mid2.freq': 'The centre of the second bell.', 'mid2.gain': 'How much the second bell adds or takes away at its centre.', 'mid2.q': 'How narrow the second bell is. 1 is broad and musical; 4 and up picks out one narrow region.',
+    'high.freq': 'Everything above about this frequency is raised or lowered by the high shelf.',
+    'high.gain': 'Treble up or down. On FM a boost here meets the pre-emphasis: use the HF limiter with it.'
   };
   function tipFor(key) {
     if (TIPS[key]) return TIPS[key];
     var m = /\.band\.\d\.(.+)$/.exec(key);
     if (m && BAND_TIPS[m[1]]) return BAND_TIPS[m[1]];
+    m = /\.eq\.(.+)$/.exec(key);
+    if (m && EQ_TIPS[m[1]]) return EQ_TIPS[m[1]];
     m = /^mbagc\.band\.(\d)$/.exec(key);
     if (m) return 'The level band ' + m[1] + ' is steered towards, relative to the AGC target. Raise it for more of this band in every record.';
     m = /\.xover\.(\d)$/.exec(key);
@@ -938,11 +964,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       p.appendChild(el('p', 'note', 'Each chain has its own crossovers, compressors, limiters and band mix.'));
       var bar = el('div', 'chainbar');
       others.forEach(function (to) {
-        var cp = el('button', 'btn ghost', 'Copy these band settings to ' + chainNames[to]);
+        var cp = el('button', 'btn ghost', 'Copy these band and equaliser settings to ' + chainNames[to]);
         cp.addEventListener('click', function () {
           var lines = [];
-          Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
-          post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy these band settings to ' + chainNames[to]; }, 2500); });
+          Object.keys(state.params).forEach(function (k) { if (k.indexOf(c + '.band.') === 0 || k.indexOf(c + '.xover.') === 0 || k.indexOf(c + '.eq.') === 0) lines.push(to + k.slice(c.length) + '=' + state.params[k]); });
+          post('/api/set', lines.join('\n')).then(refresh).then(function () { cp.textContent = 'Copied to ' + chainNames[to]; setTimeout(function () { cp.textContent = 'Copy these band and equaliser settings to ' + chainNames[to]; }, 2500); });
         });
         bar.appendChild(cp);
       });
@@ -972,18 +998,27 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       });
       tb.appendChild(body); bw.appendChild(tb); p.appendChild(bw);
 
+      p.appendChild(el('div', 'step', '3  Equaliser'));
+      p.appendChild(el('p', 'note', 'A low shelf, two bells and a high shelf, after the five bands have been put back together. Here the multiband AGC and the compressors cannot even it out again, so what is set is what goes to air. It comes before the ' + (c === 'fm' ? 'clipper' : 'limiter') + ': a boost makes that work harder, so add a little and take the drive down if it does.'));
+      p.appendChild(gridOf([nm + ' Equaliser']));
       if (c === 'fm') {
-        p.appendChild(el('div', 'step', '3  Pre-emphasis and clipper'));
+        p.appendChild(el('div', 'step', '4  Pre-emphasis and clipper'));
         p.appendChild(el('p', 'note', 'Clipper drive sets how hard the final clipper works: more is louder and less clean. Watch the Clipper meter; a few percent is typical, well over ten is heavy.'));
         p.appendChild(gridOf(['FM']));
+        p.appendChild(el('div', 'sub', 'Bass clipper'));
+        p.appendChild(el('p', 'note', 'Gives the bass a clipper of its own before the final clipper. Heavy bass is held just under full level there, where its distortion is filtered and hard to hear, and no longer pushes the voices and highs riding on it into the final clipper.'));
+        p.appendChild(gridOf(['FM bass clipper']));
+        p.appendChild(el('div', 'sub', 'HF limiter'));
+        p.appendChild(el('p', 'note', 'Pre-emphasis lifts the highs by up to 14 dB (50 \u00b5s) or 17 dB (75 \u00b5s) on the way to the clipper. When a bright sound would arrive far over the clipper\'s level, this gives it less of that lift for the moment: only the highs come down, and only while they are too much. The clipper then has less to cut, which is what distorts an "s" or a cymbal.'));
+        p.appendChild(gridOf(['FM HF limiter']));
         p.appendChild(el('div', 'sub', 'Multiplex power'));
         p.appendChild(el('p', 'note', 'Some countries limit the power of the FM multiplex signal over any 60 seconds (ITU-R BS.412; the limit is normally 0 dBr). With this on, the level into the clipper is turned down as far as needed to stay under the limit. Leave it off where the rule does not apply: it costs several dB of loudness.'));
         p.appendChild(gridOf(['FM power']));
-        p.appendChild(el('div', 'step', '4  Stereo encoder'));
+        p.appendChild(el('div', 'step', '5  Stereo encoder'));
         p.appendChild(gridOf(['Stereo & RDS']));
         p.appendChild(el('p', 'note', 'The station name and radiotext carried by RDS are on the Station page.'));
       } else {
-        p.appendChild(el('div', 'step', '3  Drive and limiter'));
+        p.appendChild(el('div', 'step', '4  Drive and limiter'));
         p.appendChild(el('p', 'note', c === 'dab' ? 'A drive into a look-ahead limiter with its own ceiling. No pre-emphasis and no clipping, which suits a DAB+ encoder.' : 'A drive into a look-ahead limiter with its own ceiling, ready for a streaming encoder or an Icecast output.'));
         p.appendChild(gridOf([nm]));
         p.appendChild(el('div', 'sub', 'Loudness'));
@@ -992,7 +1027,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         byGroup('Loudness').forEach(function (d) { if (d.key.indexOf(c + '.') === 0 || d.key.indexOf('out.') === 0) lg.appendChild(control(d)); });
         p.appendChild(lg);
       }
-      p.appendChild(el('div', 'step', (c === 'fm' ? '5' : '4') + '  Outputs'));
+      p.appendChild(el('div', 'step', (c === 'fm' ? '6' : '5') + '  Outputs'));
       var chips = el('div', 'chips'); chips.id = 'outs_' + c; p.appendChild(chips);
       var ch = el('button', 'btn ghost', 'Add or change outputs'); ch.style.marginTop = '10px';
       ch.addEventListener('click', function () { goTab('Overview'); });
@@ -1610,7 +1645,16 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     }],
     ['Input & AGC', function (p) {
       p.appendChild(el('p', 'note', 'The first stage of every chain: a high-pass filter, then a slow gated AGC that evens out level between sources. One set of settings; a chain that has an input of its own runs its own copy of them.'));
-      p.appendChild(gridOf(['Input', 'AGC']));
+      if (!viewer()) {
+        p.appendChild(el('div', 'sub', 'Input tools'));
+        p.appendChild(el('p', 'note', 'Puts an input right before anything else hears it: its level, the balance between left and right, which channel is which, and polarity. Each input keeps its own; a change takes effect at once, with no break in the audio. The silence switch and the meters see the input after these.'));
+        var it = el('div', 'intools'); it.id = 'inTools'; p.appendChild(it);
+      }
+      p.appendChild(el('div', 'sub', 'Filter, expander and AGC'));
+      p.appendChild(gridOf(['Input']));
+      p.appendChild(el('p', 'note', 'The expander turns down what is under its threshold, so the hiss of a phone line or an outside-broadcast feed is not carried up in the pauses by the AGC and the compressors. The threshold is a level at the input; set it just above the noise and well under the quietest speech. Leave it off for clean sources.'));
+      p.appendChild(gridOf(['Expander']));
+      p.appendChild(gridOf(['AGC']));
       p.appendChild(el('div', 'sub', 'Multiband AGC'));
       p.appendChild(el('p', 'note', 'After the AGC, each of the five bands is steered slowly towards a level of its own, so a dull record and a bright one go into the compressors with about the same balance. The band levels are relative to the AGC target level. Range is how far a band may be moved; band coupling is how far it may sit from the average of the five. A band that is nearly empty is left where it is. The thin meter at the left of each band shows what it is doing.'));
       p.appendChild(gridOf(['Multiband AGC']));
@@ -2422,12 +2466,39 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       if (d.busy) { $('input').textContent = 'Inputs and outputs restarting'; return; }
       $('input').textContent = d.onAir ? 'On air: ' + d.onAir : '';
       LIVE = d;
+      drawInTools(d);
       if (!$('flow')) return;
       if (!editing) renderFlow();
       chainPagesLive(d);
       ['silenceDb', 'silenceSecs', 'returnSecs'].forEach(function (k) { var n = $('rt_' + k); if (n && document.activeElement !== n) n.value = d.settings[k]; });
       var ev = $('evList'); ev.textContent = d.events.length ? d.events.join('\n') : 'No switches since the processor started.';
     }).catch(function () {});
+  }
+  var inToolsSig = '';
+  function drawInTools(d) {
+    var box = $('inTools'); if (!box) return;
+    var ins = (d.inputs || []).filter(function (x) { return x.kind !== 'backup'; });
+    var sig = JSON.stringify(ins.map(function (x) { return [x.name, x.fix]; }));
+    if (sig === inToolsSig || box.contains(document.activeElement)) return;
+    inToolsSig = sig;
+    box.textContent = '';
+    if (!ins.length) { box.appendChild(el('p', 'note', 'No inputs yet. Add one on the Overview.')); return; }
+    ins.forEach(function (x, i) {
+      var f = x.fix || { trim: 0, balance: 0, channels: 0, invL: false, invR: false };
+      var card = el('div', 'fform'), g = el('div', 'grid');
+      card.appendChild(el('h3', null, x.name));
+      var send = function (q) { post('/api/inputs/fix?input=' + i + '&' + q).then(function () { inToolsSig = ''; if (document.activeElement) document.activeElement.blur(); pollInputs(); }); };
+      var trim = inputOf(f.trim, '', 'number'); trim.min = -24; trim.max = 24; trim.step = 0.5;
+      trim.addEventListener('change', function () { send('trim=' + (parseFloat(trim.value) || 0)); });
+      var bal = inputOf(f.balance, '', 'number'); bal.min = -12; bal.max = 12; bal.step = 0.5;
+      bal.addEventListener('change', function () { send('balance=' + (parseFloat(bal.value) || 0)); });
+      var chs = selectOf([['0', 'Stereo, as it comes'], ['1', 'Left and right swapped'], ['2', 'Left on both'], ['3', 'Right on both'], ['4', 'Mono (left + right)']], String(f.channels));
+      chs.addEventListener('change', function () { send('channels=' + chs.value); });
+      var pol = selectOf([['00', 'As it comes'], ['10', 'Left turned over'], ['01', 'Right turned over'], ['11', 'Both turned over']], (f.invL ? '1' : '0') + (f.invR ? '1' : '0'));
+      pol.addEventListener('change', function () { send('invL=' + pol.value.charAt(0) + '&invR=' + pol.value.charAt(1)); });
+      [field('Trim, dB', trim), field('Balance, dB (above 0 turns the left down, below 0 the right)', bal), field('Channels', chs), field('Polarity', pol)].forEach(function (c) { g.appendChild(c); });
+      card.appendChild(g); box.appendChild(card);
+    });
   }
   function drawPresets() {
     var list = $('plist'); if (!list) return;

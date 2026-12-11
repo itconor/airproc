@@ -210,6 +210,36 @@ hand-set, that maps features of the input (band energies, crest factor,
 flatness, MFCCs) to a drive or threshold without reading US 12,457,449's
 claims again.
 
+## Fourth screen: expander, equaliser, bass clipper, HF limiter, input tools
+
+Done 11 December 2026, before they went in. Same limits as the first screen:
+three keyword searches, the patents they returned, no reading of every claim.
+
+Searched: FM + "high frequency limiter" + pre-emphasis + variable
+pre-emphasis; "bass clipper" + multiband clipper + low-pass + distortion;
+dynamic high-frequency limiting + pre-emphasis + look-ahead, 2010 to 2024.
+
+| Stage | What it is | Published before |
+|---|---|---|
+| Input tools, expander, equaliser | Gain, balance, channel swap and polarity; a downward expander; shelving and peaking filters (the "cookbook" forms) | Textbook; nothing to screen |
+| Bass clipper | The lows are split off, clipped on their own and the clipping products low-passed | US 4,412,100 (multiband signal processor with a clipper per band, 1983, expired); US 5,168,526 (low-passing a clipper's distortion and adding it back, 1992, expired); US 5,737,432 (split-band clipper, granted 1998, expired) |
+| HF limiter | Less pre-emphasis for a moment when the pre-emphasised signal would be too high | ITU-R BS.642-1 annex 2 (1990) describes the variable-emphasis limiter; US 4,103,243 (1978, expired) and US 5,737,434 (granted 1998, expired) place an HF limiter ahead of a clipper in a pre-emphasised system |
+
+Nothing in force was found for either FM stage. The newest result, US
+10,945,074, is about switching emphasis filters on and off without a click
+in low-latency filters, not about limiting.
+
+Keep it that way:
+
+- The HF limiter stays one wideband control of how much pre-emphasis the
+  signal gets, worked out from the pre-emphasised signal itself. No masking
+  model or trained model in its control path without a new search.
+- The bass clipper works on left and right, each on its own. Nothing here
+  goes near per-band control of the stereo difference signal (US 10,003,422,
+  first screen).
+- The equaliser is fixed. An equaliser that follows the programme by itself
+  is another thing and needs its own search.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped

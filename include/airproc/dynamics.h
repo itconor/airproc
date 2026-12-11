@@ -83,6 +83,139 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Downward expander (stereo linked), ahead of the AGC.  Below the threshold
+// the level is turned down further, by up to rangeDb, so the noise of a
+// phone line or an outside-broadcast feed is not carried up by the AGC and
+// the compressors in the pauses.  Opens fast, closes at the release time.
+// ---------------------------------------------------------------------------
+struct ExpanderParams {
+    bool   enabled     = false;
+    double thresholdDb = -50.0;  // input level below which it works
+    double ratio       = 2.0;    // 2 = each dB under the threshold becomes two
+    double rangeDb     = 12.0;   // the most it takes off
+    double releaseMs   = 250.0;  // how fast it closes
+};
+
+class Expander {
+public:
+    void setup(double fs, const ExpanderParams& p) {
+        p_ = p;
+        cEnvUp_ = 1 - std::exp(-1000.0 / (fs * 1.0));
+        cEnvDn_ = 1 - std::exp(-1000.0 / (fs * 60.0));
+        cOpen_  = 1 - std::exp(-1000.0 / (fs * 3.0));
+        cClose_ = 1 - std::exp(-1000.0 / (fs * p.releaseMs));
+        if (!p.enabled) gr_ = 0;
+    }
+    inline void process(double& l, double& r) {
+        if (!p_.enabled) return;
+        double pk = std::max(std::fabs(l), std::fabs(r));
+        env_ += (pk > env_ ? cEnvUp_ : cEnvDn_) * (pk - env_);
+        if ((n_++ & 7) == 0) {                        // the gain law every 8 samples; the gain itself glides
+            double under = p_.thresholdDb - 20 * std::log10(env_ + 1e-9);
+            const double knee = 6.0;
+            double want;
+            if (under <= -knee / 2) want = 0;
+            else if (under >= knee / 2) want = (p_.ratio - 1) * under;
+            else { double t = under + knee / 2; want = (p_.ratio - 1) * t * t / (2 * knee); }
+            want_ = std::min(want, p_.rangeDb);
+        }
+        gr_ += (want_ < gr_ ? cOpen_ : cClose_) * (want_ - gr_);
+        if (gr_ < 1e-4) return;
+        double g = std::exp(-0.11512925464970229 * gr_);
+        l *= g; r *= g;
+    }
+    double reductionDb() const { return gr_; }
+
+private:
+    ExpanderParams p_;
+    double cEnvUp_ = 0, cEnvDn_ = 0, cOpen_ = 0, cClose_ = 0, env_ = 0, want_ = 0, gr_ = 0;
+    unsigned n_ = 0;
+};
+
+// ---------------------------------------------------------------------------
+// Four-section equaliser: low shelf, two bells, high shelf.  It sits after
+// the five bands have been summed, so what it adds is not evened out again
+// by the multiband AGC and the compressors.  One instance per channel.
+// ---------------------------------------------------------------------------
+struct EqParams {
+    bool   enabled  = false;
+    double lowHz    = 80,   lowDb  = 0;
+    double mid1Hz   = 300,  mid1Db = 0, mid1Q = 1.0;
+    double mid2Hz   = 3000, mid2Db = 0, mid2Q = 1.0;
+    double highHz   = 8000, highDb = 0;
+};
+
+class Eq4 {
+public:
+    void setup(double fs, const EqParams& p) {
+        on_[0] = p.enabled && p.lowDb != 0;  on_[1] = p.enabled && p.mid1Db != 0;
+        on_[2] = p.enabled && p.mid2Db != 0; on_[3] = p.enabled && p.highDb != 0;
+        setEqBiquad(s_[0], fs, 1, p.lowHz, p.lowDb, 0.7071);
+        setEqBiquad(s_[1], fs, 0, p.mid1Hz, p.mid1Db, p.mid1Q);
+        setEqBiquad(s_[2], fs, 0, p.mid2Hz, p.mid2Db, p.mid2Q);
+        setEqBiquad(s_[3], fs, 2, p.highHz, p.highDb, 0.7071);
+    }
+    inline double process(double x) {
+        for (int i = 0; i < 4; ++i) if (on_[i]) x = s_[i].process(x);
+        return x;
+    }
+
+private:
+    Biquad s_[4];
+    bool on_[4] = {false, false, false, false};
+};
+
+// ---------------------------------------------------------------------------
+// Bass clipper (FM).  The signal is split in two at splitHz (Linkwitz-Riley,
+// so the two halves sum to an all-pass of the input), the low half is
+// clipped, and what the clipping added is low-passed at four times the split
+// before it goes back in: the bass keeps its low harmonics and loses the
+// buzz.  Heavy bass is then held under the final clipper's level by a clipper
+// of its own, and no longer forces the final clipper to cut into the voices
+// and the highs riding on top of it.  (Clipping the bass separately from the
+// rest: multiband clipping, published 1983.)  One instance per channel.
+// ---------------------------------------------------------------------------
+struct BassClipParams {
+    bool   enabled = false;
+    double splitHz = 150.0;
+    double levelDb = -3.0;       // clip level, dB under the final clipper's
+};
+
+class BassClipper {
+public:
+    static constexpr int kPasses = 4;
+    void setup(double fs, const BassClipParams& p) {
+        const double q = 0.7071067811865476;
+        if (p.enabled != on_ || p.splitHz != hz_) {
+            for (int s = 0; s < 2; ++s) { lp_[s].setLowpass(fs, p.splitHz, q); hp_[s].setHighpass(fs, p.splitHz, q); }
+            for (Biquad& b : post_) b.setLowpass(fs, std::min(4 * p.splitHz, 0.4 * fs), q);
+        }
+        on_ = p.enabled; hz_ = p.splitHz;
+    }
+    // t = the clip level for this sample (linear).  Returns true if it clipped.
+    inline bool process(double& x, double t) {
+        if (!on_) return false;
+        double lo = lp_[1].process(lp_[0].process(x));
+        double hi = hp_[1].process(hp_[0].process(x));
+        bool hit = false;
+        // Filtering what the clip took off lets some of the peak back; each
+        // further pass takes off what the one before left.
+        for (int i = 0; i < kPasses; ++i) {
+            double c = lo > t ? t : (lo < -t ? -t : lo);
+            if (c != lo && i == 0) hit = true;
+            lo += post_[i].process(c - lo);
+        }
+        x = hi + lo;
+        return hit;
+    }
+
+private:
+    Biquad lp_[2], hp_[2], post_[kPasses];
+    bool on_ = false;
+    double hz_ = 0;
+};
+
+// ---------------------------------------------------------------------------
 // Phase rotator.  All-pass filters around 200 Hz: the level at every frequency
 // is unchanged, but the low harmonics of a voice are shifted against each
 // other, which makes a lopsided waveform (taller on one side of zero than the

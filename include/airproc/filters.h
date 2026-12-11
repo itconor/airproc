@@ -4,6 +4,7 @@
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
 #endif
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
@@ -53,6 +54,25 @@ private:
     }
     double b0_ = 1, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0, z1_ = 0, z2_ = 0;
 };
+
+// Sets a cookbook peaking or shelving filter.
+inline void setEqBiquad(Biquad& b, double fs, int type, double fc, double gainDb, double q) {
+    fc = std::clamp(fc, 10.0, fs * 0.45);
+    q = std::max(0.1, q);
+    double A = std::pow(10.0, gainDb / 40.0), w = 2 * kPi * fc / fs, c = std::cos(w), al = std::sin(w) / (2 * q);
+    if (type == 0) {
+        double a0 = 1 + al / A;
+        b.setCoeffs((1 + al * A) / a0, -2 * c / a0, (1 - al * A) / a0, -2 * c / a0, (1 - al / A) / a0);
+    } else {
+        double s = 2 * std::sqrt(A) * al, sg = type == 1 ? 1.0 : -1.0;     // low shelf, or its mirror image
+        double a0 = (A + 1) + sg * (A - 1) * c + s;
+        b.setCoeffs(A * ((A + 1) - sg * (A - 1) * c + s) / a0,
+                    sg * 2 * A * ((A - 1) - sg * (A + 1) * c) / a0,
+                    A * ((A + 1) - sg * (A - 1) * c - s) / a0,
+                    -sg * 2 * ((A - 1) + sg * (A + 1) * c) / a0,
+                    ((A + 1) + sg * (A - 1) * c - s) / a0);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Kaiser-window linear-phase lowpass design.

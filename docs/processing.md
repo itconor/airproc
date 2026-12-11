@@ -2,15 +2,17 @@
 
 ## The signal chain
 
-    48 kHz in -> high-pass -> phase rotator -> gated AGC
+    48 kHz in -> input tools (per input) -> high-pass -> phase rotator
+              -> expander (optional) -> gated AGC
       +-> FM:        5-band crossover -> per band slow AGC -> compressor -> limiter -> sum
-      |              -> multiplex power limit (optional) -> x4 to 192 kHz with 15 kHz low-pass
-      |              -> pre-emphasis -> final clipper -> stereo encoder -> composite clipper
-      |              -> + pilot + RDS -> MPX
-      +-> DAB:       its own 5-band stage -> drive -> loudness hold (optional)
-      |              -> true-peak look-ahead limiter -> DAB output
-      +-> Streaming: its own 5-band stage -> drive -> loudness hold (optional)
-                     -> true-peak look-ahead limiter -> streaming output
+      |              -> equaliser (optional) -> multiplex power limit (optional)
+      |              -> bass clipper (optional) -> x4 to 192 kHz with 15 kHz low-pass
+      |              -> HF limiter (optional) -> pre-emphasis -> final clipper
+      |              -> stereo encoder -> composite clipper -> + pilot + RDS -> MPX
+      +-> DAB:       its own 5-band stage -> equaliser (optional) -> drive
+      |              -> loudness hold (optional) -> true-peak look-ahead limiter -> DAB output
+      +-> Streaming: its own 5-band stage -> equaliser (optional) -> drive
+                     -> loudness hold (optional) -> true-peak look-ahead limiter -> streaming output
 
 FM, DAB and streaming share the high-pass, the phase rotator, the AGC and the
 multiband AGC settings (the **Input & AGC** tab). Each has its own crossover
@@ -18,16 +20,28 @@ frequencies, compressors, limiters and band mix on its own tab, under the
 setting keys `fm.`, `dab.` and `stream.` (`dab.band.2.comp.ratio`,
 `stream.xover.1`). A key without a chain name (`band.2.comp.ratio`) is the
 older form and sets all three, so older presets still load. *Copy these band
-settings to …* on each chain's page copies a chain's five bands to another.
+and equaliser settings to …* on each chain's page copies a chain's five bands
+and its equaliser to another.
 
 ![Streaming chain](images/streaming.jpg)
 
 ## The stages
 
+- **Input tools**: per input, before anything else hears it: trim (±24 dB),
+  balance, channels (stereo, swapped, left on both, right on both, mono) and
+  polarity of either channel. They belong to the input, not to the preset:
+  set them on the **Input & AGC** tab, and they change without a break in the
+  audio. The silence switch and the input meters see the input after them.
 - **High-pass**: removes rumble and DC below the set frequency.
 - **Phase rotator** (`rotator.`): all-pass filters that even out lopsided
   waveforms, mostly voices, so the limiters and clippers have less to do.
   Levels and tone are unchanged.
+- **Expander** (`expander.`): turns down what is under `expander.threshold`
+  (a level at the input) by `expander.ratio`, never by more than
+  `expander.range` dB, so the noise of a phone line or an outside-broadcast
+  feed is not carried up in the pauses by the AGC and the compressors. It
+  opens in 3 ms and closes at `expander.release`. Off by default; clean
+  sources do not need it.
 - **AGC**: a slow wideband gain that brings every source to the same level.
   It holds its gain in pauses (the gate), so silence is not pulled up.
 - **Multiband AGC** (`mbagc.`): after the crossover each band is steered
@@ -37,6 +51,12 @@ settings to …* on each chain's page copies a chain's five bands to another.
   average of the five; a band that is nearly empty is left where it is.
 - **Five-band compressor and limiter**: per band threshold, ratio, attack,
   release, limiter and output level.
+- **Equaliser** (`fm.eq.`, `dab.eq.`, `stream.eq.`): a low shelf, two bells
+  and a high shelf for each chain, after its five bands have been summed. An
+  equaliser before the bands would be evened out again by the multiband AGC,
+  which steers every band to its own level; here what is set is what goes to
+  air. It comes before the clipper or limiter, so a boost makes those work
+  harder. Off by default.
 - **Loudness**: the meters read programme loudness (ITU-R BS.1770) and true
   peak for every output. `stream.loudness=1` with `stream.target=-16` (and
   the same for `dab.`) slowly trims that output to hold the target, within
@@ -56,6 +76,29 @@ settings to …* on each chain's page copies a chain's five bands to another.
   Music preset and a 5 % target, the average loudness was within 0.6 LU of
   fixed drive and the worst two-second bursts of audible distortion fell from
   25 to 4 % (The Pogues) and from 41 to 14 % (The Waitresses). Measured, not
+  listened to.
+- **Bass clipper** (`fm.bassClip`, `fm.bassClipFreq`, `fm.bassClipLevel`):
+  everything below `fm.bassClipFreq` is clipped on its own at
+  `fm.bassClipLevel` dB under the final clipper's level, and what the
+  clipping added is low-passed at four times that frequency. Heavy bass then
+  no longer pushes what rides on it into the final clipper. Off by default.
+  On the 20-minute test sequence with the Hit Music preset it made little
+  difference (the final clipper's audible distortion went from 3.5 to 3.3 %
+  of frames at -3 dB and 3.1 % at -6 dB, same loudness): the band limiters
+  and the clipper's own bass distortion cancelling already hold the bass
+  there. It is for presets that push the bass harder than that.
+- **HF limiter** (`fm.hfLimit`, `fm.hfLimitAllow`, `fm.hfLimitRelease`):
+  works out, 1 ms ahead, what the pre-emphasised signal will be, and when a
+  bright sound would pass the final clipper's level by more than
+  `fm.hfLimitAllow` dB it gives the signal less pre-emphasis for that moment.
+  Only the highs come down, and never by more than the pre-emphasis put on.
+  Off by default. On the same sequence and preset, at the defaults (2 dB,
+  15 ms): the final clipper touched 0.72 % of samples in place of 1.27 %, its
+  distortion was audible in 2.1 % of frames in place of 3.5 %, and loudness
+  fell 0.2 LU. The cost is treble: the comparison of the output with the
+  input found the highs changed in 5 % of frames (1 % without it), which is
+  the limiter's own dip around 10 kHz, not distortion. At 0 dB allowed with a 50 ms
+  release that was 27 %, and audibly duller would be the likely result. Measured, not
   listened to.
 - **Multiplex power** (`fm.bs412`, `fm.bs412Target`): holds the 60-second
   multiplex power of ITU-R BS.412 at the target (0 dBr where it is the rule)

@@ -22,11 +22,13 @@ struct ChainParams {
     std::array<DynParams, kBands> comp;
     std::array<DynParams, kBands> limit;
     std::array<double, kBands> bandMixDb{{0, 0, 0, 0, 0}};
+    EqParams eq;                             // after the bands are summed
 };
 
 struct Params {
     double hpfHz = 30.0;
     RotatorParams rotator;                   // shared, like the high-pass and AGC
+    ExpanderParams expander;                 // shared: ahead of the AGC
     AgcParams agc;                           // shared: it rides the input level
     MbAgcParams mbagc;                       // shared; targetDb here is relative to agc.targetDb
     std::array<ChainParams, kChains> chain;
@@ -43,6 +45,8 @@ struct Params {
     double preEmphasisUs = 50.0;     // 50 (Europe), 75 (Americas), 0 = off
     double fmDriveDb     = 3.0;      // gain into the final clipper
     ClipParams clip;
+    BassClipParams bassClip;         // a clipper of its own for the bass, ahead of the final clipper
+    HfLimitParams hfLimit;           // gives bright peaks less pre-emphasis instead of clipping them hard
     ClipAdaptParams clipAdapt;       // ride fmDriveDb so the clipper stays just under audible
     MpxParams mpx;
 
@@ -81,6 +85,9 @@ struct Meters {
     double fmAudiblePct = 0;         // FM clipper: share of judged frames whose distortion was audible
     double fmAdaptDb = 0;            // clipper drive offset now (adaptive drive)
     double fmAdaptMinDb = 0, fmAdaptMaxDb = 0;   // its range so far
+    double expanderMaxDb = 0;        // most the expander took off (FM chain's input)
+    double hfLimitMaxDb = 0;         // most the HF limiter took off at 10 kHz
+    double bassClipFraction = 0;     // share of samples the bass clipper touched
 };
 
 // What happened in the last process() call (used for live metering).
@@ -108,6 +115,9 @@ struct BlockMeters {
     bool  speech[kChains] = {};
     float fmAudibleShare = 0;                    // FM clipper, audible frames over the last few seconds, %
     float fmAdaptDb = 0;                         // adaptive clipper drive offset, dB
+    float expanderDb[kChains] = {};              // expander: most taken off in this block, dB
+    float hfLimitDb = 0;                         // HF limiter: most taken off at 10 kHz in this block, dB
+    float bassClipFraction = 0;                  // bass clipper: share of samples clipped in this block
 };
 
 class Processor {
@@ -136,6 +146,7 @@ private:
     Params p_;
     Biquad hpf_[kChains][2];             // one front end per chain: each can have its own input
     PhaseRotator rot_[kChains][2];
+    Expander exp_[kChains];
     SpeechDetector sp_[kChains];
     Agc agc_[kChains];
     struct ChainState {
@@ -143,6 +154,7 @@ private:
         MultibandAgc mb;
         DynStage comp[kBands], limit[kBands];
         double mix[kBands];
+        Eq4 eq[2];
     };
     ChainState ch_[kChains];
     double streamDrive_ = 1, dabDrive_ = 1, fmDrive_ = 1;
@@ -160,6 +172,10 @@ private:
     Resampler up_[2];
     PreEmphasis pre_[2], de_[2];
     FinalClipper clip_[2];
+    BassClipper bassClip_[2];
+    double bassLevel_ = 1;
+    long long bassClipped_ = 0, bassTotal_ = 0;
+    HfLimiter hfLim_;
     Delay clipRef_[2];                   // clipper input delayed by the clipper: the clean reference
     int clipRefDelay_ = -1;
     ClipWatch watch_;
