@@ -1780,11 +1780,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       p.appendChild(g3);
       p.appendChild(el('div', 'sub', 'Now playing'));
       var n = el('p', 'note'); n.id = 'nowp'; p.appendChild(n);
-      var how = el('p', 'note');
-      how.appendChild(document.createTextNode('Your playout system sends the current track with a request to '));
-      how.appendChild(el('code', null, '/api/nowplaying?artist=NAME&title=NAME'));
-      how.appendChild(document.createTextNode(' and the radiotext and the Icecast title change straight away. Send it with empty values to go back to the station text.'));
-      p.appendChild(how);
+      p.appendChild(el('p', 'note', 'The current track goes out as RDS radiotext and as the title on Icecast outputs. Choose your playout system and AirProc either fetches the track from it, or shows the address to give it.'));
+      var pb = el('div', 'fform'); pb.id = 'playoutBox'; p.appendChild(pb);
+      drawPlayout();
       var row = el('div', 'saverow'), i = el('input'), bSend = el('button', 'btn', 'Send'), bClr = el('button', 'btn ghost', 'Clear');
       i.placeholder = 'Test text, e.g. Artist - Title'; i.maxLength = 64;
       bSend.addEventListener('click', function () { fetch('/api/nowplaying?text=' + encodeURIComponent(i.value)).then(refresh); });
@@ -2807,6 +2805,83 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       if (force || (!seen && !d.inputs.length && !d.outputs.length)) setupGuide(d);
     });
   }
+  // ------------------------------------------------- now playing from playout
+  // Systems AirProc asks (fetch) and systems that tell AirProc (push).
+  var PLAYOUT = [
+    ['off', 'Not connected'],
+    ['azuracast', 'AzuraCast'], ['libretime', 'LibreTime'], ['icecast', 'An Icecast server (the title on a mount)'], ['text', 'A web address that gives one line of text'],
+    ['radiodj', 'RadioDJ'], ['myriad', 'Myriad Playout'], ['push', 'Another system that can call a web address'], ['file', 'A system that writes a text file']];
+  var POFETCH = { azuracast: 1, libretime: 1, icecast: 1, text: 1 };
+  var poPick = null, poMsg = '';
+  function drawPlayout() {
+    var box = $('playoutBox'); if (!box || viewer()) return;
+    if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+    fetch('/api/playout').then(jsonOf).then(function (d) {
+      if (!d.kind) return;
+      if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+      var kind = poPick || d.kind;
+      box.innerHTML = '';
+      var grid = el('div', 'grid');
+      var sel = selectOf(PLAYOUT, kind);
+      sel.addEventListener('change', function () { poPick = sel.value; poMsg = ''; sel.blur(); drawPlayout(); });
+      grid.appendChild(field('Playout system', sel));
+      box.appendChild(grid);
+      var here = location.protocol + '//' + location.host;
+      function codeLine(text) { var c = el('code', null, text); c.style.userSelect = 'all'; c.style.wordBreak = 'break-all'; var w = el('p', 'note'); w.appendChild(c); return w; }
+      if (POFETCH[kind]) {
+        var same = d.kind === kind;
+        var url = inputOf(same ? d.url : '', kind === 'azuracast' ? 'https://radio.example.org' : kind === 'libretime' ? 'https://libretime.example.org' : kind === 'icecast' ? 'http://server:8000' : 'http://server:8000/currentsong?sid=1');
+        var st = inputOf(same ? d.station : '', kind === 'azuracast' ? 'my_station' : '/live');
+        var g2 = el('div', 'grid');
+        g2.appendChild(field(kind === 'text' ? 'Address' : 'Server address', url));
+        if (kind === 'azuracast') g2.appendChild(field('Station short name', st));
+        if (kind === 'icecast') g2.appendChild(field('Mount', st));
+        box.appendChild(g2);
+        box.appendChild(el('p', 'note', kind === 'azuracast' ? 'The short name is the last part of the station\'s public page address (…/public/my_station). AirProc asks AzuraCast every ten seconds; nothing needs setting in AzuraCast.' :
+          kind === 'libretime' ? 'AirProc asks LibreTime every ten seconds. The public API must be on in LibreTime (Settings, General, Public LibreTime API), which it is unless someone switched it off.' :
+          kind === 'icecast' ? 'For any playout system that streams to an Icecast server with titles: AirProc reads the title of that mount from the server\'s status page every ten seconds. Use the mount the playout system sends to, not the one AirProc sends to.' :
+          'The address must answer with the track as plain text; the first line is used. Shoutcast 2 has one at /currentsong?sid=1. Asked every ten seconds.'));
+        var row = el('div', 'saverow'), save = el('button', 'btn', same ? 'Save' : 'Connect');
+        save.addEventListener('click', function () {
+          post('/api/playout', 'kind=' + kind + '\nurl=' + url.value.trim() + '\nstation=' + st.value.trim()).then(function (r) {
+            poMsg = r.ok ? '' : 'Not saved: ' + (r.error || 'refused') + '.';
+            if (r.ok) poPick = null;
+            document.activeElement.blur(); drawPlayout();
+          });
+        });
+        row.appendChild(save);
+        box.appendChild(row);
+        var stat = el('p', 'note'); stat.id = 'playoutStat';
+        stat.textContent = poMsg || (!same ? '' : d.age < 0 ? 'Asking…' : d.error ? 'Not working: ' + d.error + '.' : d.text ? 'Working. Playing now: ' + d.text : 'Working. The system says nothing is playing, so the station text is on air.');
+        if (same && d.error && !poMsg) stat.style.color = 'var(--bad, #e66)';
+        box.appendChild(stat);
+      } else {
+        if (kind === 'radiodj') {
+          box.appendChild(el('p', 'note', 'In RadioDJ: Options, Plugins, Now Playing Info. Add a web export (URL, method GET) with this address, and RadioDJ calls it at every track change:'));
+          box.appendChild(codeLine(here + '/api/nowplaying?artist=$artist$&title=$title$'));
+          box.appendChild(el('p', 'note', 'Or tick its text file export with the pattern $artist$ - $title$ and start AirProc with --nowplaying-file and that file. These steps are from RadioDJ\'s documentation and have not been tried by the project.'));
+        } else if (kind === 'myriad') {
+          box.appendChild(el('p', 'note', 'Myriad can call a web address or write a text file when the item on air changes (in its settings, under the now-playing or OCP outputs; the place differs by version). Give it this address, with Myriad\'s own codes for artist and title where the capitals are:'));
+          box.appendChild(codeLine(here + '/api/nowplaying?artist=ARTIST&title=TITLE'));
+          box.appendChild(el('p', 'note', 'If your Myriad drives an RDS encoder with UECP over UDP, it can send that here instead: set a port under RDS data in on the Network page. Not tried by the project against a Myriad system.'));
+        } else if (kind === 'push') {
+          box.appendChild(el('p', 'note', 'Have the system call this address at every track change, with the artist and title put in:'));
+          box.appendChild(codeLine(here + '/api/nowplaying?artist=ARTIST&title=TITLE'));
+          box.appendChild(el('p', 'note', 'Or as one piece of text: ' + here + '/api/nowplaying?text=TEXT. Empty values put the station text back.'));
+        } else if (kind === 'file') {
+          box.appendChild(el('p', 'note', 'Start AirProc with --nowplaying-file and the path of the file. Its first line is read every two seconds.'));
+        }
+        if (kind !== 'off' && kind !== 'file') box.appendChild(el('p', 'note', location.hostname === '127.0.0.1' || location.hostname === 'localhost' ? 'That address works from this computer. From another computer use this computer\'s name or address in place of ' + location.hostname + ', and put any:PASSWORD@ before it if the page has a password.' : 'From the computer AirProc runs on, http://127.0.0.1:' + (location.port || '8740') + ' in place of ' + here + ' needs no password. From elsewhere, put any:PASSWORD@ before the name if the page has a password.'));
+        if (d.kind !== 'off') {
+          var row2 = el('div', 'saverow'), stop = el('button', 'btn', 'Stop asking ' + (PLAYOUT.filter(function (x) { return x[0] === d.kind; })[0] || ['', d.kind])[1]);
+          stop.addEventListener('click', function () { post('/api/playout', 'kind=off').then(function () { poPick = kind === 'off' ? null : kind; drawPlayout(); }); });
+          row2.appendChild(stop); box.appendChild(row2);
+        }
+      }
+    }).catch(function () {});
+  }
+  setInterval(function () { if (!poPick && $('playoutBox') && $('playoutBox').offsetParent) drawPlayout(); }, 5000);
+
   function goTab(name) { var b = Array.prototype.filter.call($('tabs').children, function (t) { return t.dataset.tab === name; })[0]; if (b) b.click(); }
   function segOn(seg, b) { Array.prototype.forEach.call(seg.children, function (c) { c.className = ''; }); b.className = 'on'; }
 

@@ -54,6 +54,8 @@ be done from a script or a playout system.
 |---|---|
 | `GET /api/nowplaying?artist=&title=` | set the now-playing text (RDS radiotext and Icecast metadata) |
 | `GET /api/nowplaying?text=` | the same as one line; empty clears it |
+| `GET /api/playout` | where now playing is fetched from (`kind`, `url`, `station`), the last `text` read, the last `error`, and its `age` in seconds (-1 = not asked yet) |
+| `POST /api/playout` | body `kind=` (`off`, `azuracast`, `libretime`, `icecast`, `text`), `url=`, `station=` (AzuraCast short name, or Icecast mount). Asked every ten seconds; needs the `curl` program, which macOS, Windows 10 and later and nearly every Linux have |
 
 A plain `GET` so that playout systems that can only call a URL can use it.
 `--nowplaying-file <file>` does the same from a file the playout system

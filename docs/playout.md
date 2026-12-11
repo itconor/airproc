@@ -49,27 +49,43 @@ station's profile; a mount that AirProc feeds must not also be fed by
 AzuraCast's own encoder. That last part is from AzuraCast's documentation,
 not tested.
 
-Now playing: the Icecast metadata of the input stream is not copied to the
-output. Both systems publish what is playing as JSON, not as a call with
-the artist and title in it, so something has to fetch it and call
-`/api/nowplaying`. A few lines of script on a timer do it:
+Now playing: on the **Station** page, under *Now playing*, choose
+**AzuraCast** or **LibreTime** as the playout system and give the server's
+address (for AzuraCast also the station's short name, the last part of its
+public page address). AirProc then asks the system every ten seconds and
+puts the track on RDS and on its Icecast outputs. Nothing has to be set in
+the playout system. The line under the Save button says what it read, or
+why it could not.
 
-    curl -s https://radio.example.org/api/nowplaying/STATION |
-      python3 -c 'import sys, json, urllib.parse, urllib.request
-    s = json.load(sys.stdin)["now_playing"]["song"]
-    urllib.request.urlopen("http://127.0.0.1:8740/api/nowplaying?" + urllib.parse.urlencode({"artist": s["artist"], "title": s["title"]}))'
+- AzuraCast: tested against AzuraCast's public demo server.
+- LibreTime: written from LibreTime's source code and tested with answers
+  in its format, not against a running LibreTime. Its public API must be on
+  (Settings, General), which it is by default.
 
-That is AzuraCast's address and layout. LibreTime's is `/api/live-info`,
-with the track under `current`. Neither script has been run against a live
-system by the project.
+If the read fails for a minute, the last title comes off air and the
+station's own text goes out until the system answers again.
+
+## Any system that streams to Icecast or Shoutcast
+
+Choose **An Icecast server** and give the server's address and the mount the
+playout system sends to. AirProc reads that mount's title from the server's
+status page (`/status-json.xsl`), which needs no password. Tested with the
+status page of a real Icecast 2.4 server.
+
+For Shoutcast 2, choose **A web address that gives one line of text** and
+give `http://server:8000/currentsong?sid=1`. The same choice works with
+anything that can show the current track as plain text at an address.
+Shoutcast itself has not been tried.
 
 ## RadioDJ
 
 RadioDJ plays to a sound card. Run AirProc on the same computer or another
 one and connect the audio by sound card or virtual cable.
 
-Now playing: RadioDJ's *Now Playing Info* plugin can call a web address on
-each track change, with `$artist$` and `$title$` put in for you:
+Now playing: RadioDJ tells AirProc, not the other way round. Choosing
+**RadioDJ** on the Station page shows the address to paste, with this
+computer's own address filled in. RadioDJ's *Now Playing Info* plugin calls
+it on each track change, with `$artist$` and `$title$` put in for you:
 
     http://127.0.0.1:8740/api/nowplaying?artist=$artist$&title=$title$
 
@@ -81,8 +97,10 @@ by the project.
 Myriad Playout plays to sound cards or to Livewire / AES67. AirProc takes
 any of those as its input.
 
-Now playing: Myriad can write the current item to a text file and can send
-it to a web address when the item changes (in the OCP settings). Point the
+Now playing: Myriad tells AirProc. Choosing **Myriad Playout** on the
+Station page shows the address to give it. Myriad can write the current item
+to a text file and can send it to a web address when the item changes (in
+the OCP settings). Point the
 web address at `/api/nowplaying` as above, or the text file at
 `--nowplaying-file`. Myriad can also drive an RDS encoder over UECP; if
 your version sends UECP over UDP, give AirProc a port under *RDS data in*

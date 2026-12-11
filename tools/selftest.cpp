@@ -1,6 +1,7 @@
 // Self-test on synthetic signals.  Exit code 0 only if every check passes.
 #include "airproc/processor.h"
 #include "airproc/uecp.h"
+#include "airproc/playout.h"
 #include "airproc/params.h"
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
@@ -976,6 +977,49 @@ int main() {
             if (applied != lines) { ++bad; std::printf("     %s: %d of %d lines applied\n", sp->first, applied, lines); }
         }
         check("shipped presets: every line of every preset is understood", n >= 6 && bad == 0, "%.0f presets, %.0f with a line not understood", double(n), double(bad));
+    }
+
+    {   // now playing read from a playout system's answer
+        std::string t, e;
+        bool ok = playout::read("azuracast", R"({"station":{"id":1,"shortcode":"nova"},"now_playing":{"sh_id":5,"song":{"id":"x","text":"Wham! - Last Christmas","artist":"Wham!","title":"Last Christmas – \"Pudding Mix\" 🎄"}},"live":{"is_live":false,"streamer_name":""}})", "nova", t, e);
+        check("playout: AzuraCast artist and title, with escapes", ok && t == "Wham! - Last Christmas \xE2\x80\x93 \"Pudding Mix\" \xF0\x9F\x8E\x84", "%.0f bytes", double(t.size()));
+        ok = playout::read("azuracast", R"({"code":404,"type":"NotFoundException","message":"Station not found.","success":false})", "x", t, e);
+        check("playout: AzuraCast's own error is passed on", !ok && e.find("Station not found") != std::string::npos, "%.0f", double(e.size()));
+        ok = playout::read("azuracast", "[{\"station\":{}}]", "", t, e);
+        check("playout: AzuraCast list of all stations is refused", !ok && !e.empty(), "%.0f", double(e.size()));
+        ok = playout::read("libretime", R"({"env":"production","schedulerTime":"2026-12-11 14:00:00","previous":null,"current":{"starts":"a","ends":"b","type":"track","name":"Simon &amp; Garfunkel - Mrs. Robinson","media_item_played":true,"metadata":{"id":3,"artist_name":"Simon &amp; Garfunkel","track_title":"Mrs. Robinson"},"record":"0"},"next":null})", "", t, e);
+        check("playout: LibreTime track, web escapes undone", ok && t == "Simon & Garfunkel - Mrs. Robinson", "%.0f bytes", double(t.size()));
+        ok = playout::read("libretime", R"({"env":"production","schedulerTime":"x","current":{"type":"track","name":" - Station Ident","metadata":{"artist_name":"","track_title":""}},"next":null})", "", t, e);
+        bool ok2 = ok && t == "Station Ident";
+        ok = playout::read("libretime", R"({"schedulerTime":"x","current":{"type":"livestream","name":"Breakfast - Live Stream"}})", "", t, e);
+        ok2 = ok2 && ok && t == "Breakfast - Live Stream";
+        ok = playout::read("libretime", R"({"station":{"env":"production"},"tracks":{"previous":null,"current":{"name":"A - B","metadata":{"artist_name":"A","track_title":"B"}},"next":null}})", "", t, e);
+        check("playout: LibreTime no artist, live show, and the v2 layout", ok2 && ok && t == "A - B", "%.0f", double(t.size()));
+        ok = playout::read("libretime", R"({"env":"production","schedulerTime":"x","previous":null,"current":null,"next":null})", "", t, e);
+        ok2 = ok && t.empty();
+        ok = playout::read("libretime", "You are not allowed to access this resource.", "", t, e);
+        check("playout: LibreTime nothing playing is not an error; a closed API is", ok2 && !ok && e.find("public API") != std::string::npos, "%.0f", double(e.size()));
+        const char* ice = R"({"icestats":{"admin":"a","host":"h","source":[{"listenurl":"http://h:8000/raw","server_name":"x","title":"Slade - Merry Xmas Everybody"},{"artist":"Mud","title":"Lonely This Christmas","listenurl":"http://h:8000/live.ogg"}]}})";
+        ok = playout::read("icecast", ice, "raw", t, e);
+        ok2 = ok && t == "Slade - Merry Xmas Everybody";
+        ok = playout::read("icecast", ice, "/live.ogg", t, e);
+        ok2 = ok2 && ok && t == "Mud - Lonely This Christmas";
+        ok = playout::read("icecast", ice, "", t, e);
+        ok2 = ok2 && !ok;
+        ok = playout::read("icecast", ice, "/gone", t, e);
+        ok2 = ok2 && !ok && e.find("/gone") != std::string::npos;
+        ok = playout::read("icecast", R"({"icestats":{"source":{"listenurl":"http://h:8000/one","title":"Only"}}})", "", t, e);
+        check("playout: Icecast mount picked from several, one alone needs no name", ok2 && ok && t == "Only", "%.0f", double(t.size()));
+        ok = playout::read("text", "Kate Bush - December Will Be Magic Again\r\nsecond line\n", "", t, e);
+        ok2 = ok && t == "Kate Bush - December Will Be Magic Again";
+        ok = playout::read("text", "<html><body>404</body></html>", "", t, e);
+        check("playout: one line of text; a web page is refused", ok2 && !ok, "%.0f", double(t.size()));
+        std::string longT = std::string(62, 'a') + "\xC3\xA9\xC3\xA9";
+        check("playout: a long title is cut without splitting a character", playout::tidy(longT) == std::string(62, 'a') + "\xC3\xA9" && playout::tidy("  a \t\n b  ") == "a b", "%.0f bytes", double(playout::tidy(longT).size()));
+        check("playout: where each system is asked", playout::address("azuracast", "https://r.example.org/", "my station") == "https://r.example.org/api/nowplaying/my%20station" && playout::address("libretime", "http://lt", "") == "http://lt/api/live-info" &&
+              playout::address("icecast", "http://h:8000", "/live") == "http://h:8000/status-json.xsl" && playout::address("text", "http://h/x?sid=1", "") == "http://h/x?sid=1", "%.0f", 4.0);
+        playout::Json j;
+        check("playout: broken data is refused, not half read", !playout::parseJson("{\"a\":[1,2", j) && !playout::parseJson("{\"a\":1} extra", j) && !playout::read("azuracast", "{\"now_playing\":{\"song\":", "x", t, e) && playout::parseJson(" {\"a\":[1,-2.5e3,true,null,{}]} ", j), "%.0f", 0.0);
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

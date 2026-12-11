@@ -10,6 +10,7 @@
 #include "webstream.h"
 #include "router.h"
 #include "airproc/uecp.h"
+#include "airproc/playout.h"
 #include <map>
 #include "secrets.h"
 #include "auth.h"
@@ -265,6 +266,27 @@ struct App {
     std::mutex mu;
     Params base;                 // what the engineer has set
     std::string nowPlaying;      // overrides the radiotext while non-empty
+    // Where now playing is read from, when the playout system is asked for it (playout.txt).
+    struct PlayoutSource {
+        std::string kind = "off", url, station;
+        std::string dump() const { return "kind=" + kind + "\nurl=" + url + "\nstation=" + station + "\n"; }
+        void load(const std::string& text) {
+            std::istringstream in(text);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                size_t eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+                while (!v.empty() && v.back() == ' ') v.pop_back();
+                while (!v.empty() && v.front() == ' ') v.erase(0, 1);
+                if (k == "kind") kind = v; else if (k == "url") url = v; else if (k == "station") station = v;
+            }
+        }
+    };
+    PlayoutSource playout;
+    std::string playoutText, playoutErr;     // the last answer, for the page
+    std::time_t playoutAt = 0;
     std::string dataDir, webDir, backend, ffmpeg;
     bool ffmpegOk = false;
     Secrets secrets;             // where Icecast passwords are kept
@@ -1324,6 +1346,34 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         app.nowPlaying = text.substr(0, 64);
         app.pushAndSave();
         res.body = "{\"ok\":true,\"radiotext\":" + jsonStr(app.nowPlaying.empty() ? app.base.rdsRt : app.nowPlaying) + "}";
+    } else if (p == "/api/playout" && !isPost) {
+        std::lock_guard<std::mutex> g(app.mu);
+        res.body = "{\"kind\":" + jsonStr(app.playout.kind) + ",\"url\":" + jsonStr(app.playout.url) + ",\"station\":" + jsonStr(app.playout.station) +
+                   ",\"text\":" + jsonStr(app.playoutText) + ",\"error\":" + jsonStr(app.playoutErr) +
+                   ",\"age\":" + std::to_string(app.playoutAt ? long(std::time(nullptr) - app.playoutAt) : -1L) + "}";
+    } else if (p == "/api/playout") {
+        // Body: kind= (off, azuracast, libretime, icecast, text), url=, station=
+        App::PlayoutSource s;
+        s.load(req.body);
+        std::string err;
+        if (s.kind != "off" && !playout::known(s.kind)) err = "unknown system";
+        else if (s.kind != "off") {
+            if (s.url.compare(0, 7, "http://") != 0 && s.url.compare(0, 8, "https://") != 0) err = "the address must start with http:// or https://";
+            else if (s.url.size() > 300 || s.station.size() > 100) err = "the address is too long";
+            else if (s.kind == "azuracast" && s.station.empty()) err = "give the station's short name (it is in the address of the station's public page)";
+            for (unsigned char c : s.url + s.station) if (c <= 0x20 || c == 0x7F) err = "the address and the station name cannot contain spaces";
+        }
+        if (!err.empty()) { res.status = 400; res.body = "{\"ok\":false,\"error\":" + jsonStr(err) + "}"; }
+        else {
+            std::lock_guard<std::mutex> g(app.mu);
+            if (s.kind != app.playout.kind || s.url != app.playout.url || s.station != app.playout.station) {
+                app.events.add(0, s.kind == "off" ? "Now playing is no longer read from the playout system" : "Now playing is now read from " + playout::address(s.kind, s.url, s.station));
+                app.playout = s;
+                app.playoutText.clear(); app.playoutErr.clear(); app.playoutAt = 0;
+                writeFileAtomic(app.dataDir + "/playout.txt", s.dump());
+            }
+            res.body = "{\"ok\":true}";
+        }
     } else if (p == "/api/schedule" && !isPost) {
         std::lock_guard<std::mutex> g(app.mu);
         res.body = app.schedJson();
@@ -2261,6 +2311,7 @@ int main(int argc, char** argv) {
     std::string saved;
     if (readFile(app.dataDir + "/state.txt", saved)) loadText(app.base, saved);
     app.loadPresetMark();
+    { std::string text; if (readFile(app.dataDir + "/playout.txt", text)) { app.playout.load(text); if (app.playout.kind != "off" && !playout::known(app.playout.kind)) app.playout = App::PlayoutSource(); } }
     { std::string text; if (readFile(app.dataDir + "/schedule.txt", text)) app.schedLoad(text); }
     {
         std::string text;
@@ -2544,6 +2595,91 @@ int main(int argc, char** argv) {
                 app.events.add(1, "Audio dropouts: " + std::to_string(xruns - xrunsAtNote) + " since the last note", station);
                 xrunsAtNote = xruns;
                 lastNote = std::chrono::steady_clock::now();
+            }
+        }
+    }).detach();
+
+
+    // Now playing read from the playout system's own web interface (AzuraCast,
+    // LibreTime, an Icecast server, or a line of text at an address), every ten
+    // seconds.  curl fetches it: macOS, Windows 10 and later and nearly every
+    // Linux have it, and it brings https with it.
+    std::thread([&app] {
+        App::PlayoutSource cur;
+        std::string applied;                 // the text this reader last put on air
+        bool haveApplied = false;
+        int fails = 0;
+        auto last = std::chrono::steady_clock::now() - std::chrono::seconds(60);
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            App::PlayoutSource want;
+            { std::lock_guard<std::mutex> g(app.mu); want = app.playout; }
+            bool changed = want.kind != cur.kind || want.url != cur.url || want.station != cur.station;
+            if (changed) {
+                cur = want;
+                fails = 0;
+                if (haveApplied) {           // the old source's text does not stay on air under a new one
+                    std::lock_guard<std::mutex> sg(app.sessMu);
+                    std::lock_guard<std::mutex> g(app.mu);
+                    if (app.nowPlaying == applied) { app.nowPlaying.clear(); app.pushAndSave(); }
+                    haveApplied = false;
+                }
+            }
+            if (!playout::known(cur.kind) || cur.url.empty()) continue;
+            auto now = std::chrono::steady_clock::now();
+            if (!changed && now - last < std::chrono::seconds(10)) continue;
+            last = now;
+            std::string body, text, err;
+            {
+                PipedChild c;
+                if (!c.start({"curl", "-s", "-L", "--max-redirs", "3", "-m", "8", "--max-filesize", "2000000", "--proto", "=http,https", "-A", "AirProc", "-w", "\n%{http_code}", "--", playout::address(cur.kind, cur.url, cur.station)}, PipedChild::kRead))
+                    err = "the curl program could not be started";
+                else {
+                    char buf[8192];
+                    for (;;) {
+                        long got = c.read(buf, sizeof buf, 10000);
+                        if (got <= 0) break;
+                        if (body.size() < 2000000) body.append(buf, size_t(got));
+                    }
+                    int code = c.wait(2000);
+                    // curl was asked to end the answer with a line holding the HTTP status
+                    int status = 0;
+                    size_t nl = body.rfind('\n');
+                    if (nl != std::string::npos) { status = std::atoi(body.c_str() + nl + 1); body.resize(nl); }
+                    if (code == 0 && status >= 400) {
+                        std::string t2, e2;
+                        if (!playout::read(cur.kind, body, cur.station, t2, e2) && (e2.find("says:") != std::string::npos || e2.find("refused") != std::string::npos)) err = e2;   // the system's own explanation
+                        else err = "the server answered " + std::to_string(status) + (status == 404 ? " (not found): check the address" + std::string(cur.kind == "azuracast" ? " and the station's short name" : "") : status == 401 || status == 403 ? " (not allowed)" : "");
+                    }
+                    else if (code == 6) err = "the server's name was not found";
+                    else if (code == 7) err = "could not connect to the server";
+                    else if (code == 28) err = "the server did not answer in time";
+                    else if (code == 35 || code == 60) err = "the server's https certificate was not accepted";
+                    else if (code != 0) err = "the address could not be fetched (curl error " + std::to_string(code) + ")";
+                }
+            }
+            bool ok = err.empty() && playout::read(cur.kind, body, cur.station, text, err);
+            std::lock_guard<std::mutex> sg(app.sessMu);
+            std::lock_guard<std::mutex> g(app.mu);
+            if (app.playout.kind != cur.kind || app.playout.url != cur.url || app.playout.station != cur.station) continue;   // changed while fetching
+            app.playoutAt = std::time(nullptr);
+            if (ok) {
+                if (fails >= 3) app.events.add(0, "Now playing is being read from the playout system again");
+                fails = 0;
+                app.playoutErr.clear();
+                app.playoutText = text;
+                if (!haveApplied || text != applied) {
+                    applied = text;
+                    haveApplied = true;
+                    if (app.nowPlaying != text) { app.nowPlaying = text; app.pushAndSave(); }
+                }
+            } else {
+                app.playoutErr = err;
+                if (++fails == 3) app.events.add(1, "Now playing could not be read from the playout system: " + err);
+                if (fails == 6 && haveApplied) {                       // a minute without an answer: a title that may be long over comes off air
+                    if (app.nowPlaying == applied && !applied.empty()) { app.nowPlaying.clear(); app.pushAndSave(); }
+                    haveApplied = false;
+                }
             }
         }
     }).detach();
