@@ -4,6 +4,11 @@
 #include <cstdlib>
 #include <sstream>
 
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_IX86)
+#include <immintrin.h>
+#define AIRPROC_MIC_X86 1
+#endif
+
 namespace airproc {
 
 // ---------------------------------------------------------------------------
@@ -170,6 +175,13 @@ void MicBank::update(const MicBankParams& p) {
 }
 
 void MicBank::process(const float* const* in, size_t n, std::vector<float>* out, std::vector<float>& mix) {
+#ifdef AIRPROC_MIC_X86
+    // As in Processor::process: filters and envelopes fade through denormal
+    // numbers, which x86 processors handle many times slower.
+    const unsigned int mxcsr = _mm_getcsr();
+    _mm_setcsr(mxcsr | 0x8040);
+    struct Restore { unsigned int v; ~Restore() { _mm_setcsr(v); } } restore{mxcsr};
+#endif
     const double fs = 48000.0;
     for (int i = 0; i < kMics; ++i) {
         out[i].assign(n, 0.0f);

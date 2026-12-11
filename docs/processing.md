@@ -157,6 +157,12 @@ or `?text=…` (empty clears it), or by writing it to a file named with
 `--nowplaying-file`. It replaces the radiotext and is sent to Icecast
 servers.
 
+RDS text goes out in plain letters: accents are taken off ("Beyoncé" is sent
+as "Beyonce"), typographic quotes and dashes become the plain ones, and a
+character with no plain form becomes "?". RDS has its own character table
+and receivers differ in how much of it they show, so this is what reads
+correctly everywhere. Icecast gets the text as it was sent, accents and all.
+
 Also on the Station tab, saved with the station and not with presets:
 
 - **Alternative frequencies** (`rds.af`): up to 25, in MHz, sent by method A.

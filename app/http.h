@@ -30,6 +30,7 @@ inline void closeSock(sock_t s) { ::close(s); }
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -155,13 +156,25 @@ private:
             socklen_t fl = sizeof from;
             sock_t c = ::accept(fd, reinterpret_cast<sockaddr*>(&from), &fl);
             if (c == kBadSock) { if (*open) std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }
-            if (active_ >= 64) { closeSock(c); continue; }     // cap concurrent connections
+            if (active_ >= kMaxConnections) { closeSock(c); continue; }     // cap concurrent connections
             char name[INET_ADDRSTRLEN] = "";
             ::inet_ntop(AF_INET, &from.sin_addr, name, sizeof name);
             std::string peer = name;
             bool local = (ntohl(from.sin_addr.s_addr) >> 24) == 127;
+            // One address elsewhere cannot take every place: this computer's own browser and proxy always get in.
+            if (!local) {
+                std::lock_guard<std::mutex> g(peerMu_);
+                int& n = perPeer_[peer];
+                if (n >= kMaxPerPeer) { closeSock(c); continue; }
+                ++n;
+            }
             ++active_;
-            std::thread([this, c, peer, local] { serve(c, peer, local); closeSock(c); --active_; }).detach();
+            std::thread([this, c, peer, local] {
+                serve(c, peer, local);
+                closeSock(c);
+                --active_;
+                if (!local) { std::lock_guard<std::mutex> g(peerMu_); auto it = perPeer_.find(peer); if (it != perPeer_.end() && --it->second <= 0) perPeer_.erase(it); }
+            }).detach();
         }
     }
 
@@ -181,16 +194,25 @@ private:
         timeval tv{30, 0};
 #endif
         ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);
+        ::setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&tv), sizeof tv);       // a reader that stops reading does not keep the place for ever
+        using clock = std::chrono::steady_clock;
         int one = 1;
         ::setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
         std::string buf;
         char tmp[8192];
         for (;;) {
             size_t headEnd;
+            // A request is given a fixed time as a whole, not 30 s for every byte:
+            // 20 s for its headers from the first byte, then the body at no less than 16 kB/s.
+            clock::time_point began{};
+            bool started = !buf.empty();
+            if (started) began = clock::now();
             while ((headEnd = buf.find("\r\n\r\n")) == std::string::npos) {
                 if (buf.size() > 16384) return;
+                if (started && clock::now() - began > std::chrono::seconds(20)) return;
                 io_t r = ::recv(c, tmp, int(sizeof tmp), 0);
                 if (r <= 0) return;
+                if (!started) { started = true; began = clock::now(); }
                 buf.append(tmp, size_t(r));
             }
             HttpRequest req;
@@ -227,7 +249,9 @@ private:
             if (len > limit) return;
             buf.erase(0, headEnd + 4);
             if (len > buf.size()) buf.reserve(len);
+            const clock::time_point bodyBy = clock::now() + std::chrono::seconds(30 + long(len / 16000));
             while (buf.size() < len) {
+                if (clock::now() > bodyBy) return;
                 io_t r = ::recv(c, tmp, int(sizeof tmp), 0);
                 if (r <= 0) return;
                 buf.append(tmp, size_t(r));
@@ -249,6 +273,9 @@ private:
 
     sock_t fd_ = kBadSock;
     std::shared_ptr<std::atomic<bool>> open_;
+    static constexpr int kMaxConnections = 128, kMaxPerPeer = 24;
     std::atomic<int> active_{0};
+    std::mutex peerMu_;
+    std::map<std::string, int> perPeer_;                 // connections open now, by address (not this computer's)
     Handler handler_;
 };

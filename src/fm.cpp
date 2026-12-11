@@ -1,3 +1,4 @@
+#include "airproc/rdstext.h"
 #include "airproc/fm.h"
 #include <cstdlib>
 #include <cctype>
@@ -32,11 +33,13 @@ RdsEncoder::RdsEncoder() {
     std::memset(rt_, ' ', sizeof rt_);
 }
 
-void RdsEncoder::setPs(const std::string& ps) {
+void RdsEncoder::setPs(const std::string& utf8) {
+    const std::string ps = rdsText(utf8);
     for (int i = 0; i < 8; ++i) ps_[i] = i < int(ps.size()) ? ps[i] : ' ';
 }
 
-void RdsEncoder::setRt(const std::string& rt) {
+void RdsEncoder::setRt(const std::string& utf8) {
+    const std::string rt = rdsText(utf8);
     char next[64];
     for (int i = 0; i < 64; ++i) next[i] = i < int(rt.size()) ? rt[i] : ' ';
     bool had = haveRt_;

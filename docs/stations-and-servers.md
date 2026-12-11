@@ -89,8 +89,14 @@ The same can be done with `POST /api/cluster`; see the [API](api.md#stations-and
 ### Security
 
 Requests between servers are signed with the group key (HMAC-SHA256 over the
-time, a one-off number, the method, the path and the body), so no password
-crosses the network and a recorded request cannot be sent again. The
+time, a one-off number, the method, the path, the body and the name of the
+server it is for), so no password crosses the network and a recorded request
+cannot be sent again, to the same server or to another one of the group.
+Answers are signed too, so something else answering at a server's address
+cannot pass for it. All servers of a group must run a version with this
+(anything after 0.1.0's test builds): an older one is shown as "does not
+prove it holds the group key" until it is updated. Give each server its own
+name. The
 settings copies are encrypted with a key derived from the group key, because
 they hold Icecast passwords. The page itself is still plain http. Whoever has
 the group key can change anything on every server: treat it like the

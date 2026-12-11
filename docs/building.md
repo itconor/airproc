@@ -78,3 +78,11 @@ See [docker.md](docker.md).
 - `strings airproc | grep -i -e /home -e /Users` finds nothing.
 - The program starts with `--audio-backend null`, the page loads and a web
   stream plays through to the meters.
+
+## Building without CMake
+
+One file is special. `src/finite.cpp` holds the tests for values that are
+not numbers, and must be compiled **without** `-ffast-math` (or `/fp:fast`):
+fast maths removes exactly those tests. The CMake file does this; a build
+script of your own has to compile that one file with ordinary flags. It
+refuses to compile otherwise.

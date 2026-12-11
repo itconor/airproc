@@ -1,3 +1,4 @@
+#include "airproc/rdstext.h"
 #include "airproc/finite.h"
 #include "airproc/params.h"
 #include <cstdio>
@@ -156,8 +157,8 @@ const std::vector<ParamDef>& paramDefs() {
 }
 
 bool setParam(Params& p, const std::string& key, const std::string& value) {
-    if (key == "rds.ps") { p.rdsPs = value.substr(0, 8); return true; }
-    if (key == "rds.rt") { p.rdsRt = value.substr(0, 64); return true; }
+    if (key == "rds.ps") { p.rdsPs = rdsText(value).substr(0, 8); return true; }        // as it goes on air: see rdstext.h
+    if (key == "rds.rt") { p.rdsRt = rdsText(value).substr(0, 64); return true; }
     if (key == "rds.pi") { p.rdsPi = uint16_t(std::strtoul(value.c_str(), nullptr, 16)); return true; }
     {
         StationParams& st = p.station;

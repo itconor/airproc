@@ -3,6 +3,7 @@
 #include "airproc/uecp.h"
 #include "airproc/playout.h"
 #include "airproc/finite.h"
+#include "airproc/rdstext.h"
 #include "airproc/winquote.h"
 #include <cstring>
 #include "airproc/params.h"
@@ -1060,6 +1061,19 @@ int main() {
               winQuote("plain") == "\"plain\"" && winQuote("C:\\AirProc\\web\\") == "\"C:\\AirProc\\web\\\\\"" && winQuote("{\"text\":\"a\"}") == "\"{\\\"text\\\":\\\"a\\\"}\"" &&
               winQuote("a\\\"b") == "\"a\\\\\\\"b\"" && winQuote("") == "\"\"" && winQuote("two words\\x") == "\"two words\\x\"", "%.0f", 0.0);
         check("playout: an address is logged without its password or key", playout::forLog("https://user:secret@radio.example.org/api/x?key=abc") == "https://radio.example.org/api/x?\xE2\x80\xA6" && playout::forLog("http://h:8000/status-json.xsl") == "http://h:8000/status-json.xsl", "%.0f", 0.0);
+    }
+
+    {   // RDS text from UTF-8
+        check("rds text: accents come off, nothing else changes",
+              rdsText("Beyonc\xC3\xA9 - D\xC3\xA9j\xC3\xA0 Vu") == "Beyonce - Deja Vu" && rdsText("K\xC3\xB6ln Stra\xC3\x9F" "e") == "Koln Strasse" && rdsText("plain ASCII ~ ok") == "plain ASCII ~ ok" &&
+              rdsText("\xC5\x81\xC3\xB3\x64\xC5\xBA \xC4\x8C\x65sk\xC3\xBD \xC5\x92uvre") == "Lodz Cesky OEuvre", "%.0f", 0.0);
+        check("rds text: typographic marks, unknown characters and broken text",
+              rdsText("\xE2\x80\x9CHi\xE2\x80\x9D \xE2\x80\x93 it\xE2\x80\x99s\xE2\x80\xA6") == "\"Hi\" - it's..." && rdsText("\xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x8E\xB5") == "?? ?" &&
+              rdsText("abc\xC3") == "abc" && rdsText("a\xA9" "b\x01" "c") == "abc" && rdsText("") == "", "%.0f", 0.0);
+        Params p;
+        setParam(p, "rds.ps", "Caf\xC3\xA9 FM!");
+        setParam(p, "rds.rt", std::string(70, 'x'));
+        check("rds text: PS and radiotext are kept as they go on air", p.rdsPs == "Cafe FM!" && p.rdsRt.size() == 64, "%.0f", double(p.rdsPs.size()));
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

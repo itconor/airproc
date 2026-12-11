@@ -542,8 +542,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   }
   var GROUP = null;
   function drawStations() {
-    Promise.all([plainGet('/api/stations'), plainGet('/api/cluster').catch(function () { return {}; })]).then(function (both) {
-      var d = both[0], cl = both[1] || {}, peers = cl.peers || [];
+    Promise.all([plainGet('/api/stations'), plainGet('/api/cluster').catch(function () { return null; })]).then(function (both) {
+      // One missed answer about the group is not "there is no group": keep the last one known.
+      // Without it, somebody looking at another server's station would be thrown back to station 1.
+      if (!both[1] && !GROUP && SERVER >= 0) return;
+      var d = both[0], cl = both[1] || GROUP || {}, peers = cl.peers || [];
       GROUP = cl;
       var sel = $('stationSel'); if (!sel || !d.stations) return;
       if (d.child) { sel.style.display = 'none'; return; }
@@ -558,8 +561,11 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         var here = d.stations.filter(function (x) { return x.from === mine.name && x.name === cur.name; })[0];
         if (here) { pickStation(here.id); return; }
       }
-      sel.textContent = '';
-      servers.forEach(function (sv) {
+      // The list is only rebuilt when it has changed, and never while it is open: a rebuild closes it under the pointer.
+      var sig = JSON.stringify(servers.map(function (sv) { return [sv.idx, sv.name, sv.alive, sv.stations.map(function (x) { return [x.id, x.name, x.from || '', !!x.running]; })]; }));
+      var redrawSel = sig !== sel.dataset.sig && document.activeElement !== sel;
+      if (redrawSel) { sel.dataset.sig = sig; sel.textContent = ''; }
+      if (redrawSel) servers.forEach(function (sv) {
         var into = sel;
         if (servers.length > 1) { into = document.createElement('optgroup'); into.label = sv.name + (sv.alive ? '' : ' (not answering)'); sel.appendChild(into); }
         sv.stations.forEach(function (x) {
@@ -567,8 +573,10 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
           o.value = sv.idx + ':' + x.id; o.disabled = !sv.alive && sv.idx !== SERVER; into.appendChild(o);
         });
       });
-      var add = el('option', null, servers.length > 1 ? 'Add or change stations and servers…' : 'Add or change stations…'); add.value = 'edit'; sel.appendChild(add);
-      sel.value = SERVER + ':' + STATION;
+      if (redrawSel) {
+        var add = el('option', null, servers.length > 1 ? 'Add or change stations and servers…' : 'Add or change stations…'); add.value = 'edit'; sel.appendChild(add);
+        sel.value = SERVER + ':' + STATION;
+      }
       sel.onchange = function () {
         if (sel.value === 'edit') { sel.value = SERVER + ':' + STATION; goTab('Station'); return; }
         var v = sel.value.split(':'); pickStation(parseInt(v[1], 10), parseInt(v[0], 10));
@@ -2156,15 +2164,19 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     if (d.netInterface && !seen[d.netInterface]) o.push([d.netInterface, d.netInterface + ' (not on this computer now)']);
     return o;
   }
+  var applying = false;
   function applySetup() {
+    if (applying || !SU) return;                                   // a second press while the first is on its way
+    applying = true;
     var body = SU.inputs.map(function (x) { return 'input=' + x; }).concat(SU.outputs.map(function (x) { return 'output=' + x; }))
       .concat(['routeFm=' + SU.route.fm, 'routeDab=' + SU.route.dab, 'routeStream=' + SU.route.stream, 'backup=' + SU.backup, 'netInterface=' + SU.netInterface,
                'netTtl=' + SU.netTtl, 'netBuffer=' + (SU.netBuffer || 150), 'ptp=' + (SU.ptp ? 1 : 0), 'ptpDomain=' + SU.ptpDomain]).join('\n') + '\n';
     post('/api/io', body).then(function (r) {
+      applying = false;
       if (!r.ok) { suMsg = 'Not applied: ' + r.error; drawBar(); return; }
       editing = false; form = null; SU = null; suMsg = 'Applied. Inputs and outputs are restarting.'; drawForm(); drawBar();
       setTimeout(function () { suMsg = ''; loadSetup(); }, 2500);
-    }).catch(function () { suMsg = 'Could not reach the processor.'; drawBar(); });
+    }).catch(function () { applying = false; suMsg = 'Could not reach the processor.'; drawBar(); });
   }
 
   // What to draw: from the running processor, or from the draft while editing.

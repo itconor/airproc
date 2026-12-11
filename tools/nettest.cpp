@@ -1,6 +1,8 @@
 // Network audio test: sends tones as RTP and receives them back on this
 // computer.  Exit code 0 only if every check passes.
 #include "net_audio.h"
+#include "cluster.h"
+#include "ring.h"
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -252,6 +254,45 @@ int main(int argc, char** argv) {
     loopback("Livewire channel, 5 ms packets", "livewire:32171", "livewire:32171", iface);
     ptpTests();
     driftTest();
+    {   // requests between the servers of a group
+        const std::string key = "0123456789abcdef0123456789abcdef";
+        auto make = [&](const std::string& path, const std::string& body, const std::string& to, bool named) {
+            std::vector<std::pair<std::string, std::string>> h;
+            cluster::signHeaders(key, "POST", path, body, h, to, named);
+            HttpRequest rq;
+            rq.method = "POST"; rq.path = path; rq.body = body;
+            for (auto& kv : h) { std::string k = kv.first; for (char& c : k) c = char(std::tolower(static_cast<unsigned char>(c))); rq.headers[k] = kv.second; }
+            return rq;
+        };
+        cluster::Verifier a, b, c2;
+        HttpRequest forA = make("/c/api/set", "tone=1", "Studio A", true);
+        std::string first = a.check(key, forA, "Studio A", false), again = a.check(key, forA, "Studio A", false), other = b.check(key, forA, "Studio B", false);
+        check("group: a signed request is taken once, by the server it names", first.empty() && again == "sent twice" && other == "the request is for another server", first + " / " + again + " / " + other);
+        HttpRequest moved = forA;
+        moved.headers["x-airproc-to"] = "=Studio B";
+        check("group: changing the destination breaks the signature", c2.check(key, moved, "Studio B", false) == "wrong key", "");
+        HttpRequest bare = make("/c/api/set", "tone=1", "", false), hello = make("/c/cluster/hello", "", "", false);
+        cluster::Verifier d;
+        check("group: only the hello may come without a destination", !d.check(key, bare, "Studio A", false).empty() && d.check(key, hello, "Studio A", true).empty(), "");
+        std::string proof = cluster::replyProof(key, "aabbccddeeff001122334455", "{\"ok\":true}");
+        check("group: an answer's proof fits one key, one request and one body",
+              proof.size() == 64 && proof != cluster::replyProof(key, "aabbccddeeff001122334456", "{\"ok\":true}") && proof != cluster::replyProof(key, "aabbccddeeff001122334455", "{\"ok\":true }") &&
+              proof != cluster::replyProof(key + "x", "aabbccddeeff001122334455", "{\"ok\":true}"), "");
+    }
+    {   // the sample ring
+        SampleRing r(10);
+        std::vector<float> in(6), out(6);
+        bool good = true;
+        float next = 0, want = 0;
+        for (int round = 0; round < 1000 && good; ++round) {
+            for (float& v : in) v = next++;
+            if (!r.write(in.data(), 6)) good = false;
+            if (r.avail() != 6 || !r.read(out.data(), 6)) good = false;
+            for (float v : out) if (v != want++) good = false;
+        }
+        std::vector<float> big(11);
+        check("ring: keeps its order round the end, refuses what does not fit", good && !r.write(big.data(), 11) && r.write(big.data(), 10) && !r.write(big.data(), 1) && r.avail() == 10, "");
+    }
     std::printf("\n%s\n", failures ? "NETWORK TEST FAILED" : "all checks passed");
     return failures ? 1 : 0;
 }

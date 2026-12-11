@@ -27,7 +27,7 @@ namespace cluster {
 
 struct Reply {
     int status = 0;
-    std::string type, disposition, body;
+    std::string type, disposition, body, proof;      // proof: the X-AirProc-Reply header, see replyProof()
 };
 
 // "host:port" -> parts.  The port defaults to 8740.
@@ -136,19 +136,32 @@ inline bool call(const std::string& host, int port, const std::string& method, c
     };
     out.type = field("content-type");
     out.disposition = field("content-disposition");
+    out.proof = field("x-airproc-reply");
     out.body = in.substr(headEnd + 4);
     return true;
 }
 
 // ---- signing ----
-inline std::string signature(const std::string& key, const std::string& time, const std::string& once, const std::string& method, const std::string& target, const std::string& body) {
-    return auth::hex(auth::hmac(key, time + "\n" + once + "\n" + method + "\n" + target + "\n" + auth::hex(auth::sha256(body))));
+// `to` names the server the request is meant for ("=" + its name).  It is
+// part of what is signed, so a request overheard on the network cannot be
+// sent again to a different server of the group, which would not have seen
+// its one-off number.  Only the hello, which changes nothing, goes without.
+inline std::string signature(const std::string& key, const std::string& time, const std::string& once, const std::string& method, const std::string& target, const std::string& body, const std::string& to = std::string()) {
+    return auth::hex(auth::hmac(key, time + "\n" + once + "\n" + method + "\n" + target + "\n" + auth::hex(auth::sha256(body)) + (to.empty() ? "" : "\n" + to)));
 }
-inline void signHeaders(const std::string& key, const std::string& method, const std::string& target, const std::string& body, std::vector<std::pair<std::string, std::string>>& headers) {
-    std::string time = std::to_string(static_cast<long long>(std::time(nullptr))), once = auth::hex(auth::randomBytes(12));
+// Returns the one-off number, which the answer's proof is checked against.
+inline std::string signHeaders(const std::string& key, const std::string& method, const std::string& target, const std::string& body, std::vector<std::pair<std::string, std::string>>& headers, const std::string& toName = std::string(), bool named = false) {
+    std::string time = std::to_string(static_cast<long long>(std::time(nullptr))), once = auth::hex(auth::randomBytes(12)), to = named ? "=" + toName : std::string();
     headers.push_back({"X-AirProc-Time", time});
     headers.push_back({"X-AirProc-Once", once});
-    headers.push_back({"X-AirProc-Sign", signature(key, time, once, method, target, body)});
+    if (named) headers.push_back({"X-AirProc-To", to});
+    headers.push_back({"X-AirProc-Sign", signature(key, time, once, method, target, body, to)});
+    return once;
+}
+// What a server puts on its answer to a signed request: only a holder of the
+// group key can make it, and it fits this one request and this one answer.
+inline std::string replyProof(const std::string& key, const std::string& once, const std::string& body) {
+    return auth::hex(auth::hmac(key, "reply\n" + once + "\n" + auth::hex(auth::sha256(body))));
 }
 
 // Checks signed requests.  Each one-off number is accepted once.
@@ -156,14 +169,16 @@ class Verifier {
 public:
     static constexpr int kWindow = 30;       // seconds the two clocks may differ
     // "" when good; otherwise why not.
-    std::string check(const std::string& key, const HttpRequest& rq) {
+    // `me` is this server's name; `open` = a request that may come without a named destination (the hello).
+    std::string check(const std::string& key, const HttpRequest& rq, const std::string& me = std::string(), bool open = true) {
         if (key.empty()) return "this server is not in a group";
-        std::string time = rq.header("x-airproc-time"), once = rq.header("x-airproc-once"), sign = rq.header("x-airproc-sign");
+        std::string time = rq.header("x-airproc-time"), once = rq.header("x-airproc-once"), sign = rq.header("x-airproc-sign"), to = rq.header("x-airproc-to");
         if (time.empty() || once.size() != 24 || sign.empty()) return "not signed";
         long long t = std::atoll(time.c_str()), now = static_cast<long long>(std::time(nullptr));
         std::string target = rq.path + (rq.query.empty() ? "" : "?" + rq.query);
-        if (!auth::sameBytes(sign, signature(key, time, once, rq.method, target, rq.body))) return "wrong key";
+        if (!auth::sameBytes(sign, signature(key, time, once, rq.method, target, rq.body, to))) return "wrong key";
         if (t < now - kWindow || t > now + kWindow) return "clock " + std::to_string(t - now);
+        if (to.empty() ? !open : to != "=" + me) return to.empty() ? "the request does not say which server it is for (update the other server)" : "the request is for another server";
         std::lock_guard<std::mutex> g(mu_);
         for (auto it = seen_.begin(); it != seen_.end(); ) { if (it->second < now - 2 * kWindow) it = seen_.erase(it); else ++it; }
         if (seen_.count(once)) return "sent twice";

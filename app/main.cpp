@@ -299,7 +299,25 @@ struct App {
     Router::Settings routing;
 
     // ---- more stations: each one is another copy of this program with a settings folder of its own ----
-    struct Station { int id = 0; std::string name; std::unique_ptr<PipedChild> proc; int starts = 0; };
+    // A copy that keeps stopping is started again after 3 s, then 6, 12 ... up to once a minute, with one event for the whole episode.
+    struct Retry {
+        std::chrono::steady_clock::time_point next{}, started{};
+        int wait = 3;
+        bool told = false, toldSlow = false;
+        // 0 = leave it, 1 = start it, 2 = start it and say so, 3 = start it and say it keeps stopping
+        int due(bool alive, std::chrono::steady_clock::time_point now) {
+            if (alive) { if (told && now - started > std::chrono::seconds(90)) { told = toldSlow = false; wait = 3; } return 0; }
+            if (now < next) return 0;
+            int say = !told ? 2 : (wait >= 60 && !toldSlow ? 3 : 1);
+            if (say == 3) toldSlow = true;
+            told = true;
+            started = now;
+            next = now + std::chrono::seconds(wait);
+            wait = wait * 2 > 60 ? 60 : wait * 2;
+            return say;
+        }
+    };
+    struct Station { int id = 0; std::string name; std::unique_ptr<PipedChild> proc; int starts = 0; Retry retry; };
     std::mutex stMu;
     std::vector<Station> stations;       // station 1 is this program and is not in the list
     std::string firstName = "Station 1", selfPath;
@@ -361,7 +379,7 @@ struct App {
         std::map<int, bool> toldNoCopy;
     };
     // A station of another server that is running here while that server is away.
-    struct Guest { int slot = 0, homeId = 0, starts = 0; std::string homeAddr, homeName, name, dir; std::unique_ptr<PipedChild> proc; };
+    struct Guest { int slot = 0, homeId = 0, starts = 0; std::string homeAddr, homeName, name, dir; std::unique_ptr<PipedChild> proc; Retry retry; };
     std::mutex clMu;                                     // take it before stMu, never after
     std::mutex clMuTold;                                 // guards Peer::toldNoCopy, which is touched with stMu held
     std::string clName, clKey, clWitness, clProblem;
@@ -951,12 +969,12 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
 // Sends a request on to another copy of the program and hands back its
 // answer: a station's copy on this computer, or (signed with the group key)
 // another server.
-static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, const std::string& path, HttpResponse& rs, const std::string& key = std::string()) {
+static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, const std::string& path, HttpResponse& rs, const std::string& key = std::string(), const std::string& toName = std::string()) {
     std::string target = path + (rq.query.empty() ? "" : "?" + rq.query);
     std::vector<std::pair<std::string, std::string>> h;
     if (rq.headers.count("x-airproc")) h.push_back({"X-AirProc", "1"});
     if (rq.headers.count("content-type")) h.push_back({"Content-Type", rq.header("content-type")});
-    if (!key.empty()) cluster::signHeaders(key, rq.method, target, rq.body, h);
+    if (!key.empty()) cluster::signHeaders(key, rq.method, target, rq.body, h, toName, true);
     cluster::Reply r;
     if (!cluster::call(host, port, rq.method, target, h, rq.body, r, 40000)) return false;
     rs.status = r.status;
@@ -1000,7 +1018,7 @@ static bool handleStations(App& app, const HttpRequest& req, HttpResponse& res) 
         if (best) {
             HttpRequest fwd = req;
             fwd.query = "name=" + urlEncode(req.param("name"));
-            if (!forwardTo(best->host, best->port, fwd, "/c/api/stations/add", res, key)) { res.status = 200; res.body = "{\"ok\":false,\"error\":" + jsonStr("The server \"" + best->name + "\" did not answer.") + "}"; }
+            if (!forwardTo(best->host, best->port, fwd, "/c/api/stations/add", res, key, best->name)) { res.status = 200; res.body = "{\"ok\":false,\"error\":" + jsonStr("The server \"" + best->name + "\" did not answer.") + "}"; }
             else if (res.body.size() > 1 && res.body.back() == '}') res.body = res.body.substr(0, res.body.size() - 1) + ",\"server\":" + std::to_string(bestIdx) + "}";
             return true;
         }
@@ -1996,14 +2014,15 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
 static void route(App& app, const HttpRequest& rq, HttpResponse& rs, bool peer) {
     const std::string& p = rq.path;
     if (p.compare(0, 3, "/c/") == 0) {
-        std::string key;
-        { std::lock_guard<std::mutex> g(app.clMu); key = app.clKey; }
-        std::string why = peer || app.child ? "not allowed" : app.clVerify.check(key, rq);
+        std::string key, me;
+        { std::lock_guard<std::mutex> g(app.clMu); key = app.clKey; me = App::stationName(app.clName); }
+        std::string why = peer || app.child ? "not allowed" : app.clVerify.check(key, rq, me, p == "/c/cluster/hello");
         if (!why.empty()) { rs.status = 403; rs.body = "{\"ok\":false,\"error\":" + jsonStr(why) + "}"; return; }
         HttpRequest inner = rq;
         inner.path = p.substr(2);
         inner.headers["x-airproc"] = "1";
         route(app, inner, rs, true);
+        rs.headers.push_back({"X-AirProc-Reply", cluster::replyProof(key, rq.header("x-airproc-once"), rs.body)});      // the asker checks that the answer is from a holder of the key
         return;
     }
     size_t cut = 0;
@@ -2028,7 +2047,7 @@ static void route(App& app, const HttpRequest& rq, HttpResponse& rs, bool peer) 
         }
         if (!to || key.empty()) { rs.status = 404; rs.body = "{\"error\":\"no such server\"}"; return; }
         if (rq.body.size() > (4u << 20)) { rs.body = "{\"ok\":false,\"error\":\"A file this large is sent on that server's own page.\"}"; return; }
-        if (!forwardTo(to->host, to->port, rq, "/c" + rest, rs, key)) { rs.status = 503; rs.body = "{\"error\":\"that server is not answering\"}"; }
+        if (!forwardTo(to->host, to->port, rq, "/c" + rest, rs, key, to->name)) { rs.status = 503; rs.body = "{\"error\":\"that server is not answering\"}"; }
         return;
     }
     int id = 0;
@@ -2072,7 +2091,7 @@ static void clusterTick(App& app) {
     for (auto& pr : peers)
         asks.emplace_back([&app, pr, key, failover, now] {
             std::vector<std::pair<std::string, std::string>> h;
-            cluster::signHeaders(key, "GET", "/c/cluster/hello", "", h);
+            const std::string once = cluster::signHeaders(key, "GET", "/c/cluster/hello", "", h);
             cluster::Reply r;
             bool got = cluster::call(pr->host, pr->port, "GET", "/c/cluster/hello", h, "", r, 1500);
             std::string err, name;
@@ -2086,6 +2105,9 @@ static void clusterTick(App& app) {
                 else if (why == "this server is not in a group") err = "It has no group key yet.";
                 else if (r.status == 401 || r.status == 404 || r.body.find("login") != std::string::npos) err = "It answers, but is not AirProc with groups (an older version?).";
                 else err = "It refused: " + (why.empty() ? "HTTP " + std::to_string(r.status) : why);
+            } else if (!auth::sameBytes(r.proof, cluster::replyProof(key, once, r.body))) {
+                // Anything at that address can say "ok": only the group key can sign the answer.
+                err = r.proof.empty() ? "It answers, but does not prove it holds the group key (an older AirProc? Update it)." : "Its answer was not signed with this group's key.";
             } else {
                 name = App::stationName(cluster::jsonField(r.body, "server"));
                 cores = std::max(1, std::atoi(cluster::jsonField(r.body, "cores").c_str()));
@@ -2117,7 +2139,7 @@ static void clusterTick(App& app) {
             for (int id : ids) {
                 std::string target = "/c/cluster/copy?id=" + std::to_string(id), plain;
                 std::vector<std::pair<std::string, std::string>> h2;
-                cluster::signHeaders(key, "GET", target, "", h2);
+                cluster::signHeaders(key, "GET", target, "", h2, name, true);
                 cluster::Reply c;
                 if (!cluster::call(pr->host, pr->port, "GET", target, h2, "", c, 8000) || c.status != 200 || !cluster::unseal(key, c.body, plain)) continue;
                 std::string hash = auth::hex(auth::sha256(plain));
@@ -2469,14 +2491,18 @@ int main(int argc, char** argv) {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(3));
                 std::lock_guard<std::mutex> g(app.stMu);
+                const auto now = std::chrono::steady_clock::now();
                 for (App::Station& st : app.stations)
-                    if (!st.proc || !st.proc->alive()) {
-                        app.events.add(st.starts > 1 ? 2 : 1, "Station \"" + st.name + "\" had stopped and is being started again");
+                    if (int say = st.retry.due(st.proc && st.proc->alive(), now)) {
+                        if (say == 2) app.events.add(st.starts > 1 ? 2 : 1, "Station \"" + st.name + "\" had stopped and is being started again");
+                        if (say == 3) app.events.add(2, "Station \"" + st.name + "\" keeps stopping. It is now tried once a minute; look at its set-up");
                         app.startStation(st);
                     }
                 for (App::Guest& gs : app.guests)
-                    if (!gs.proc || !gs.proc->alive()) {
-                        if (gs.starts++ == 1) app.events.add(2, "Station \"" + gs.name + "\" (here while its server is away) had stopped and is being started again");
+                    if (int say = gs.retry.due(gs.proc && gs.proc->alive(), now)) {
+                        ++gs.starts;
+                        if (say == 2) app.events.add(2, "Station \"" + gs.name + "\" (here while its server is away) had stopped and is being started again");
+                        if (say == 3) app.events.add(2, "Station \"" + gs.name + "\" (here while its server is away) keeps stopping. It is now tried once a minute");
                         app.startCopy(gs.proc, app.guestPort(gs.slot), gs.dir);
                     }
             }

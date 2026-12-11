@@ -36,8 +36,9 @@ public:
         }
         std::string cmd;
         for (const std::string& a : argv) { if (!cmd.empty()) cmd += ' '; cmd += airproc::winQuote(a); }
-        STARTUPINFOA si{};
-        si.cb = sizeof si;
+        STARTUPINFOEXA sx{};
+        STARTUPINFOA& si = sx.StartupInfo;
+        si.cb = sizeof sx;
         si.dwFlags = STARTF_USESTDHANDLES;
         si.hStdInput = childIn ? childIn : nul;
         si.hStdOutput = childOut ? childOut : (mode == kNeither ? nul : GetStdHandle(STD_OUTPUT_HANDLE));
@@ -45,7 +46,42 @@ public:
         PROCESS_INFORMATION pi{};
         std::vector<char> line(cmd.begin(), cmd.end());
         line.push_back(0);
-        BOOL ok = CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        // Without a list the helper would be handed every inheritable handle
+        // this program has open at that moment: sockets, other helpers' pipes
+        // (which then never close) and files.  So it is given exactly its
+        // three standard handles.  Each may be in the list once, and must be
+        // inheritable.
+        std::vector<HANDLE> pass;
+        for (HANDLE h : {si.hStdInput, si.hStdOutput, si.hStdError}) {
+            if (!h || h == INVALID_HANDLE_VALUE) continue;
+            bool have = false;
+            for (HANDLE x : pass) if (x == h) have = true;
+            DWORD flags = 0;
+            if (!have && GetHandleInformation(h, &flags) && (flags & HANDLE_FLAG_INHERIT)) pass.push_back(h);
+        }
+        std::vector<char> attrMem;
+        LPPROC_THREAD_ATTRIBUTE_LIST attrs = nullptr;
+        SIZE_T need = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &need);
+        if (need && !pass.empty()) {
+            attrMem.resize(need);
+            attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrMem.data());
+            if (!InitializeProcThreadAttributeList(attrs, 1, 0, &need)) attrs = nullptr;
+            else if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, pass.data(), pass.size() * sizeof(HANDLE), nullptr, nullptr)) { DeleteProcThreadAttributeList(attrs); attrs = nullptr; }
+        }
+        BOOL ok = FALSE;
+        if (attrs) {
+            sx.lpAttributeList = attrs;
+            ok = CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si, &pi);
+            DeleteProcThreadAttributeList(attrs);
+        }
+        if (!ok) {                                                 // the list could not be made (or was refused): start it the plain way
+            sx.lpAttributeList = nullptr;
+            si.cb = sizeof si;
+            line.assign(cmd.begin(), cmd.end());
+            line.push_back(0);
+            ok = CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        }
         if (childIn) CloseHandle(childIn);
         if (childOut) CloseHandle(childOut);
         if (nul && nul != INVALID_HANDLE_VALUE) CloseHandle(nul);

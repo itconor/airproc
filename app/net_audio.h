@@ -505,6 +505,8 @@ public:
                       "a=rtpmap:96 L24/%u/%u\r\na=ptime:%g\r\na=recvonly\r\n",
                       ssrc_, sdpVersion_.load(), origin_.c_str(), sourceName_.c_str(), spec_.ip.c_str(), spec_.multicast() ? ("/" + std::to_string(ttl_)).c_str() : "",
                       spec_.port, rate_, ch_, 1000.0 * pktFrames_ / rate_);
+        if (n < 0) n = 0;
+        if (n >= int(sizeof b)) n = int(sizeof b) - 1;       // snprintf reports what it wanted to write, not what fitted
         std::string s(b, size_t(n));
         if (locked_.load() && ptp_) {
             // The timestamps are the grandmaster's time in samples, with no offset.
