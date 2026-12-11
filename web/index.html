@@ -18,10 +18,14 @@ button, input, select { font: inherit; color: inherit; }
 header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 1px solid var(--bor); background: var(--sur); flex-wrap: wrap; }
 .logo { height: 30px; filter: brightness(0) invert(1); }
 .product { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
-.status { color: var(--mu); font-size: 12.5px; display: flex; gap: 14px; align-items: center; }
+/* The status text changes all the time (CPU, what is on air).  It takes the room that is left and is cut short when
+   there is not enough, so that its changing width can never push "Listen to" onto a second line and back. */
+.status { color: var(--mu); font-size: 12.5px; display: flex; gap: 14px; align-items: center; flex: 1 1 160px; min-width: 160px; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.status > span { flex: none; }
+.status > #input { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--al); display: inline-block; margin-right: 6px; }
 .dot.on { background: var(--ok); }
-.listen { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.listen { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; white-space: nowrap; }
 .seg { display: inline-flex; border: 1px solid var(--bor); border-radius: 8px; overflow: hidden; }
 .seg button { background: transparent; border: 0; padding: 6px 12px; cursor: pointer; color: var(--mu); font-weight: 600; font-size: 12.5px; }
 .seg button.on { background: var(--acc); color: #fff; }
@@ -396,7 +400,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
 /* phones and narrow windows */
 @media (max-width: 760px) {
   header { padding: 10px 12px; gap: 10px; }
-  .listen { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .listen { margin-left: 0; width: 100%; flex-wrap: wrap; flex: 1 1 100%; white-space: normal; }
   main { padding: 0 10px 30px; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .tabs button { white-space: nowrap; flex: none; }
