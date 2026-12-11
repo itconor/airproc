@@ -10,24 +10,34 @@ in Docker, and is set up and tuned from a web page.
 
 ## What it does
 
-- **Processing**: phase rotator, wideband AGC, five-band AGC, compressor and
-  limiter, loudness and true-peak control. FM adds pre-emphasis, a
-  distortion-cancelled final clipper, the stereo encoder, a composite clipper
-  and RDS, and puts out the 192 kHz multiplex. DAB and streaming each have
-  their own five-band stage and look-ahead limiter. [More](docs/processing.md)
+- **Processing**: input trim and balance, phase rotator, expander, wideband
+  AGC, stereo width and mono bass, bass enhancement, five-band AGC,
+  compressor and limiter, equaliser, loudness and true-peak control. FM adds
+  a bass clipper, an HF limiter, pre-emphasis, a distortion-cancelled final
+  clipper whose drive can follow how audible its distortion is, the stereo
+  encoder, a composite clipper and RDS, and puts out the 192 kHz multiplex.
+  DAB and streaming each have their own five-band stage, codec filter and
+  look-ahead limiter. [More](docs/processing.md)
 - **Inputs**: sound cards, AES67, Livewire, web streams and looped files, in
   priority order, with silence switch-over to the next and finally to a
   folder of backup audio. [More](docs/inputs-and-outputs.md)
 - **Outputs**: sound cards, AES67 and Livewire (PTP-locked when there is a
   grandmaster), and Icecast in MP3, AAC or Opus.
+- **RDS and now playing**: station name, radiotext, RT+, alternative
+  frequencies, TP and TA, UECP in, and now-playing text read from
+  AzuraCast, LibreTime, an Icecast mount or any address that gives a line
+  of text. [More](docs/playout.md)
 - **Microphones**: four voice chains (de-esser, three-band gate, EQ,
   leveller, three-band compressor, limiter), a lead voice that ducks the
   others, and an automatic mix. [More](docs/microphones.md)
 - **Stations and servers**: several stations in one program, several servers
   as one group with automatic placement and takeover when a server stops.
   [More](docs/stations-and-servers.md)
+- **Getting on air**: a set-up guide on first run, ready-made presets for
+  common formats, and test tones for lining up a transmitter.
+  [FM line-up](docs/fm-line-up.md)
 - **Running it**: presets with A/B compare and a schedule by time of day,
-  an hour of history graphs, spectrum and multiplex views, an event log with
+  output delays, a presenter monitor, an hour of history graphs, spectrum and multiplex views, an event log with
   webhook alerts, listening from the browser, a view-only login, and a
   [control API](docs/api.md) for everything the page does.
 
@@ -38,15 +48,17 @@ in Docker, and is set up and tuned from a web page.
 
 ## Status
 
-Early test builds. What has been run for real: Linux servers taking web
+Version 0.2.0, a pre-release, with installers for Windows, macOS and
+Debian / Ubuntu. What has been run for real: Linux servers taking web
 streams in, through the streaming chain, out to Icecast, around the clock,
 with the page behind an https proxy. Livewire with an Axia xNode (Analog
 4x4): its PTP followed as grandmaster, AirProc's output played out of its
 analog line output, and its AES67-mode stream received (see
 [Inputs and outputs](docs/inputs-and-outputs.md#tested-with-an-axia-xnode)).
 What has not: sound cards, other AES67 equipment, the FM and DAB chains on
-air, and server takeover with real audio. The defaults were set by
-measurement, not by listening.
+air, server takeover with real audio, and now-playing from LibreTime,
+RadioDJ and Myriad (written from their documentation). The defaults and the
+presets were set by measurement, not by listening.
 
 ## Getting it
 
@@ -80,7 +92,9 @@ See [docs/building.md](docs/building.md) for Windows and packages.
 | [Your first ten minutes](docs/first-ten-minutes.md) | a laptop, two recordings, your first failover |
 | [Getting started](docs/getting-started.md) | install, first run, a tour of the page |
 | [Inputs and outputs](docs/inputs-and-outputs.md) | sound cards, AES67, Livewire, PTP, web streams, Icecast, the silence switch-over |
-| [Processing](docs/processing.md) | the signal chain, presets, the schedule, `airproc-tune`, importing Stereo Tool settings |
+| [Processing](docs/processing.md) | the signal chain, RDS, presets, the schedule, `airproc-tune`, importing Stereo Tool settings |
+| [FM line-up](docs/fm-line-up.md) | setting deviation and pilot with the test tones |
+| [Playout systems](docs/playout.md) | now-playing text from AzuraCast, LibreTime, RadioDJ, Myriad and others |
 | [Microphones](docs/microphones.md) | the voice processor |
 | [Stations and servers](docs/stations-and-servers.md) | several stations, groups of servers, takeover |
 | [Access and security](docs/access-and-security.md) | logins, passwords, alerts, ports |
@@ -127,11 +141,11 @@ It is a screen, not a legal opinion.
 
 ## Not built yet
 
-RDS clock time, RT+, AF lists and TA switching; now-playing from a polled
-URL; drift correction between sound cards on different clocks, and for
-network inputs; Axia's own
-Livewire clock and channel advertisements; stereo enhancer and bass shaping;
-different processing for voice and music (held back: see the patent review).
+RDS clock time; accented characters in RDS text (it is sent in plain
+letters); drift correction between sound cards on different clocks, and for
+network inputs; Axia's own Livewire clock and channel advertisements; SNMP;
+a signed Windows installer; different processing for voice and music (held
+back: see the patent review).
 
 ## Licence
 
