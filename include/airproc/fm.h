@@ -54,30 +54,42 @@ private:
 // pre-emphasis for that moment: the output is a mix of the signal and its
 // de-emphasised self, which after the real pre-emphasis is the signal with
 // only part of the boost.  Only the highs come down, only while they are
-// too much, and never by more than the pre-emphasis put on.
+// too much, and never by more than the pre-emphasis put on.  "Too much" is
+// judged against the clipper's level or, where the signal without its
+// pre-emphasis is already over that, against the signal.
 // (A variable-emphasis limiter, as in ITU-R BS.642-1 annex 2, 1990, with a
 // short look-ahead so the gain is there before the peak.)  Stereo linked.
 // ---------------------------------------------------------------------------
 struct HfLimitParams {
     bool   enabled   = false;
-    double allowDb   = 2.0;     // how far over its level the clipper may still be driven by the highs
+    double allowDb   = 3.0;     // how far over its level the clipper may still be driven by the highs
     double releaseMs = 15.0;
 };
 
 class HfLimiter {
 public:
     static constexpr int kLook = 192;                 // 1 ms at 192 kHz
+    // It comes on over a few milliseconds, so a single sharp peak is left to
+    // the clipper, and while the programme stays bright it lets go only as
+    // far as a slowly moving level.  Coming on at once and letting go in
+    // 15 ms, as it first did, made the top end flutter on cymbals and bells.
+    static constexpr double kAttackMs = 5.0, kHoldAttackMs = 150.0, kHoldReleaseMs = 1500.0;
+    static constexpr double kOverAllow = 1.4125;      // 3 dB: what the highs may add to a peak that is over the clipper's level by itself
     void setup(double fs, double tauUs, double clipLevel, const HfLimitParams& p) {
         on_ = p.enabled && tauUs > 0;
-        level_ = clipLevel * std::pow(10.0, p.allowDb / 20.0);
+        allow_ = std::pow(10.0, p.allowDb / 20.0);
+        level_ = clipLevel * allow_;
         cRel_ = 1 - std::exp(-1000.0 / (fs * p.releaseMs));
+        cAtt_ = 1 - std::exp(-1000.0 / (fs * kAttackMs));
+        cPa_ = 1 - std::exp(-1000.0 / (fs * kHoldAttackMs));
+        cPr_ = 1 - std::exp(-1000.0 / (fs * kHoldReleaseMs));
         for (int c = 0; c < 2; ++c) { side_[c].setup(fs, tauUs); de_[c].setup(fs, tauUs); }
         wt_ = 2 * kPi * 10000.0 * tauUs * 1e-6;
         if (!ready_) {
             ready_ = true;
             for (Delay& d : dl_) d.set(kLook - 1);
             box_.assign(kLook, 1.0); boxSum_ = kLook; boxPos_ = 0;
-            minq_.clear(); idx_ = 0; rel_ = 1.0;
+            minq_.clear(); idx_ = 0; rel_ = 1.0; slow_ = 1.0;
         }
     }
     inline void process(float& l, float& r) {
@@ -87,9 +99,13 @@ public:
         minq_.emplace_back(idx_, need);
         if (minq_.front().first <= idx_ - kLook) minq_.pop_front();
         ++idx_;
-        rel_ = std::min(minq_.front().second, rel_ + cRel_ * (1.0 - rel_));
-        boxSum_ += rel_ - box_[size_t(boxPos_)];
-        box_[size_t(boxPos_)] = rel_;
+        double tgt = minq_.front().second;
+        if (tgt < rel_) rel_ += cAtt_ * (tgt - rel_); else rel_ += cRel_ * (1.0 - rel_);
+        double use = rel_;
+        slow_ += (rel_ < slow_ ? cPa_ : cPr_) * (rel_ - slow_);
+        use = std::min(rel_, slow_);
+        boxSum_ += use - box_[size_t(boxPos_)];
+        box_[size_t(boxPos_)] = use;
         if (++boxPos_ == kLook) { boxPos_ = 0; boxSum_ = 0; for (double v : box_) boxSum_ += v; }
         double g = boxSum_ / kLook;
         if (g < gMin_) gMin_ = g;
@@ -109,12 +125,17 @@ private:
     inline double needFor(int c, float x) {
         double e = double(side_[c].pre(x)) - x;                // what pre-emphasis adds
         double ax = std::fabs(double(x));
-        if (std::fabs(x + e) <= level_) return 1.0;
-        if (ax >= level_) return 0.0;
-        return e > 0 ? (level_ - x) / e : (level_ + x) / -e;
+        // Measured against the clipper's level, or against the signal itself
+        // where that is already over it: a bass or voice peak the clipper is
+        // going to cut anyway is no reason to take the highs away.
+        double lim = std::max(level_, ax * std::max(allow_, kOverAllow));
+        if (std::fabs(x + e) <= lim) return 1.0;
+        if (ax >= lim) return 0.0;
+        return e > 0 ? (lim - x) / e : (lim + x) / -e;
     }
     bool on_ = false, ready_ = false;
     double level_ = 1, cRel_ = 0, rel_ = 1, boxSum_ = 0, gMin_ = 1, wt_ = 0;
+    double cAtt_ = 1, cPa_ = 0, cPr_ = 0, slow_ = 1, allow_ = 1;
     int boxPos_ = 0;
     long long idx_ = 0;
     PreEmphasis side_[2], de_[2];

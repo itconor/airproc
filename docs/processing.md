@@ -125,14 +125,22 @@ and its equaliser to another.
   bright sound would pass the final clipper's level by more than
   `fm.hfLimitAllow` dB it gives the signal less pre-emphasis for that moment.
   Only the highs come down, and never by more than the pre-emphasis put on.
-  Off in a blank set of settings, on in the two shipped presets. On the same
-  sequence and preset, at the defaults (2 dB, 15 ms): the final clipper touched 0.72 % of samples in place of 1.27 %, its
-  distortion was audible in 2.1 % of frames in place of 3.5 %, and loudness
-  fell 0.2 LU. The cost is treble: the comparison of the output with the
-  input found the highs changed in 5 % of frames (1 % without it), which is
-  the limiter's own dip around 10 kHz, not distortion. At 0 dB allowed with a 50 ms
-  release that was 27 %, and audibly duller would be the likely result. Measured, not
-  listened to.
+  It comes on over about 5 ms, so a single sharp peak is left to the clipper,
+  and while the programme stays bright it lets go only as far as a slowly
+  moving level. Where a bass or voice peak is over the clipper's level by
+  itself, the highs are judged against that peak, not the clipper's level.
+  Off in a blank set of settings and in the shipped presets.
+  As first released (0.2.0) it came on at once, let go in 15 ms and took the
+  highs away under every loud bass peak, and the top end fluttered on cymbals
+  and sleigh bells; a listener heard it in a car. On three minutes of
+  Christmas pop recorded from a station's feed, with the clipper driven 6 dB,
+  the gain above 6 kHz moved 2.0 dB rms within 0.4 s with that limiter,
+  0.9 dB with none and 1.0 dB with this one at 3 dB allowed. The clipper
+  touched 0.87 % of samples with none and 0.74 % with this one, and the
+  comparison of output with input found the same residue either way
+  (audible in 1.2 and 1.3 % of frames). So on that material it does little
+  good and little harm; it is for bright speech and sustained treble into a
+  hard-driven clipper. The reworked limiter is measured, not listened to.
 - **Multiplex power** (`fm.bs412`, `fm.bs412Target`): holds the 60-second
   multiplex power of ITU-R BS.412 at the target (0 dBr where it is the rule)
   by turning the level into the final clipper down.

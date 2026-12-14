@@ -714,6 +714,24 @@ int main() {
         run(400, 0.4, 10000, 0.4, pk, d1, d2, red);
         check("HF limiter: bright peaks stay at the clipper's level", pk < 1.03, "pre-emphasised peak %.3f (%.2f without it)", pk, 0.4 * 1.004 + 0.4 * 3.296);
         check("HF limiter: only the highs come down", std::fabs(d1) < 0.15 && d2 < -3, "400 Hz %+.2f dB, 10 kHz %+.1f dB", d1, d2);
+        run(60, 1.4, 8000, 0.02, pk, d1, d2, red);
+        check("HF limiter: a bass peak over the clipper's level does not take the highs away", d2 > -0.5, "8 kHz %+.2f dB under 60 Hz at 1.4", d2);
+        {   // steady bright noise: what it takes off must hold still, not follow every peak
+            HfLimitParams sp; sp.enabled = true; sp.allowDb = 2; sp.releaseMs = 15;
+            HfLimiter h; h.setup(fs, 50, 1.0, sp);
+            std::mt19937 rng(5); std::normal_distribution<double> nd;
+            double z = 0, prev = 0, lo = 99, hi = 0;
+            const int blk = int(fs / 100);
+            for (int b = 0; b < 300; ++b) {
+                for (int i = 0; i < blk; ++i) {
+                    double w = nd(rng); z = 0.9 * z + 0.1 * (w - prev); prev = w;      // 192 kHz noise, tilted up, kept under 15 kHz-ish
+                    float l = float(0.9 * z), r = l; h.process(l, r);
+                }
+                double d = h.takeReductionDb();
+                if (b >= 150) { lo = std::min(lo, d); hi = std::max(hi, d); }
+            }
+            check("HF limiter: holds still on a steady bright sound", hi > 1 && hi - lo < 2.0, "took off %.1f to %.1f dB at 10 kHz", lo, hi);
+        }
         hp.enabled = false;
         run(400, 0.4, 10000, 0.4, pk, d1, d2, red);
         check("HF limiter: off is off", std::fabs(d2) < 0.01 && red < 0.01, "10 kHz %+.3f dB", d2);
@@ -741,8 +759,8 @@ int main() {
             return pq.meters();
         };
         Meters off = runFm(false), on = runFm(true);
-        check("HF limiter: the clipper has less to do on bright audio", on.clipFraction < 0.6 * off.clipFraction && on.hfLimitMaxDb > 1,
-              "clipped %.1f %% -> %.1f %%", 100 * off.clipFraction, 100 * on.clipFraction);
+        check("HF limiter: the clipper has less to do on bright audio", on.clipFraction < 0.95 * off.clipFraction && on.hfLimitMaxDb > 1,
+              "clipped %.2f %% -> %.2f %%", 100 * off.clipFraction, 100 * on.clipFraction);
         check("HF limiter: loudness is kept", std::fabs(on.loudness[kChainFm] - off.loudness[kChainFm]) < 1.5,
               "%.1f -> %.1f LUFS", off.loudness[kChainFm], on.loudness[kChainFm]);
     }
