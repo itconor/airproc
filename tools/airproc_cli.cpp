@@ -142,13 +142,15 @@ int main(int argc, char** argv) {
         const size_t settle = std::min(n / 4, size_t(48000 * 8));
         auto line = [&](const char* name, const std::vector<float>& l, const std::vector<float>& r, double fmax) {
             if (l.size() < settle + 48000 * 5) return;
-            audible::Result a = audible::Judge(48000.0, fmax).judgeStereo(w.ch[0], w.ch[1], l, r, settle);
+            std::vector<float> xl(w.ch[0]), xr(w.ch[1]);
+            audible::reference(p, fmax < 15500.0, xl, xr);
+            audible::Result a = audible::Judge(48000.0, fmax).judgeStereo(xl, xr, l, r, settle);
             std::printf("          %-7s audible in %5.1f %% of frames, residue-to-mask %+6.1f dB%s",
                         name, a.audiblePct, a.nmrDb, a.worstHz > 0 ? ", mostly near " : "");
             if (a.worstHz > 0) std::printf("%.0f Hz", a.worstHz);
             std::printf("\n");
         };
-        std::printf("Audible   distortion (the output against the input, under the masking of the programme):\n");
+        std::printf("Audible   distortion (the output against the input, under the masking of the programme; phase rotation not counted):\n");
         line("FM", out.monL, out.monR, 15000.0);
         line("DAB", out.dabL, out.dabR, 16000.0);
         line("Stream", out.streamL, out.streamR, 16000.0);

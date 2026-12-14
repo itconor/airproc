@@ -250,7 +250,9 @@ int main(int argc, char** argv) {
         // the song that breaks up, not the average.  The first tuned preset
         // held the average at 2 % while one record went to 8 %.
         std::vector<std::pair<size_t, bool>> fr;
-        audible::Result ar = judge.judgeStereo(L, R, ol, orr, skip, &fr);
+        std::vector<float> xl(L), xr(R);
+        audible::reference(p, chain == kChainFm, xl, xr);
+        audible::Result ar = judge.judgeStereo(xl, xr, ol, orr, skip, &fr);
         m.nmr = ar.nmrDb;
         std::vector<double> hit(files.size(), 0), all(files.size(), 0);
         for (const auto& f : fr) {

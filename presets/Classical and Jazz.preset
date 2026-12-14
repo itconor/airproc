@@ -1,7 +1,8 @@
 # AirProc preset: Classical and Jazz
 # For classical, jazz and acoustic music: the dynamics and the balance of the recording are kept.
 # Loudness is held only gently, so quiet passages stay quiet. Not loud on FM, by design.
-# Slow narrow AGC, no multiband AGC, 1.5:1 compression with slow release, no added bass or top, no composite clipping.
+# Slow narrow AGC, no multiband AGC, 1.5:1 compression with slow release, no added bass or top. The composite clipper is on only to catch
+# the odd overshoot (without it the multiplex peaked at 104.8 % on a jazz trio; with it 102.5 %, touching 0.001 % of samples).
 # A starting point worked out from how the stages behave, not tuned by ear. Measured on two
 # minutes of pop music: -16.3 LUFS at an FM receiver, DAB -17.6, streaming -17.6; the final clipper never touched.
 input.hpf=25
@@ -203,7 +204,7 @@ fm.bassClipFreq=150
 fm.bassClipLevel=-3
 fm.adapt=0
 fm.drive=0
-mpx.compositeClip=0
+mpx.compositeClip=1
 out.truePeak=1
 stream.loudness=1
 stream.target=-18

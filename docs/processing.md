@@ -148,6 +148,15 @@ and its equaliser to another.
   bare voice or music. It is a reading only and changes nothing in the sound;
   [patent-review.md](patent-review.md) says why.
 
+A note on the "audible distortion" figures in this file and in the preset
+headers: up to 0.2.0 the offline tools judged the output against the bare
+input, and counted the phase rotator's (and the bass clipper crossover's)
+phase shift as distortion near 176 Hz. They now judge against the input
+after those all-pass stages. Figures quoted from before the change are too
+high wherever the rotator was on: on speech the streaming output read 8.1 %
+and is 0.9 %; on rock 2.8 % and 1.3 %. The figure the adaptive drive works
+from was never affected.
+
 On twelve Christmas records the song-to-song loudness spread of the
 streaming output was 2.4 dB without the rotator and multiband AGC, 1.7 dB
 with them and 1.1 dB with the loudness hold on. Measured, not listened to.

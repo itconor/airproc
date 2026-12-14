@@ -581,6 +581,17 @@ int main() {
         for (size_t i = 0; i < n; i += 4800) proc.process(&lo[i], &lo[i], std::min<size_t>(4800, n - i), out);
         audible::Result lin = j.judge(lo, out.streamL, settle);
         check("audible: a linear pass through the processor is clean", lin.audiblePct < 2.0, "%.1f %% of frames", lin.audiblePct);
+        {   // the phase rotator alone, judged against the reference the tools use
+            std::vector<float> rl(lo), rr(lo), yl(lo), yr(lo);
+            audible::reference(p, false, rl, rr);
+            PhaseRotator rot;
+            rot.setup(fs, p.rotator);
+            for (auto& v : yl) v = float(rot.process(v));
+            audible::Result ph = j.judge(rl, yl, settle);
+            check("audible: phase rotation is not distortion", p.rotator.enabled && ph.audiblePct == 0, "%.1f %% of frames", ph.audiblePct);
+            audible::Result lin2 = j.judge(rl, out.streamL, settle);
+            check("audible: a linear pass is as clean against the rotated reference", lin2.audiblePct <= lin.audiblePct, "%.1f %%, bare input %.1f %%", lin2.audiblePct, lin.audiblePct);
+        }
 
         // the live judge (clipwatch.h) on the same pairs
         auto live = [&](const std::vector<float>& y) {

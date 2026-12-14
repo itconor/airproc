@@ -6,7 +6,8 @@
 // distortion: clipper and limiter products, intermodulation, noise.  That
 // residue is then judged against a masking threshold worked out from the
 // programme itself, because the ear cannot hear distortion that sits under a
-// louder sound close to it in frequency.
+// louder sound close to it in frequency.  The input is first put through the
+// stages that only shift phase (reference(), below).
 //
 // The masking model is the classic one: Bark-scale critical bands, the
 // Schroeder spreading function, and a tonality-dependent offset as in
@@ -20,6 +21,7 @@
 #pragma once
 #include "analysis.h"
 #include "airproc/masking.h"
+#include "airproc/processor.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -62,6 +64,31 @@ inline long findLag(const std::vector<float>& x, const std::vector<float>& y, si
         if (v > bv) { bv = v; best = long(l); }
     }
     return best;
+}
+
+// What to judge the output against: the input, put through the stages that
+// shift phase on purpose and change nothing else.  The phase rotator moves the
+// low harmonics of a voice against each other, and the bass clipper's
+// crossover does the same around its split; neither can be heard, but with
+// the bare input as the reference the judge read both as distortion just
+// above its 150 Hz floor ("mostly near 176 Hz" on every programme, and 8 %
+// of frames on speech where it is 1 % without the rotator).
+// fm: the reference is for the FM output (the bass clipper is on that path only).
+inline void reference(const airproc::Params& p, bool fm, std::vector<float>& l, std::vector<float>& r, double fs = 48000.0) {
+    std::vector<float>* ch[2] = {&l, &r};
+    for (std::vector<float>* v : ch) {
+        if (p.rotator.enabled) {
+            airproc::PhaseRotator rot;
+            rot.setup(fs, p.rotator);
+            for (float& x : *v) x = float(rot.process(x));
+        }
+        if (fm && p.bassClip.enabled) {                 // the split alone: low half + high half, nothing clipped
+            airproc::Biquad lp[2], hp[2];
+            const double q = 0.7071067811865476;
+            for (int s = 0; s < 2; ++s) { lp[s].setLowpass(fs, p.bassClip.splitHz, q); hp[s].setHighpass(fs, p.bassClip.splitHz, q); }
+            for (float& x : *v) x = float(lp[1].process(lp[0].process(x)) + hp[1].process(hp[0].process(x)));
+        }
+    }
 }
 
 inline double bark(double f) { return airproc::barkOf(f); }
