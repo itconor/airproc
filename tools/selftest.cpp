@@ -568,6 +568,13 @@ int main() {
         for (size_t i = 0; i < n; ++i) ride[i + 300] = x[i] * float(0.5 + 0.3 * std::sin(2 * kPi * 0.5 * double(i) / fs));
         audible::Result r = j.judge(x, ride, settle);
         check("audible: delay and gain riding are not distortion", r.audiblePct < 0.5 && r.lag == 300, "%.1f %%, delay %.0f", r.audiblePct, double(r.lag));
+        {   // a pause in the middle of the programme, where the delay used to be looked for
+            std::vector<float> gap(x), gy(n + 300, 0.f);
+            for (size_t i = n / 2 - size_t(fs * 4); i < n / 2 + size_t(fs * 4); ++i) gap[i] = 0.f;
+            for (size_t i = 0; i < n; ++i) gy[i + 300] = gap[i];
+            audible::Result g = j.judge(gap, gy, settle);
+            check("audible: the delay is found across a pause", g.lag == 300 && g.audiblePct < 0.5, "delay %.0f, %.1f %%", double(g.lag), g.audiblePct);
+        }
         double a3 = j.judge(x, clipped(3), settle).audiblePct, a9 = j.judge(x, clipped(9), settle).audiblePct;
         check("audible: harder clipping is more audible", a9 > a3 + 10 && a9 > 20, "3 dB %.1f %%, 9 dB %.1f %%", a3, a9);
         // the processor with nothing moving (no AGC, level far under every threshold) is linear

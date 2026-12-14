@@ -5,6 +5,9 @@
 # streaming held at -11 LUFS and DAB at -13 LUFS, top end 2.6 dB brighter than the default.
 # Faster AGC and multiband AGC, 3:1 to 4:1 five-band compression with fast release,
 # a little more bass and top in the band mix.
+# Adaptive drive is on: the clipper drive comes down by up to 6 dB while its distortion can be heard, which is
+# mostly on speech. On a presenter's voice the clipper was audible in 38 % of frames without it and 1 % with it;
+# FM loudness on music goes from -7.7 to -9.3 LUFS and on the voice from -7.0 to -11.7. Measured, not listened to.
 input.hpf=35
 rotator.enabled=1
 rotator.freq=200
@@ -191,6 +194,10 @@ dab.target=-13
 dab.loudnessRange=6
 dab.drive=0.5
 dab.ceiling=-1.5
+fm.adapt=1
+fm.adaptTarget=2
+fm.adaptBoost=0
+fm.adaptCut=6
 fm.hfLimit=0
 fm.hfLimitAllow=3
 fm.hfLimitRelease=15

@@ -39,16 +39,19 @@ struct Result {
     size_t frames = 0;          // frames judged
 };
 
-// Delay of y against x, from a cross-correlation of a slice from the middle.
-inline long findLag(const std::vector<float>& x, const std::vector<float>& y, size_t maxLag = 9600) {
-    const size_t n = 1 << 17;                               // 2.7 s at 48 kHz
-    if (x.size() < n + maxLag + 1 || y.size() < n + maxLag + 1) return 0;
-    size_t from = (std::min(x.size(), y.size()) - n - maxLag) / 2;
+// Delay of y against x.  Five slices spread over the programme are each
+// cross-correlated, and the delay most of them agree on is taken.  One slice
+// from the middle, as this first was, can land in a pause between two
+// sentences: the delay then came out wrong and speech read as 98 % distorted.
+inline long findLagAt(const std::vector<float>& x, const std::vector<float>& y, size_t from, size_t n, size_t maxLag, double* sharp) {
     size_t p = 1;
     while (p < 2 * (n + maxLag)) p <<= 1;
     std::vector<std::complex<double>> a(p), b(p);
-    for (size_t i = 0; i < n; ++i) a[i] = x[from + i];
+    double ex = 0;
+    for (size_t i = 0; i < n; ++i) { a[i] = x[from + i]; ex += double(x[from + i]) * x[from + i]; }
     for (size_t i = 0; i < n + maxLag; ++i) b[i] = y[from + i];
+    if (sharp) *sharp = 0;
+    if (ex / double(n) < 1e-7) return -1;                  // under -70 dBFS: nothing to line up on
     analysis::fft(a);
     analysis::fft(b);
     // phase only (GCC-PHAT): the processor's all-pass phase rotation smears
@@ -58,10 +61,30 @@ inline long findLag(const std::vector<float>& x, const std::vector<float>& y, si
     for (auto& v : a) v = std::conj(v);
     analysis::fft(a);
     long best = 0;
-    double bv = -1e300;
+    double bv = -1e300, sum = 0;
     for (size_t l = 0; l <= maxLag; ++l) {
         double v = std::conj(a[l]).real();
+        sum += std::fabs(v);
         if (v > bv) { bv = v; best = long(l); }
+    }
+    if (sharp) *sharp = sum > 0 ? bv * double(maxLag + 1) / sum : 0;      // peak over the mean
+    return best;
+}
+
+inline long findLag(const std::vector<float>& x, const std::vector<float>& y, size_t maxLag = 9600) {
+    const size_t n = 1 << 17;                               // 2.7 s at 48 kHz
+    if (x.size() < n + maxLag + 1 || y.size() < n + maxLag + 1) return 0;
+    const size_t span = std::min(x.size(), y.size()) - n - maxLag;
+    long lag[5];
+    double sharp[5];
+    for (int k = 0; k < 5; ++k) lag[k] = findLagAt(x, y, span * size_t(k + 1) / 6, n, maxLag, &sharp[k]);
+    long best = 0;
+    double bestScore = -1;
+    for (int k = 0; k < 5; ++k) {
+        if (lag[k] < 0) continue;
+        double score = 0;                                   // the slices that agree with this one, by how clear each was
+        for (int m = 0; m < 5; ++m) if (lag[m] >= 0 && std::labs(lag[m] - lag[k]) <= 2) score += sharp[m];
+        if (score > bestScore) { bestScore = score; best = lag[k]; }
     }
     return best;
 }
