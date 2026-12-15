@@ -48,7 +48,7 @@ in Docker, and is set up and tuned from a web page.
 
 ## Status
 
-Version 0.2.0, a pre-release, with installers for Windows, macOS and
+Version 0.2.1, with installers for Windows, macOS and
 Debian / Ubuntu. What has been run for real: Linux servers taking web
 streams in, through the streaming chain, out to Icecast, around the clock,
 with the page behind an https proxy. Livewire with an Axia xNode (Analog
@@ -58,7 +58,8 @@ analog line output, and its AES67-mode stream received (see
 What has not: sound cards, other AES67 equipment, the FM and DAB chains on
 air, server takeover with real audio, and now-playing from LibreTime,
 RadioDJ and Myriad (written from their documentation). The defaults and the
-presets were set by measurement, not by listening.
+presets were set by measurement. Only the FM chain has been judged by ear,
+on one station over a stream, not through a transmitter.
 
 ## Getting it
 
