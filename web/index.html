@@ -828,6 +828,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     'expander.ratio': 'How steeply the level falls under the threshold. At 2, a sound 5 dB under comes out 10 dB under.',
     'expander.range': 'The most it ever takes off, so the background drops and never vanishes.',
     'expander.release': 'How quickly it closes when the sound stops. Longer lets the ends of words and room sound through.',
+    'fm.mask': 'On, the final clipper hides its distortion under the music where it can. Off, it is the ordinary clipper.',
+    'fm.maskMargin': 'How much distortion may stay, against what the music hides. Lower is cleaner; much below -9 gains nothing more. Above 0 lets some be heard.',
+    'fm.maskPasses': 'How many times it clips and tidies. 3 is the cleanest. Each pass adds 12 ms of delay.',
     'fm.adapt': 'Lets the processor move the clipper drive to keep the clipper\'s distortion just under audible. Off, the drive stays where you set it. A bare voice needs it most: the clipper is far easier to hear on speech than on music.',
     'fm.adaptTarget': 'How much of the time the clipper\'s distortion may be audible. Lower is cleaner and a little quieter.',
     'fm.adaptBoost': 'The most drive it may add on material that stays clean.',
@@ -1128,6 +1131,9 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         p.appendChild(el('div', 'step', '5  Pre-emphasis and clipper'));
         p.appendChild(el('p', 'note', 'Clipper drive sets how hard the final clipper works: more is louder and less clean. Watch the Clipper meter; a few percent is typical, well over ten is heavy.'));
         p.appendChild(gridOf(['FM']));
+        p.appendChild(el('div', 'sub', 'Hearing-model clipper'));
+        p.appendChild(el('p', 'note', 'Turns the clipper\'s distortion down only at the frequencies where it would be heard, and leaves it where the music covers it. The same drive comes out cleaner, so the drive can go about 1 dB higher for the same result. It adds about 35 ms of delay to the FM output and uses a little more processor time. Switching it makes a click on air.'));
+        p.appendChild(gridOf(['FM hearing-model clipper']));
         p.appendChild(el('div', 'sub', 'Adaptive drive'));
         p.appendChild(el('p', 'note', 'Moves the clipper drive by itself to hold the clipper\'s distortion just under what can be heard: up on material that takes it, down on material that does not.'));
         p.appendChild(gridOf(['FM adaptive drive']));

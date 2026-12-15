@@ -210,9 +210,8 @@ Rules:
 - A new clipping idea goes in only with a published source more than 20
   years old, or a note here saying it is our own design and what was
   searched.
-- Distortion masking by a hearing model is not in AirProc. That is where
-  current commercial clippers do their newer work; search again before
-  building any of it.
+- Distortion masking by a hearing model went in on 15 December 2026 after
+  its own search: see the seventh screen and keep to its rules.
 - The speech reading stays a reading. The multiband AGC and loudness hold
   keep to the rules in the second screen above.
 - Never look at another processor's code, binaries or presets.
@@ -358,6 +357,99 @@ without a person's request and consent, and no classification of the
 programme steers the processing. If it is ever made to act by itself
 ("watch the meters and adjust"), that is a different thing and needs its own
 screen first, starting with US 10,803,879.
+
+## Seventh screen: hearing-model clipper
+
+Done 15 December 2026, before any of it was built; it went in the same day
+as `fm.mask` (include/airproc/maskclip.h), off by default. Same limits as the first screen, and two more: Google Patents
+began refusing requests part of the way through, so eight subject searches
+were run and no more, and their roughly 290 hits were sifted by title before
+claims were read. Claims were read from the US Patent Office's own copies.
+
+The question: may AirProc reshape the FM clipper's distortion, band by band,
+so that it stays under what the programme masks, in order to clip harder for
+the same audible result?
+
+Searched, priority date from 1 January 2004 (inventors) or 1 January 2005
+(subjects):
+
+- By inventor or assignee: Robert Orban, Orban; Frank Foti; Leif Claesson;
+  Hans van Zutphen, Thimeo; Bruno Defraene; Alexey Lukin.
+- By subject: clipping or clipper + masking threshold + psychoacoustic +
+  distortion; clipping distortion + masking threshold + spectral shaping;
+  "clipping noise" + masking + peak limiting; perceptual clipping or limiter
+  + critical band + crest factor; crest factor reduction + masking +
+  frequency domain; FM or broadcast clipper + psychoacoustic + FFT;
+  loudspeaker clipping + masking threshold + limiter; clipping + distortion
+  signal + subtract + filter bank + gain per band.
+
+Result: no patent was found, filed since 2004, that claims taking the
+distortion a clipper adds and reducing it per frequency band against a
+masking threshold worked out from the programme. No patent on a clipper was
+found from Orban, Foti, Claesson, van Zutphen or Thimeo in that period at
+all. Telos and others describe such clippers in their brochures; that is not
+a patent.
+
+Read, because they were the nearest:
+
+| Patent | What it claims | Would the planned clipper do it? |
+|---|---|---|
+| US 9,225,310 (iZotope, now Native Instruments; priority 8 November 2012; in force until 27 June 2034) "Audio limiter system and method" | For a stretch of audio: masking thresholds per critical band from a psychoacoustic model; **several different amplitude envelopes** made for that stretch; each applied to give a limited version; the distortion of each (limited minus original) measured per critical band and compared with the thresholds to give a score; **one of the limited versions chosen by its score** | No, and it must stay no. See the rules below |
+| US 9,350,312 (iZotope, 2013) | A gain envelope made by matching a histogram of the recording's level over time to a target histogram | No |
+| US 12,457,449 (GN Audio, in force) | See the third screen: a regression or classifier that turns features of the input into a clipping threshold | No. The clip level stays fixed; the masking model only says how much distortion a band may keep |
+| US 8,577,047 (NXP, 2010) | A loudspeaker limiter steered by a quality measure together with a prediction of cone excursion | No. No loudspeaker model |
+| US 12,159,644 (Dolby, 2019) | A multiband limiter whose timbre-preserving mode is set from the listener's volume setting and a noise-compensation signal | No |
+| US 10,991,377 (Goodix, 2019) | Boosting far-end speech in bands that near-end noise from a microphone masks | No |
+| US 2010/0215193 (Conexant) and US 2009/0192793 (Smith), applications | An equaliser that ducks a loudspeaker's weak band; speech clipping with a measured average level | No |
+| US 10,003,422 (Hahn), from the first screen | Lowering difference-signal spectral lines that are larger than the matching sum-signal lines, in overlapping transformed blocks | No, but note it now that a block transform is planned: the transform is used on the clipper's distortion only, and no difference-signal line is ever compared with a sum-signal line |
+
+### What the planned clipper rests on
+
+| Part | Basis | Status |
+|---|---|---|
+| Judging, in critical bands, whether a clipper's distortion is masked by the programme | US 4,208,548 and US 4,241,266 (Orban, filed 1977 and 1979) | Expired |
+| Taking the clipped-off part as a signal of its own (output minus input), filtering it and putting it back | US 4,208,548; US 5,168,526 (Orban, filed 1990) | Expired |
+| Clipping again after the filtering has let peaks grow back, several passes | J. Armstrong, Electronics Letters, 2002 | Published |
+| Working out a masking threshold per band from a short-time spectrum | J. Johnston, IEEE J. Sel. Areas Commun., 1988; ISO/IEC 11172-3 (MPEG-1 audio), psychoacoustic model 1, 1993 | Published; the MPEG-1 patents have expired |
+| Clipping with the distortion weighted by a masking model | Defraene and others, ICASSP 2011 and IEEE Trans. ASLP 2012 (they solve an optimisation per frame, which is not planned here) | Published, less than 20 years old; no patent by these authors on it was found |
+
+Joining these (the filter on the clipped-off part becomes one gain per
+critical band, set from the masking threshold) is our own design. It is the
+1977 idea with the single drive control replaced by a control per band.
+
+### Design, as planned
+
+1. A new FM clipper mode, off by default. The present clipper stays as it is.
+2. Per pass: clip; take the clipped-off part; in overlapping blocks, measure
+   it per critical band; work out from the pass's input what each band
+   masks, as it will be heard after the receiver's de-emphasis; turn down
+   the clipped-off part in each band where it is above that; add it back.
+   One fixed rule, one result. (As built: 512-sample blocks at 48 kHz, three
+   passes, and all of the clipped-off part in a band is turned down
+   together.)
+3. Putting distortion back lets peaks grow, so the next pass clips again;
+   the existing overshoot passes hold the ceiling at the end.
+4. What cannot be hidden shows in the existing audible-distortion reading,
+   and the existing adaptive drive (third screen) backs off as it does now.
+5. Cost: more processor time and some tens of milliseconds more delay on
+   the FM path. Tested by the audible-distortion reading at equal loudness
+   against the present clipper, then by ear.
+
+### Rules for the hearing-model clipper
+
+- One path, one result. Never make two or more versions of the same stretch
+  of audio (different drives, envelopes, band gains or pass counts) and pick
+  one by a distortion score. That is US 9,225,310. The band gains come
+  straight from the threshold by a fixed rule, and the adaptive drive stays
+  a slow feedback from audio already sent, never a trial on audio not yet
+  sent.
+- The clip level is not predicted from features of the input
+  (US 12,457,449).
+- No comparison of difference-signal spectral lines with sum-signal lines
+  (US 10,003,422).
+- This is open-source software given away, not sold; a patent can still be
+  infringed by making and using. If a claim is ever raised against this
+  mode, it can be switched off without touching the rest.
 
 ## Licence
 

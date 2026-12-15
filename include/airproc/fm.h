@@ -2,6 +2,7 @@
 // stereo encoder with composite clipper.
 #pragma once
 #include "filters.h"
+#include "maskclip.h"
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -162,6 +163,12 @@ struct ClipParams {
     double lfCancel   = 0.7;   // 0..1, how much low-frequency distortion is cancelled
     int    iterations = 4;     // overshoot passes (0..6)
     double overCorrect = 1.0;  // gain on each overshoot correction
+    // Hearing-model mode (maskclip.h): step 1 is replaced by passes that
+    // turn the distortion down only in the bands where it would be heard.
+    bool   masked       = false;
+    int    maskPasses   = 3;    // 1..3
+    double maskMarginDb = -6.0; // distortion allowed against the masking threshold
+    double tauUs        = 50.0; // the receiver's de-emphasis, set from the pre-emphasis
 };
 
 class FinalClipper {
@@ -176,24 +183,47 @@ public:
         distDelay_.set(distLp_.delay());
         mainLp_.setTaps(lp15);
         for (int i = 0; i < p_.iterations; ++i) { itLp_[i].setTaps(lp15); itDelay_[i].set(itLp_[i].delay()); }
+        p_.maskPasses = p_.maskPasses < 1 ? 1 : (p_.maskPasses > kMaxMask ? kMaxMask : p_.maskPasses);
+        mp_.clear();
+        if (p_.masked) mp_.resize(size_t(p_.maskPasses));
+        setMask();
     }
     // Live change: levels apply at once, a new pass count rebuilds the filters.
     void update(const ClipParams& p) {
         int it = p.iterations > kMaxIter ? kMaxIter : (p.iterations < 0 ? 0 : p.iterations);
-        if (it != p_.iterations) { setup(p); return; }
-        p_ = p; p_.iterations = it;
+        int mk = p.maskPasses < 1 ? 1 : (p.maskPasses > kMaxMask ? kMaxMask : p.maskPasses);
+        if (it != p_.iterations || p.masked != p_.masked || (p.masked && mk != p_.maskPasses)) { setup(p); return; }
+        p_ = p; p_.iterations = it; p_.maskPasses = mk;
+        setMask();
     }
     long long clippedCount() const { return clipped_; }
     long long totalCount() const { return total_; }
-    int delay() const { return distLp_.delay() + mainLp_.delay() * (1 + p_.iterations); }
+    static constexpr int kMaxMask = 3;
+    int delay() const {
+        if (p_.masked) return MaskedPass::kDelay * p_.maskPasses + mainLp_.delay() * p_.iterations;
+        return distLp_.delay() + mainLp_.delay() * (1 + p_.iterations);
+    }
+    // Most the hearing-model passes turned any band's distortion down, dB.
+    double maskReductionDb() const { double r = 0; for (const MaskedPass& m : mp_) r = r > m.reductionDb() ? r : m.reductionDb(); return r; }
     inline float process(float x) {
         const float t = float(p_.threshold);
-        float c = hardClip(x, t);
-        if (c != x) ++clipped_;
+        float y;
         ++total_;
-        float dl = distLp_.process(c - x);
-        float y = distDelay_.process(c) - float(p_.lfCancel) * dl;
-        y = mainLp_.process(y);
+        if (p_.masked) {
+            y = x;
+            bool first = true, over = false;
+            for (MaskedPass& m : mp_) {
+                y = m.process(y, over);
+                if (first && over) ++clipped_;
+                first = false;
+            }
+        } else {
+            float c = hardClip(x, t);
+            if (c != x) ++clipped_;
+            float dl = distLp_.process(c - x);
+            y = distDelay_.process(c) - float(p_.lfCancel) * dl;
+            y = mainLp_.process(y);
+        }
         for (int i = 0; i < p_.iterations; ++i) {
             float e = y - hardClip(y, t);
             y = itDelay_[i].process(y) - float(p_.overCorrect) * itLp_[i].process(e);
@@ -203,7 +233,9 @@ public:
     double clippedFraction() const { return total_ ? double(clipped_) / double(total_) : 0; }
 
 private:
+    void setMask() { for (MaskedPass& m : mp_) m.set(p_.tauUs, p_.threshold, p_.maskMarginDb, 1.0 - p_.lfCancel); }
     ClipParams p_;
+    std::vector<MaskedPass> mp_;
     Fir distLp_, mainLp_, itLp_[kMaxIter];
     Delay distDelay_, itDelay_[kMaxIter];
     long long clipped_ = 0, total_ = 0;

@@ -1321,6 +1321,55 @@ int main() {
         check("assistant: what goes back to the page is well formed", playout::parseJson(json(a), out) && out["changes"].items.size() == 3 && out["changes"].items[0]["label"].str() == "Clipper drive", "%.0f", 0.0);
     }
 
+    {   // hearing-model clipper (maskclip.h)
+        const int D = MaskedPass::kDelay, N = 96000;
+        auto rmsDiff = [&](const std::vector<float>& a, const std::vector<float>& b, int lag) {
+            double e = 0; int c = 0;
+            for (int i = 30000; i + lag < N; ++i, ++c) { double d = double(a[size_t(i + lag)]) - double(b[size_t(i)]); e += d * d; }
+            return std::sqrt(e / std::max(1, c));
+        };
+        auto tone = [&](double amp) {
+            std::vector<float> x(static_cast<size_t>(N));
+            for (int i = 0; i < N; ++i) x[size_t(i)] = float(amp * (0.8 * std::sin(2 * kPi * 1000.0 * i / 192000.0) + 0.2 * std::sin(2 * kPi * 3170.0 * i / 192000.0)));
+            return x;
+        };
+        auto runPass = [&](const std::vector<float>& x, double marginDb) {
+            MaskedPass m; m.set(50.0, 1.0, marginDb, 1.0);
+            std::vector<float> y(x.size()); bool over = false;
+            for (size_t i = 0; i < x.size(); ++i) y[i] = m.process(x[i], over);
+            return y;
+        };
+        std::vector<float> quiet = tone(0.5), loud = tone(1.5);
+        check("masked clipper: under the clip level the pass is a plain delay", rmsDiff(runPass(quiet, -6), quiet, D) < 1e-6, "%.2e off, %.0f samples late", rmsDiff(runPass(quiet, -6), quiet, D), double(D));
+        std::vector<float> clip(loud.size());
+        for (size_t i = 0; i < loud.size(); ++i) clip[i] = hardClip(loud[i], 1.0f);
+        double open = rmsDiff(runPass(loud, 200), clip, D), shut = rmsDiff(runPass(loud, -80), loud, D), dist = rmsDiff(clip, loud, 0);
+        check("masked clipper: with nothing to hide it is the band-limited clipper", open < 0.05 * dist, "%.4f against a clipped-off part of %.4f", open, dist);
+        check("masked clipper: told that nothing is masked, it puts the clipped-off part back", shut < 0.1 * dist, "%.4f against %.4f", shut, dist);
+        // a tone clipped hard: the distortion left in the band next to it (harmonics well away from the tone are under its mask less)
+        double mid = rmsDiff(runPass(loud, -6), loud, D);
+        check("masked clipper: at its normal setting it keeps what the tone hides and no more", mid < 0.9 * dist && mid > shut, "%.4f of %.4f", mid, dist);
+
+        ClipParams cp; cp.masked = true; cp.iterations = 4;
+        FinalClipper fc; fc.setup(cp);
+        check("masked clipper: the whole clipper reports its delay", fc.delay() == 3 * D + 4 * 160, "%.0f samples", double(fc.delay()));
+        std::vector<float> yq(quiet.size());
+        for (size_t i = 0; i < quiet.size(); ++i) yq[i] = fc.process(quiet[i]);
+        check("masked clipper: quiet audio comes out as it went in, that much later", rmsDiff(yq, quiet, fc.delay()) < 1e-3, "%.2e", rmsDiff(yq, quiet, fc.delay()));
+        uint32_t seed = 7; double lp = 0, peak = 0;
+        FinalClipper fn; fn.setup(cp);
+        Fir band(audioLowpassTaps());
+        for (int i = 0; i < 4 * N; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            lp += 0.02 * ((double(seed >> 8) / 8388608.0 - 1.0) - lp);
+            float y = fn.process(band.process(float(lp * 22.0)));
+            if (i > N) peak = std::max(peak, std::fabs(double(y)));
+        }
+        check("masked clipper: hard-driven noise still stays at the ceiling", peak < 1.08 && fn.clippedFraction() > 0.02, "peak %.3f, %.1f %% clipped", peak, 100 * fn.clippedFraction());
+        Params mp;
+        check("masked clipper: off unless asked for, and the switch goes through the settings", !mp.clip.masked && setParam(mp, "fm.mask", "1") && mp.clip.masked && setParam(mp, "fm.maskPasses", "2") && mp.clip.maskPasses == 2, "%.0f", 0.0);
+    }
+
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");
     return failures ? 1 : 0;
 }

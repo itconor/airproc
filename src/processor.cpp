@@ -52,9 +52,11 @@ void Processor::apply(const Params& p, bool first) {
         if (first) {
             // interpolate x4 and band-limit to 15 kHz in one filter
             up_[c].init(4, 1, audioLowpassTaps(4.0));
-            clip_[c].setup(p.clip);
+            ClipParams cp = p.clip; cp.tauUs = p.preEmphasisUs > 0 ? p.preEmphasisUs : 50.0;
+            clip_[c].setup(cp);
         } else {
-            clip_[c].update(p.clip);
+            ClipParams cp = p.clip; cp.tauUs = p.preEmphasisUs > 0 ? p.preEmphasisUs : 50.0;
+            clip_[c].update(cp);
         }
     }
     for (int k = 0; k < kChains; ++k) { agc_[k].setup(fs, p.agc); exp_[k].setup(fs, p.expander); }

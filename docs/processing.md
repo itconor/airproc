@@ -116,6 +116,24 @@ and its equaliser to another.
   streaming limiters hold their ceilings in dBTP, not just sample peak.
 - **FM**: pre-emphasis (50 or 75 µs), a distortion-cancelled final clipper,
   the stereo encoder, a composite clipper that protects the pilot, and RDS.
+- **Hearing-model clipper** (`fm.mask`, `fm.maskMargin`, `fm.maskPasses`;
+  off by default): the final clipper takes what it clipped off as a signal
+  of its own and, in 11 ms blocks, compares it band by band with what the
+  programme masks as a receiver plays it. Where it would be heard it is
+  turned down to `fm.maskMargin` dB against the masking threshold; where the
+  music covers it, it stays. That lets peaks grow back, so it is done
+  `fm.maskPasses` times and the overshoot passes hold the ceiling at the
+  end. Measured on a two-minute reel of eight songs with the Hit Music
+  preset and the adaptive drive off (measured, not listened to): at the same
+  drive the share of frames with audible clipper distortion fell from 17.9 %
+  to 2.7 % (drive 6) and from 51.1 % to 15.4 % (drive 8), for 0.2 to 0.3 dB
+  less loudness; at the same distortion reading it is 1.1 to 1.4 dB louder.
+  With the adaptive drive on it came out 0.6 dB louder and the drive sat at
+  the top of its range, so raise `fm.adaptBoost` to use the rest. Cost: FM
+  output 35 ms later with three passes, about a tenth more processor time,
+  and MPX overshoots about 0.7 % higher (103.7 % against 103.0 % at drive
+  8); one or two more overshoot passes bring that back. Switching it on or
+  off rebuilds the clipper and clicks. Not yet tried on a transmitter.
 - **Adaptive drive** (`fm.adapt`, `fm.adaptTarget`, `fm.adaptBoost`,
   `fm.adaptCut`): every 21 ms the distortion the final clipper added is
   compared, critical band by critical band, with what the programme masks.

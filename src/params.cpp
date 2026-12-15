@@ -111,6 +111,11 @@ static std::vector<ParamDef> build() {
     num("fm.preemphasis", "Pre-emphasis (0, 50 or 75)", "FM", "us", 0, 75, 25, [](Params& p) -> double& { return p.preEmphasisUs; });
     num("fm.drive", "Clipper drive", "FM", "dB", -6, 12, 0.1, [](Params& p) -> double& { return p.fmDriveDb; });
     num("fm.lfCancel", "LF distortion cancel", "FM", "", 0, 1, 0.05, [](Params& p) -> double& { return p.clip.lfCancel; });
+    flag("fm.mask", "Hide clipper distortion under the music", "FM hearing-model clipper", [](Params& p) -> bool& { return p.clip.masked; });
+    num("fm.maskMargin", "Distortion allowed against what the music hides", "FM hearing-model clipper", "dB", -12, 6, 0.5, [](Params& p) -> double& { return p.clip.maskMarginDb; });
+    d.push_back({"fm.maskPasses", "Passes", "FM hearing-model clipper", "", 1, 3, 1, false,
+                 [](const Params& p) { return double(p.clip.maskPasses); },
+                 [](Params& p, double v) { p.clip.maskPasses = int(v + 0.5); }});
     flag("fm.adapt", "Adaptive drive on", "FM adaptive drive", [](Params& p) -> bool& { return p.clipAdapt.enabled; });
     num("fm.adaptTarget", "Audible distortion allowed", "FM adaptive drive", "%", 0.5, 10, 0.5, [](Params& p) -> double& { return p.clipAdapt.targetPct; });
     num("fm.adaptBoost", "Most added", "FM adaptive drive", "dB", 0, 6, 0.5, [](Params& p) -> double& { return p.clipAdapt.maxBoostDb; });
