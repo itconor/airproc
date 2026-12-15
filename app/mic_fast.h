@@ -15,8 +15,10 @@
 #pragma once
 #include "airproc/mic.h"
 #include "ring.h"
+#include <algorithm>
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 
