@@ -1112,6 +1112,80 @@ int main() {
         check("rds text: PS and radiotext are kept as they go on air", p.rdsPs == "Cafe FM!" && p.rdsRt.size() == 64, "%.0f", double(p.rdsPs.size()));
     }
 
+    {   // declipper
+        const size_t n = 48000 * 6;
+        // music-like: a few drifting tones under a slow envelope, peaks well above the average
+        std::vector<float> x(n);
+        std::mt19937 rng(7);
+        std::normal_distribution<float> g(0.0f, 1.0f);
+        double ph[5] = {0, 1, 2, 3, 4};
+        const double f[5] = {110, 331, 523, 1244, 2960}, a[5] = {0.5, 0.3, 0.25, 0.12, 0.08};
+        float lp = 0;
+        for (size_t i = 0; i < n; ++i) {
+            double v = 0, t = double(i) / 48000.0;
+            for (int k = 0; k < 5; ++k) { ph[k] += 2 * 3.14159265358979 * f[k] * (1 + 0.01 * std::sin(0.7 * t + k)) / 48000.0; v += a[k] * std::sin(ph[k]); }
+            lp += 0.2f * (g(rng) - lp);
+            x[i] = float((v + 0.02 * lp) * (0.55 + 0.45 * std::sin(2 * 3.14159265358979 * 2.1 * t)));
+        }
+        auto run = [&](const std::vector<float>& in, std::vector<float>& out, double& level) {
+            Declipper d;
+            out.assign(in.size(), 0.0f);
+            for (size_t i = 0; i < in.size() + Declipper::kDelay; ++i) {
+                float v = d.process(i < in.size() ? in[i] : 0.0f);
+                if (i >= size_t(Declipper::kDelay)) out[i - Declipper::kDelay] = v;
+            }
+            level = std::max(d.level(0), d.level(1));
+        };
+        std::vector<float> y;
+        double lvl = 0;
+        run(x, y, lvl);
+        check("declipper: unclipped audio comes out sample for sample", y == x && lvl == 0, "level %.2f", lvl);
+
+        const float c = 0.7f;                               // clip well into the peaks
+        std::vector<float> cl(x);
+        size_t nc = 0;
+        for (auto& v : cl) { if (v > c) { v = c; ++nc; } else if (v < -c) { v = -c; ++nc; } }
+        run(cl, y, lvl);
+        double e0 = 0, e1 = 0;
+        bool beyond = true, sane = true;
+        const size_t from = 48000 * 3 + 9600;               // once it has seen enough to be sure
+        for (size_t i = from; i < n; ++i) {
+            if (std::fabs(x[i]) <= c) continue;
+            e0 += double(x[i] - cl[i]) * (x[i] - cl[i]); e1 += double(x[i] - y[i]) * (x[i] - y[i]);
+            if (y[i] != cl[i] && std::fabs(y[i]) < 0.95f * c) beyond = false;
+            if (y[i] * cl[i] < 0 || std::fabs(y[i]) > 4 * c) sane = false;
+        }
+        const double gain = 10 * std::log10(e0 / (e1 + 1e-30));
+        check("declipper: finds the clip level", std::fabs(lvl / c - Declipper::kMarginPublic) < 0.03, "%.3f of the clip level", lvl / c);
+        check("declipper: puts clipped peaks back", gain > 4.0, "error on the clipped samples down %.1f dB (%.1f %% were clipped)", gain, 100.0 * double(nc) / double(n));
+        check("declipper: restored samples lie beyond the clip level, same sign", beyond && sane, "%.0f", double(beyond && sane));
+        bool below = true;
+        for (size_t i = from; i < n; ++i) if (std::fabs(cl[i]) < 0.9f * c && y[i] != cl[i]) below = false;
+        check("declipper: nothing under the clip level is touched", below, "%.0f", double(below));
+
+        std::vector<float> sq(n), sn(n);
+        for (size_t i = 0; i < n; ++i) { sn[i] = float(0.98 * std::sin(2 * 3.14159265358979 * 1000.0 * double(i) / 48000.0)); sq[i] = (i / 240) % 2 ? -0.5f : 0.5f; }
+        run(sn, y, lvl);
+        bool sineOk = y == sn;
+        run(sq, y, lvl);
+        check("declipper: a full-level sine and a square wave are left alone", sineOk && y == sq, "%.0f", double(sineOk));
+
+        {   // in the processor: off by default, off changes nothing, on goes through the preset text
+            Params p;
+            Params q;
+            setParam(q, "declip.enabled", "1");
+            Params back;
+            loadText(back, dumpPreset(q));
+            check("declipper: off by default, and the switch goes through the preset text", !p.declip.enabled && back.declip.enabled, "%.0f", double(back.declip.enabled));
+            Processor on(q);
+            Output out;
+            for (size_t i = 0; i + 4800 <= n; i += 4800) on.process(&cl[i], &cl[i], 4800, out);
+            double pkOut = 0;
+            for (float v : out.streamL) pkOut = std::max(pkOut, double(std::fabs(v)));
+            check("declipper: the processor runs with it on", out.streamL.size() == n / 4800 * 4800 && pkOut > 0.05 && pkOut <= 1.0 && on.blockMeters().declipPct > 0, "output peak %.2f, %.2f %% rebuilt in the last block", pkOut, double(on.blockMeters().declipPct));
+        }
+    }
+
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");
     return failures ? 1 : 0;
 }

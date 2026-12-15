@@ -9,6 +9,7 @@
 #include "loudness.h"
 #include "classify.h"
 #include "clipwatch.h"
+#include "declip.h"
 #include <array>
 #include <vector>
 
@@ -48,6 +49,7 @@ struct StationParams {
 struct Params {
     double hpfHz = 30.0;
     RotatorParams rotator;                   // shared, like the high-pass and AGC
+    DeclipParams declip;                     // puts clipped peaks back, before everything else
     ExpanderParams expander;                 // shared: ahead of the AGC
     AgcParams agc;                           // shared: it rides the input level
     MbAgcParams mbagc;                       // shared; targetDb here is relative to agc.targetDb
@@ -138,6 +140,7 @@ struct BlockMeters {
     float fmAudibleShare = 0;                    // FM clipper, audible frames over the last few seconds, %
     float fmAdaptDb = 0;                         // adaptive clipper drive offset, dB
     float expanderDb[kChains] = {};              // expander: most taken off in this block, dB
+    float declipPct = 0;                         // declipper: samples put back in this block, % (FM chain's input)
     float hfLimitDb = 0;                         // HF limiter: most taken off at 10 kHz in this block, dB
     float bassClipFraction = 0;                  // bass clipper: share of samples clipped in this block
     float corr[kChains] = {};                    // left/right correlation of each output, -1 to +1
@@ -171,6 +174,8 @@ private:
     Params p_;
     Biquad hpf_[kChains][2];             // one front end per chain: each can have its own input
     PhaseRotator rot_[kChains][2];
+    Declipper dc_[kChains][2];
+    bool dcStale_[kChains] = {};             // not run since its chain last shared another's input
     Expander exp_[kChains];
     SpeechDetector sp_[kChains];
     Agc agc_[kChains];

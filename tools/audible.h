@@ -92,7 +92,8 @@ inline long findLag(const std::vector<float>& x, const std::vector<float>& y, si
 // What to judge the output against: the input, put through the stages that
 // shift phase on purpose and change nothing else.  The phase rotator moves the
 // low harmonics of a voice against each other, and the bass clipper's
-// crossover does the same around its split; neither can be heard, but with
+// crossover does the same around its split; the declipper changes the input
+// on purpose.  The first two cannot be heard, but with
 // the bare input as the reference the judge read both as distortion just
 // above its 150 Hz floor ("mostly near 176 Hz" on every programme, and 8 %
 // of frames on speech where it is 1 % without the rotator).
@@ -100,6 +101,13 @@ inline long findLag(const std::vector<float>& x, const std::vector<float>& y, si
 inline void reference(const airproc::Params& p, bool fm, std::vector<float>& l, std::vector<float>& r, double fs = 48000.0) {
     std::vector<float>* ch[2] = {&l, &r};
     for (std::vector<float>* v : ch) {
+        if (p.declip.enabled) {                         // what it rebuilds is meant, not distortion
+            airproc::Declipper d;
+            const size_t n = v->size(), dl = size_t(airproc::Declipper::kDelay);
+            std::vector<float> y(n);
+            for (size_t i = 0; i < n + dl; ++i) { float o = d.process(i < n ? (*v)[i] : 0.0f); if (i >= dl) y[i - dl] = o; }
+            v->swap(y);
+        }
         if (p.rotator.enabled) {
             airproc::PhaseRotator rot;
             rot.setup(fs, p.rotator);

@@ -2,7 +2,7 @@
 
 ## The signal chain
 
-    48 kHz in -> input tools (per input) -> high-pass -> phase rotator
+    48 kHz in -> input tools (per input) -> declipper (optional) -> high-pass -> phase rotator
               -> expander (optional) -> gated AGC -> presenter monitor output
       each chain then starts with stereo width, mono bass and bass enhancement (all optional)
       +-> FM:        5-band crossover -> per band slow AGC -> compressor -> limiter -> sum
@@ -33,6 +33,25 @@ and its equaliser to another.
   polarity of either channel. They belong to the input, not to the preset:
   set them on the **Input & AGC** tab, and they change without a break in the
   audio. The silence switch and the input meters see the input after them.
+- **Declipper** (`declip.enabled`): puts back the peaks of music that was
+  clipped in mastering, before anything else works on it. It looks at each
+  half-wave: a natural peak is rounded, a clipped one has a flat top. When
+  at least eight flat tops in three seconds agree on a level, and that level
+  is the highest the programme reaches, every sample from 96 % of that level
+  up is treated as unknown and rebuilt from the audio either side (Janssen,
+  Veldhuis and Vries 1986), never lower than it arrived (Abel and Smith
+  1991). Audio with no flat tops passes through sample for sample. Off by
+  default. It adds 21 ms of delay to every output **and to the presenter
+  monitor**, so do not use it where presenters listen to the monitor output.
+  Measured, not listened to: on six tracks clipped on purpose so that 0.5, 2
+  and 5 % of samples were flat, the result is on average 2.9 dB closer to
+  the unclipped original (0 to 6 dB by track; nothing got worse), 1.8 dB
+  after a 128 kbit/s MP3, and after the whole Hit Music chain 2 to 5 dB
+  closer to what the chain makes of the unclipped original. It does nothing
+  for a master that was made loud with a limiter and not clipped, which is
+  most of them: of 30 chart tracks tried as 128 kbit/s MP3 it found clipping
+  in one. Cost: under 1 % of one core per channel on the development machine
+  while it is rebuilding, next to nothing when it is not.
 - **High-pass**: removes rumble and DC below the set frequency.
 - **Phase rotator** (`rotator.`): all-pass filters that even out lopsided
   waveforms, mostly voices, so the limiters and clippers have less to do.
@@ -213,7 +232,7 @@ RDS clock time, EON and TMC are not built.
   to the composite and the FM audio alike. Saved with the station.
 - **Presenter monitor** (output signal `cue`): the on-air input after the
   high-pass, rotator, expander and AGC only, into a soft ceiling. It is
-  about 1 ms behind the input, where the processed outputs are tens of
+  about 1 ms behind the input (22 ms with the declipper on), where the processed outputs are tens of
   milliseconds behind, so presenters can wear it without hearing an echo of
   their own voice. `cue.gain` sets its level. What the output itself adds
   still counts: a sound card adds its buffer, and a network output adds the

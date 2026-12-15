@@ -295,6 +295,51 @@ Keep it that way:
 - Before bass enhancement gets a dynamic or loudness-matched mode, look up
   the status of US 5,930,373 and its family.
 
+## Sixth screen: declipper
+
+Done 15 December 2026, web search and Google Patents pages only. The same
+limits apply as above; legal status is Google Patents' own assumption.
+
+What it is built from:
+
+- Janssen, Veldhuis and Vries, "Adaptive interpolation of discrete-time
+  signals that can be modeled as autoregressive processes", IEEE Trans. ASSP
+  34(2), 1986: the samples treated as unknown are interpolated from the
+  audio either side.
+- Abel and Smith, "Restoring a clipped signal", ICASSP 1991: a restored
+  sample may not come out below the clipped one. Their own patent on it,
+  US 5,331,587 (Stanford, filed 1992), ran its full term and expired in
+  May 2012.
+
+Patents that came up:
+
+| Patent | What it claims | Does AirProc do it? |
+|---|---|---|
+| US 9,426,592 (Google, priority 2013, shown active to about 2034) "Audio clipping detection" | Claim 18: calculate a histogram of the signal, find a local maximum in a range of bins, compare it with a local average of the log-histogram values of neighbouring bins, decide from that whether there is clipping. Claims 1 and 19 add a perceptual-effect step | No, and it must stay that way: see the rule below. Detection only; it does not cover the repair |
+| US 8,862,257 / EP 2448204 (Huawei, 2009, active) "Method and device for clipping control" | A per-frame clipping factor stepped by comparing the frame peak with three thresholds, a restoration filter (an all-pass) derived from it, AGC from it | No. No such factor, filter or AGC |
+| US 10,127,918 (Amazon, 2017, active) "Methods for reconstructing an audio signal" | Detect a distorted segment, quantise the audio, a generative model recursively predicts samples forward and produces two or more predictions | No. Nothing is quantised and nothing is predicted forward in alternatives: the unknown samples are solved together, once, from both sides |
+| US 10,924,078 (Dolby, 2017, active) "Inversion of dynamic range control" | Find the parameters of the DRC model that clipped the signal and expand the dynamic range with them | No |
+| US 8,126,578 (Univ. of Washington, 2007) | Iterative linear-prediction repair with "peak rectification" | Closest in method. Shown lapsed in 2016 for unpaid fees; whether it was reinstated was not checked |
+| US 9,679,578 (Sorenson), US 8,392,199 (Fujitsu), US 8,422,698 (Sony) | Various | Shown lapsed or expired |
+
+Not done: an assignee or class search. Nothing was found for Thimeo, Telos,
+Orban, iZotope, CEDAR or Fraunhofer, which is an absence of search hits, not
+proof there is nothing. The claims of all but the Google patent were read
+through a page summary, not directly.
+
+Rules for the declipper:
+
+- Clipping is found from the shape of each half-wave (how much of it sits
+  near its own peak) and from several such flat tops agreeing on a level.
+  Do not build a histogram of sample values to find the clip level, in any
+  form: that is what US 9,426,592 claims. A first prototype did; it was
+  replaced before anything was written into AirProc.
+- Do not quantise the audio or generate alternative forward predictions to
+  choose between (US 10,127,918).
+- Do not estimate a limiter's or compressor's settings from the audio to
+  undo them (US 10,924,078). This rules out "un-limiting" a master by that
+  route.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped

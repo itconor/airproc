@@ -25,6 +25,7 @@ static std::vector<ParamDef> build() {
     num("input.hpf", "High-pass", "Input", "Hz", 10, 80, 1, [](Params& p) -> double& { return p.hpfHz; });
 
     flag("rotator.enabled", "Phase rotator on", "Input", [](Params& p) -> bool& { return p.rotator.enabled; });
+    flag("declip.enabled", "Declipper on", "Declipper", [](Params& p) -> bool& { return p.declip.enabled; });
     num("rotator.freq", "Rotator frequency", "Input", "Hz", 100, 400, 10, [](Params& p) -> double& { return p.rotator.freqHz; });
 
     flag("expander.enabled", "Expander on", "Expander", [](Params& p) -> bool& { return p.expander.enabled; });

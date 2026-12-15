@@ -37,6 +37,8 @@ void Processor::update(const Params& p) { apply(p, false); }
 
 void Processor::apply(const Params& p, bool first) {
     const double fs = 48000.0;
+    if (!first && p.declip.enabled && !p_.declip.enabled)
+        for (auto& k : dc_) for (Declipper& d : k) d.reset();
     for (int c = 0; c < 2; ++c) {
         for (int k = 0; k < kChains; ++k) {
             hpf_[k][c].setHighpass(fs, p.hpfHz, 0.7071067811865476);
@@ -152,8 +154,12 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
         double fl_[kChains], fr_[kChains];
         for (int k = 0; k < kChains; ++k) {
             if (lead[k] != k) { fl_[k] = fl_[lead[k]]; fr_[k] = fr_[lead[k]]; continue; }
-            const float xl = fin(inLs[k][i]), xr = fin(inRs[k][i]);
+            float xl = fin(inLs[k][i]), xr = fin(inRs[k][i]);
             pk(bm_.chainInPeak[k], xl); pk(bm_.chainInPeak[k], xr);
+            if (p_.declip.enabled) {
+                if (dcStale_[k]) { dc_[k][0].reset(); dc_[k][1].reset(); dcStale_[k] = false; }
+                xl = dc_[k][0].process(xl); xr = dc_[k][1].process(xr);
+            }
             fl_[k] = rot_[k][0].process(hpf_[k][0].process(xl));
             fr_[k] = rot_[k][1].process(hpf_[k][1].process(xr));
             exp_[k].process(fl_[k], fr_[k]);
@@ -272,6 +278,7 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
             hpf_[k][0] = hpf_[lead[k]][0]; hpf_[k][1] = hpf_[lead[k]][1]; agc_[k] = agc_[lead[k]];
             rot_[k][0] = rot_[lead[k]][0]; rot_[k][1] = rot_[lead[k]][1]; sp_[k] = sp_[lead[k]];
             exp_[k] = exp_[lead[k]]; bm_.expanderDb[k] = bm_.expanderDb[lead[k]];
+            dcStale_[k] = true;                          // too big to copy every block; it starts afresh instead
             bm_.chainInPeak[k] = bm_.chainInPeak[lead[k]];
         }
         bm_.chainAgcDb[k] = float(agc_[k].gainDb());
@@ -296,6 +303,10 @@ void Processor::process(const float* const* inLs, const float* const* inRs, size
     bm_.fmAudibleShare = float(adapt_.sharePct());
     bm_.fmAdaptDb = float(adapt_.offsetDb());
     bm_.hfLimitDb = float(hfLim_.takeReductionDb());
+    if (p_.declip.enabled) {
+        const int f = lead[kChainFm];
+        bm_.declipPct = float(50.0 * (dc_[f][0].takeRepairedShare() + dc_[f][1].takeRepairedShare()));
+    }
     if (bassTotal_ > bt0) bm_.bassClipFraction = float(double(bassClipped_ - bc0) / double(bassTotal_ - bt0));
     m_.hfLimitMaxDb = std::max(m_.hfLimitMaxDb, double(bm_.hfLimitDb));
     m_.expanderMaxDb = std::max(m_.expanderMaxDb, double(bm_.expanderDb[kChainFm]));

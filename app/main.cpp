@@ -1262,7 +1262,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         }
         o += "},\"clip\":" + num(100 * m.clipFraction) + ",\"cclip\":" + num(100 * m.compositeClipFraction) +
              ",\"stream\":" + num(toDb(m.streamPeak)) + ",\"dab\":" + num(toDb(m.dabPeak)) + ",\"mon\":" + num(toDb(m.monPeak)) + ",\"tone\":" + std::to_string(app.base.station.tone) + ",\"mpx\":" + num(100 * m.mpxPeak) + ",\"mpxPower\":" + num(m.mpxPowerDbr) + ",\"mpxPowerRed\":" + num(m.mpxPowerRedDb) + ",\"audible\":" + num(m.fmAudibleShare) + ",\"adapt\":" + num(m.fmAdaptDb) + (app.base.clipAdapt.enabled ? ",\"adaptOn\":true" : ",\"adaptOn\":false") +
-             ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) +
+             ",\"expander\":[" + num(m.expanderDb[0]) + "," + num(m.expanderDb[1]) + "," + num(m.expanderDb[2]) + "],\"declip\":" + num(m.declipPct) + ",\"hfLimit\":" + num(m.hfLimitDb) + ",\"bassClip\":" + num(100 * m.bassClipFraction) +
              ",\"corr\":[" + num(m.corr[0]) + "," + num(m.corr[1]) + "," + num(m.corr[2]) + "],\"side\":[" + num(m.sideDb[0]) + "," + num(m.sideDb[1]) + "," + num(m.sideDb[2]) + "]" + ",\"cpu\":" + num(cpu) +
              ",\"xruns\":" + std::to_string(S ? S->io.xruns() + S->netXruns() : 0) + ",\"io\":" + jsonStr(S ? S->io.stats() : "") + "}";
         res.body = o;
