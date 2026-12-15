@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,11 +25,18 @@
 class AudioIo {
 public:
     enum Source { kFm = 0, kStream = 1, kDab = 2, kMpx = 3, kMic1 = 4, kMicMix = 8, kCue = 9 };   // 4..7 = microphones 1 to 4
-    struct OutSpec { std::string device; int source = kFm; };
+    // fastFrames > 0: this output and the input device fastCapture are opened
+    // together as one device with a buffer of that many frames, and Config::fast
+    // is called from the sound card's own thread to turn input into output.
+    // Nothing is queued in between, which is what keeps the delay to a few
+    // milliseconds.  One such output at most.
+    struct OutSpec { std::string device; int source = kFm; std::string fastCapture; int fastFrames = 0; };
+    struct FastInfo { bool wanted = false, open = false; std::string capture, playback, error; unsigned inPeriod = 0, outPeriod = 0, inRate = 0, outRate = 0; long long frames = 0; };
     struct Config {
         std::string backend;                 // "" = system default, "null" = no hardware (testing)
         std::vector<std::string> inDevices;  // name, part of a name, or index
         std::vector<OutSpec> outs;
+        std::function<void(const float* in, float* out, size_t frames)> fast;    // both interleaved stereo, 48 kHz
     };
     static const char* sourceName(int s) {
         static const char* mic[5] = {"Microphone 1", "Microphone 2", "Microphone 3", "Microphone 4", "Microphone mix"};
@@ -101,6 +109,20 @@ public:
             outs_.emplace_back(new Port(rate, 2, rate));                   // 1 s
             Port& p = *outs_.back();
             p.source = o.source;
+            if (o.fastFrames > 0 && c.fast && !fast_) {
+                fast_ = c.fast;
+                fastInfo_.wanted = true;
+                p.owner = this;
+                if (haveCtx_ && openDuplex(p, o.device, o.fastCapture, o.fastFrames, err)) { p.fast = true; continue; }
+                fastInfo_.error = haveCtx_ ? err : "no audio system";
+                // The input it would have opened is opened the ordinary way instead.
+                ins_.emplace_back(new Port(48000, 2, 24000));
+                ins_.back()->capture = true;
+                fastFallback_ = int(ins_.size()) - 1;
+                if (!haveCtx_ || !openDevice(*ins_.back(), o.fastCapture, true, err)) { ins_.back()->name = o.fastCapture + " (not available)"; if (haveCtx_) problems_.push_back(err); }
+                problems_.push_back("Low delay for the microphones could not be started (" + fastInfo_.error + "). They run the ordinary way, about a tenth of a second behind.");
+                fast_ = nullptr;
+            }
             if (!haveCtx_ || !openDevice(p, o.device, false, err)) { p.name = o.device + " (not available)"; if (haveCtx_) problems_.push_back(err); continue; }
             if (o.source == kMpx && p.nativeRate != 192000)
                 std::fprintf(stderr, "WARNING: the MPX device runs at %u Hz, not 192000. It is being resampled, which removes the\n"
@@ -114,8 +136,17 @@ public:
                     p->open = false;
                     p->name += " (not available)";
                 }
-        for (size_t i = 0; i < outs_.size() && pace_ < 0; ++i) if (outs_[i]->open) pace_ = int(i);
+        for (size_t i = 0; i < outs_.size() && pace_ < 0; ++i) if (outs_[i]->open && !outs_[i]->fast) pace_ = int(i);
+        for (auto& p : outs_) if (p->fast && !p->open) { fastInfo_.open = false; fastInfo_.error = "the device would not start"; }
     }
+    // The low-delay microphone path: whether it is running and the buffers the sound card gave it.
+    FastInfo fastInfo() const {
+        FastInfo f = fastInfo_;
+        for (auto& p : outs_) if (p->fast) { f.open = p->open; f.frames = p->frames.load(); }
+        return f;
+    }
+    int fastFallbackCapture() const { return fastFallback_; }
+    bool fastRunning() const { for (auto& p : outs_) if (p->fast && p->open) return true; return false; }
     const std::vector<std::string>& problems() const { return problems_; }
     const std::vector<std::string>& inputNames() const { return inNames_; }
     const std::vector<std::string>& outputNames() const { return outNames_; }
@@ -191,7 +222,7 @@ public:
     }
     void write(const airproc::Output& o) {
         for (auto& p : outs_) {
-            if (!p->open) continue;
+            if (!p->open || p->fast) continue;
             if (p->source == kMpx) {
                 tmp_.resize(o.mpx.size() * 2);
                 for (size_t i = 0; i < o.mpx.size(); ++i) tmp_[2 * i] = tmp_[2 * i + 1] = o.mpx[i];
@@ -213,6 +244,8 @@ private:
         SampleRing ring;
         ma_device dev;
         bool open = false, capture = false, readPrimed = false;
+        bool fast = false;                      // input and output in one: see OutSpec
+        AudioIo* owner = nullptr;
         int source = 0;
         std::atomic<bool> primed{false};
         std::atomic<bool> skip{false};          // the queue overflowed: the callback drops half of it
@@ -262,6 +295,55 @@ private:
         notePeak(out);
     }
 
+    static void fastCallback(ma_device* dev, void* output, const void* input, ma_uint32 frames) {
+        Port* p = static_cast<Port*>(dev->pUserData);
+        float* out = static_cast<float*>(output);
+        size_t n = size_t(frames) * 2;
+        p->frames += frames;
+        if (!input || !p->owner->fast_) { for (size_t i = 0; i < n; ++i) out[i] = 0; p->silent += frames; return; }
+        p->owner->fast_(static_cast<const float*>(input), out, frames);
+        float m = p->peak.load(std::memory_order_relaxed);
+        for (size_t i = 0; i < n; ++i) { float v = out[i] < 0 ? -out[i] : out[i]; if (v > m) m = v; }
+        p->peak.store(m, std::memory_order_relaxed);
+    }
+
+    static int pickDevice(ma_device_info* list, ma_uint32 count, const std::string& want) {
+        int pick = -1;
+        bool digits = !want.empty();
+        for (char ch : want) if (!std::isdigit(static_cast<unsigned char>(ch))) digits = false;
+        if (digits && ma_uint32(std::atoi(want.c_str())) < count) pick = std::atoi(want.c_str());
+        for (ma_uint32 i = 0; pick < 0 && i < count; ++i) if (lower(list[i].name) == lower(want)) pick = int(i);
+        for (ma_uint32 i = 0; pick < 0 && i < count; ++i) if (lower(list[i].name).find(lower(want)) != std::string::npos) pick = int(i);
+        if (want == "default") for (ma_uint32 i = 0; i < count; ++i) if (list[i].isDefault) pick = int(i);
+        return pick;
+    }
+    bool openDuplex(Port& p, const std::string& wantOut, const std::string& wantIn, int frames, std::string& err) {
+        ma_device_info *play, *cap;
+        ma_uint32 nPlay, nCap;
+        if (ma_context_get_devices(&ctx_, &play, &nPlay, &cap, &nCap) != MA_SUCCESS) { err = "cannot list audio devices"; return false; }
+        int po = pickDevice(play, nPlay, wantOut), pi = pickDevice(cap, nCap, wantIn);
+        if (po < 0) { err = "no output device matches \"" + wantOut + "\""; return false; }
+        if (pi < 0) { err = "no input device matches \"" + wantIn + "\""; return false; }
+        ma_device_config cfg = ma_device_config_init(ma_device_type_duplex);
+        cfg.sampleRate = 48000;
+        cfg.periodSizeInFrames = ma_uint32(frames);
+        cfg.performanceProfile = ma_performance_profile_low_latency;
+        cfg.noPreSilencedOutputBuffer = MA_TRUE;
+        cfg.dataCallback = fastCallback;
+        cfg.pUserData = &p;
+        cfg.capture.pDeviceID = &cap[pi].id; cfg.capture.format = ma_format_f32; cfg.capture.channels = 2;
+        cfg.playback.pDeviceID = &play[po].id; cfg.playback.format = ma_format_f32; cfg.playback.channels = 2;
+        p.name = play[po].name;
+        ma_result r = ma_device_init(&ctx_, &cfg, &p.dev);
+        if (r != MA_SUCCESS) { err = "cannot open " + std::string(cap[pi].name) + " with " + p.name + ": " + ma_result_description(r); return false; }
+        p.open = true;
+        p.nativeRate = p.dev.playback.internalSampleRate;
+        fastInfo_.capture = cap[pi].name; fastInfo_.playback = p.name;
+        fastInfo_.inPeriod = p.dev.capture.internalPeriodSizeInFrames; fastInfo_.outPeriod = p.dev.playback.internalPeriodSizeInFrames;
+        fastInfo_.inRate = p.dev.capture.internalSampleRate; fastInfo_.outRate = p.dev.playback.internalSampleRate;
+        return true;
+    }
+
     static std::string lower(std::string s) { for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c))); return s; }
 
     bool openDevice(Port& p, const std::string& want, bool capture, std::string& err) {
@@ -301,6 +383,9 @@ private:
     ma_context ctx_;
     bool haveCtx_ = false;
     int pace_ = -1;                              // the open output that sets the pace
+    std::function<void(const float*, float*, size_t)> fast_;
+    FastInfo fastInfo_;
+    int fastFallback_ = -1;
     std::vector<std::string> problems_, inNames_, outNames_;
     std::vector<std::unique_ptr<Port>> ins_, outs_;
     std::vector<float> tmp_;

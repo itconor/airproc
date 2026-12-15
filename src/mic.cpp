@@ -33,14 +33,26 @@ void MicProcessor::update(const MicParams& p) {
     dx_.setup(fs_, p.dynXover[0], p.dynXover[1]);
     for (int b = 0; b < kMicBands; ++b) dyn_[b].setup(fs_, p.dyn[b]);
     double ceil = p.limOn ? p.limCeilingDb : 60.0;
-    if (limRel_ != p.limReleaseMs) { lim_.setup(fs_, ceil, 1000.0 * kLimLook / fs_, p.limReleaseMs); limRel_ = p.limReleaseMs; }
+    if (limRel_ != p.limReleaseMs) { lim_.setup(fs_, ceil, 1000.0 * limLook_ / fs_, p.limReleaseMs); limRel_ = p.limReleaseMs; }
     else lim_.setCeiling(ceil);
     if (first_) {
         first_ = false;
-        for (auto& g : gBuf_) g.assign(kGateLook, 0.0);
-        dry_.assign(kLatency, 0.0f);
+        for (auto& g : gBuf_) g.assign(size_t(gateLook_), 0.0);
+        dry_.assign(size_t(latency()), 0.0f);
         onGain_ = p.on ? 1 : 0;
     }
+}
+
+void MicProcessor::setLive(bool live) {
+    if (live == live_) return;
+    live_ = live;
+    gateLook_ = live ? 0 : kGateLook;
+    limLook_ = live ? 2 : kLimLook;                 // the limiter's shortest: one sample
+    for (auto& g : gBuf_) g.assign(size_t(gateLook_), 0.0);
+    gPos_ = 0;
+    dry_.assign(size_t(latency()), 0.0f);
+    dryPos_ = 0;
+    lim_.setup(fs_, p_.limOn ? p_.limCeilingDb : 60.0, 1000.0 * limLook_ / fs_, p_.limReleaseMs);
 }
 
 void MicProcessor::process(float* x, size_t n, MicMeters& m) {
@@ -66,7 +78,7 @@ void MicProcessor::process(float* x, size_t n, MicMeters& m) {
         inPk = std::max(inPk, std::fabs(raw));
         float dry = dry_[size_t(dryPos_)];
         dry_[size_t(dryPos_)] = raw;
-        dryPos_ = dryPos_ + 1 == kLatency ? 0 : dryPos_ + 1;
+        dryPos_ = dryPos_ + 1 == latency() ? 0 : dryPos_ + 1;
 
         double v = raw * gain_;
         if (p_.hpfOn) v = hpf_[1].process(hpf_[0].process(v));
@@ -116,12 +128,12 @@ void MicProcessor::process(float* x, size_t n, MicMeters& m) {
             else if (gHold_[b] > 0) { --gHold_[b]; want = true; }
             double target = want ? 0.0 : -p_.gateRangeDb;
             gDb_[b] += (target > gDb_[b] ? gAtt_ : gRel_) * (target - gDb_[b]);
-            double d = gBuf_[b][size_t(gPos_)];
-            gBuf_[b][size_t(gPos_)] = band[b];
+            double d = band[b];
+            if (gateLook_) { d = gBuf_[b][size_t(gPos_)]; gBuf_[b][size_t(gPos_)] = band[b]; }
             sum += gDb_[b] > -0.005 ? d : d * std::exp(gDb_[b] * 0.11512925464970229);
             grG[b] = std::max(grG[b], -gDb_[b]);
         }
-        gPos_ = gPos_ + 1 == kGateLook ? 0 : gPos_ + 1;
+        gPos_ = gPos_ + 1 >= gateLook_ ? 0 : gPos_ + 1;
         v = sum;
 
         for (Biquad& q : eq1_) v = q.process(v);
@@ -169,8 +181,8 @@ void MicProcessor::process(float* x, size_t n, MicMeters& m) {
 // ---------------------------------------------------------------------------
 void MicBank::update(const MicBankParams& p) {
     p_ = p;
-    for (int i = 0; i < kMics; ++i) mic_[i].update(p.mic[i]);
-    if (!mixReady_) { mixLim_.setup(48000, p.mixCeilingDb, 1.5, 120); mixReady_ = true; }
+    for (int i = 0; i < kMics; ++i) { mic_[i].update(p.mic[i]); mic_[i].setLive(p.live); }
+    if (!mixReady_ || live_ != p.live) { live_ = p.live; mixLim_.setup(48000, p.mixCeilingDb, live_ ? 2000.0 / 48000 : 1.5, 120); mixReady_ = true; }
     else mixLim_.setCeiling(p.mixCeilingDb);
 }
 
@@ -352,6 +364,7 @@ const std::vector<MicSharedDef>& micSharedDefs() {
         {"mics.prio.hold", "Hold after the lead stops", "ms", 0, 3000, 10, false, [](const MicBankParams& p) { return p.prioHoldMs; }, [](B p, double v) { p.prioHoldMs = v; }},
         {"mics.prio.release", "Come-back time", "ms", 20, 3000, 10, false, [](const MicBankParams& p) { return p.prioReleaseMs; }, [](B p, double v) { p.prioReleaseMs = v; }},
         {"mics.autoMix", "Share the mix between whoever is talking", "", 0, 1, 1, true, [](const MicBankParams& p) { return p.autoMix ? 1.0 : 0.0; }, [](B p, double v) { p.autoMix = v >= 0.5; }},
+        {"mics.live", "Live: no look-ahead (3.5 ms less delay; the gate and limiter act as the sound arrives)", "", 0, 1, 1, true, [](const MicBankParams& p) { return p.live ? 1.0 : 0.0; }, [](B p, double v) { p.live = v >= 0.5; }},
         {"mics.mixCeiling", "Mix ceiling", "dBFS", -24, 0, 0.1, false, [](const MicBankParams& p) { return p.mixCeilingDb; }, [](B p, double v) { p.mixCeilingDb = v; }},
     };
     return d;

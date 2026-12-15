@@ -10,6 +10,7 @@
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
 #include "airproc/assist.h"
+#include "../app/mic_fast.h"
 #include "analysis.h"
 #include "audible.h"
 #include <cstdio>
@@ -394,6 +395,85 @@ int main() {
             worst = 0;
             for (size_t i = size_t(lat); i < x.size(); ++i) worst = std::max(worst, double(std::fabs(z[i] - x[i - size_t(lat)])));
             check("mic: bypass is the input with the same delay", worst < 1e-6, "worst error %.2g", worst);
+        }
+        {   // live: look-ahead off, one sample of delay, and the limiter still holds its ceiling
+            std::vector<float> x(48000);
+            for (float& v : x) v = 0.1f * nd(rng);
+            MicProcessor mp;
+            mp.update(flat()); mp.setLive(true);
+            std::vector<float> y = x;
+            MicMeters mm;
+            for (size_t i = 0; i < y.size(); i += 64) mp.process(y.data() + i, std::min<size_t>(64, y.size() - i), mm);
+            double worst = 0;
+            for (size_t i = 1; i < x.size(); ++i) worst = std::max(worst, double(std::fabs(y[i] - x[i - 1])));
+            check("mic live: all off is one sample of delay", worst < 1e-6 && mp.latency() == 1, "worst error %.2g, %.0f sample", worst, double(mp.latency()));
+            MicParams lp = flat(); lp.limOn = true; lp.limCeilingDb = -6; lp.gainDb = 12;
+            MicProcessor ml;
+            ml.update(lp); ml.setLive(true);
+            std::vector<float> z = sine(48000, 220, 0.5, 1.0);
+            for (size_t i = 0; i < z.size(); i += 64) ml.process(z.data() + i, 64 <= z.size() - i ? 64 : z.size() - i, mm);
+            check("mic live: the limiter holds its ceiling with no look-ahead", analysis::peak(z, 0) <= dbToLin(-6) * 1.0005, "peak %.2f dBFS", linToDb(analysis::peak(z, 0)));
+            mp.setLive(false);
+            MicBank bank;
+            MicBankParams bp;
+            int a = bank.latency(), b = bank.mixLatency();
+            bp.live = true; bank.update(bp);
+            check("mic live: delay of a microphone and of the mix, ordinary and live", a == 167 && b == 238 && bank.latency() == 1 && bank.mixLatency() == 2 && mp.latency() == 167,
+                  "%.0f samples ordinary, %.0f live", double(a), double(bank.latency()));
+            MicBankParams fromText;
+            check("mic live: the switch goes through the settings text", setMicParam(fromText, "mics.live", "1") && fromText.live && dumpMics(fromText).find("mics.live=1") != std::string::npos && !MicBankParams().live, "%.0f", 0.0);
+        }
+        {   // the chain gives the same audio whatever size of block it is handed (the low-delay path hands it small ones)
+            std::vector<float> x(96000);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * float(std::sin(2 * M_PI * 180 * i / 48000.0)) * (i % 24000 < 14000 ? 1.0f : 0.01f) + 0.01f * nd(rng);
+            MicParams p;
+            std::vector<float> a = x, b = x;
+            MicProcessor pa, pb;
+            pa.update(p); pb.update(p);
+            MicMeters mm;
+            for (size_t i = 0; i < a.size(); i += 480) pa.process(a.data() + i, 480, mm);
+            for (size_t i = 0; i < b.size();) { size_t n = std::min<size_t>(1 + (i * 7) % 96, b.size() - i); pb.process(b.data() + i, n, mm); i += n; }
+            double worst = 0;
+            for (size_t i = 0; i < a.size(); ++i) worst = std::max(worst, double(std::fabs(a[i] - b[i])));
+            check("mic: the same audio in 10 ms blocks and in small uneven ones", worst < 1e-7, "worst difference %.2g", worst);
+        }
+        {   // low-delay path: what the sound card hands in comes back in the same call, late only by the chain
+            MicBank bank;
+            MicBankParams bp;
+            for (MicParams& m : bp.mic) { m = flat(); m.inMix = true; }
+            bp.autoMix = false; bp.mixCeilingDb = 0;
+            bank.update(bp);
+            int pick[4] = {1, -1, -1, -1};                 // microphone 1 on the right channel
+            bool fed[4] = {false, true, false, false};     // microphone 2 comes from the processing loop
+            MicFast fast([&bank](const float* const* in, size_t n, std::vector<float>* out, std::vector<float>& mix, MicBankMeters& m) { bank.process(in, n, out, mix); m = bank.meters(); },
+                         pick, fed, 0);
+            const size_t blk = 96, total = 48000;
+            std::vector<float> in(total * 2, 0.0f), out(total * 2, 0.0f), two(480, 0.25f);
+            in[2 * 5000 + 1] = 0.5f;                       // one click on the right channel
+            in[2 * 5000] = 0.9f;                           // and something on the left, which must not come through
+            std::vector<float> tin[4], tout[4], tmix, gotOut, gotMix;
+            MicBankMeters mm;
+            float peakIn = 0;
+            for (size_t at = 0; at < total; at += blk) {
+                if (at % 480 == 0) fast.feed(1, two.data(), 480);
+                fast.audio(in.data() + 2 * at, out.data() + 2 * at, blk);
+                if (at % 480 == 384 && fast.take(480, tin, tout, tmix, mm)) {
+                    gotOut.insert(gotOut.end(), tout[0].begin(), tout[0].end());
+                    gotMix.insert(gotMix.end(), tmix.begin(), tmix.end());
+                    peakIn = std::max(peakIn, mm.mic[0].inPeak);
+                }
+            }
+            size_t where = 0, n = 0;
+            for (size_t i = 0; i < total; ++i) if (std::fabs(out[2 * i]) > 0.01f) { where = i; ++n; }
+            check("mic low delay: a click comes back the chain's delay later and nothing more", n == 1 && where == 5000 + 167 && std::fabs(out[2 * where] - 0.5f) < 1e-6 && out[2 * where + 1] == out[2 * where],
+                  "%.0f samples late", double(where) - 5000);
+            size_t seen = 0;
+            for (float v : gotOut) if (std::fabs(v - 0.5f) < 1e-6) ++seen;
+            float mixTop = 0;
+            for (float v : gotMix) mixTop = std::max(mixTop, std::fabs(v));
+            check("mic low delay: the processing loop gets the same audio, the meters and the other microphones in the mix",
+                  seen == 1 && std::fabs(peakIn - 0.5f) < 1e-6 && std::fabs(mixTop - 0.75f) < 1e-3 && gotOut.size() > 40000 && fast.slips() == 0,
+                  "%.0f samples collected, mix peak %.2f", double(gotOut.size()), mixTop);
         }
         {   // EQ shapes
             MicParams p = flat(); p.eq1On = true;

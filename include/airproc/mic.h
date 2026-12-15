@@ -9,7 +9,8 @@
 // Every block is a textbook design: cookbook biquads, Linkwitz-Riley
 // crossovers, feed-forward gain computers, a zero-crossing pitch estimate
 // for the de-esser and gain sharing (D. Dugan, 1975) for the automatic mix.
-// The delay through a channel is fixed at 3.5 ms whatever is switched on.
+// The delay through a channel is fixed at 3.5 ms whatever is switched on,
+// or one sample with look-ahead off ("live").
 #pragma once
 #include "dynamics.h"
 #include <functional>
@@ -92,6 +93,7 @@ struct MicBankParams {
     double prioHoldMs    = 400;
     double prioReleaseMs = 500;
     bool   autoMix       = true; // share the gain between whoever is talking
+    bool   live          = false; // no look-ahead: one sample of delay, for a presenter listening to it
     double mixCeilingDb  = -3;
 };
 
@@ -139,8 +141,14 @@ public:
     static constexpr int kLimLook  = 72;     // 1.5 ms
     static constexpr int kLatency  = kGateLook + kLimLook - 1;
 
+    static constexpr int kLiveLatency = 1;   // with look-ahead off
+
     MicProcessor() { update(MicParams()); }
     void update(const MicParams& p);
+    // Look-ahead off: the gate opens as the word arrives and the limiter
+    // catches a peak on the sample itself.  One sample of delay.
+    void setLive(bool live);
+    int latency() const { return gateLook_ + limLook_ - 1; }
     // In place.  Fills the meters with the worst case over these n samples.
     void process(float* x, size_t n, MicMeters& m);
     // Level of what just left the gate and compressor, for priority and mixing (mean square, ~30 ms).
@@ -172,6 +180,8 @@ private:
     double dynEnv_ = 0;
     LookaheadLimiter lim_;
     double limRel_ = -1;
+    int gateLook_ = kGateLook, limLook_ = kLimLook;
+    bool live_ = false;
     std::vector<float> dry_;
     int dryPos_ = 0;
     double pow_ = 0;
@@ -184,6 +194,9 @@ public:
     // in[i]: n samples for microphone i (null = silence).  out[i] and mix get n samples each.
     void process(const float* const* in, size_t n, std::vector<float>* out, std::vector<float>& mix);
     const MicBankMeters& meters() const { return m_; }
+    // Samples of delay: through one microphone, and through the mix (which has a limiter of its own).
+    int latency() const { return mic_[0].latency(); }
+    int mixLatency() const { return latency() + (live_ ? 1 : 71); }
 
 private:
     MicBankParams p_;
@@ -191,7 +204,7 @@ private:
     MicBankMeters m_;
     double duck_[kMics] = {0, 0, 0, 0}, share_[kMics] = {1, 1, 1, 1}, mixGain_[kMics] = {1, 1, 1, 1};
     int leadHold_ = 0;
-    bool mixReady_ = false;
+    bool mixReady_ = false, live_ = false;
     LookaheadLimiter mixLim_;
 };
 

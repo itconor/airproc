@@ -127,6 +127,7 @@ public:
             airproc::MicBankParams p;
             { std::lock_guard<std::mutex> g(mu_); p = micParams_; }
             mics_.update(p);
+            micLat_ = mics_.latency(); micMixLat_ = mics_.mixLatency();
         }
         mics_.process(in, n, out.mic, out.micMix);
         for (int k = 0; k < airproc::kMics; ++k)
@@ -138,6 +139,31 @@ public:
         for (size_t i = 0; i < n; ++i) push(kMicMix, out.micMix[i], out.micMix[i]);
         micNow_ = mics_.meters();
     }
+    // The same in two halves, for the low-delay path (mic_fast.h): micsRun in
+    // the sound card's thread, micsShow later in the processing loop with
+    // what it produced.  Only one of the two ways runs at a time.
+    void micsRun(const float* const* in, size_t n, std::vector<float>* out, std::vector<float>& mix, airproc::MicBankMeters& m) {
+        if (micDirty_.exchange(false)) {
+            airproc::MicBankParams p;
+            { std::lock_guard<std::mutex> g(mu_); p = micParams_; }
+            mics_.update(p);
+            micLat_ = mics_.latency(); micMixLat_ = mics_.mixLatency();
+        }
+        mics_.process(in, n, out, mix);
+        m = mics_.meters();
+    }
+    void micsShow(const std::vector<float>* in, size_t n, const airproc::Output& out, const airproc::MicBankMeters& m) {
+        for (int k = 0; k < airproc::kMics; ++k)
+            for (size_t i = 0; i < n; ++i) {
+                push(kMicIn1 + k, in[k][i], in[k][i]);
+                push(kMic1 + k, out.mic[k][i], out.mic[k][i]);
+            }
+        for (size_t i = 0; i < n; ++i) push(kMicMix, out.micMix[i], out.micMix[i]);
+        micNow_ = m;
+    }
+    // Samples of delay through one microphone and through the mix, as now set.
+    int micLatency() const { return micLat_.load(); }
+    int micMixLatency() const { return micMixLat_.load(); }
     // out is cleared and refilled: n frames of stream/monitor, 4n of MPX.
     void process(const float* l, const float* r, size_t n, airproc::Output& out) {
         const float* ls[airproc::kChains] = {l, l, l};
@@ -217,6 +243,7 @@ private:
     airproc::Processor proc_;
     airproc::BlockMeters hist_[kHist];
     std::atomic<bool> micDirty_{false};
+    std::atomic<int> micLat_{airproc::MicProcessor::kLatency}, micMixLat_{airproc::MicProcessor::kLatency + 71};
     airproc::MicBankParams micParams_;
     airproc::MicBank mics_;
     airproc::MicBankMeters micHist_[kHist], micNow_;

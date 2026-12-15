@@ -340,6 +340,14 @@ Rules for the declipper:
   undo them (US 10,924,078). This rules out "un-limiting" a master by that
   route.
 
+## Microphones: low delay
+
+Added 15 December 2026; no search was run for it. Running a processing
+function inside a duplex audio callback with a small buffer is how every
+audio workstation and plug-in host has worked since the 1990s (ASIO, 1997;
+Core Audio, 2001; JACK, 2002). "Live" removes look-ahead from a gate and a
+limiter, which is how both were built before look-ahead existed.
+
 ## Tuning assistant
 
 Added 15 December 2026; no search was run for it. It is a person asking a

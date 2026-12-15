@@ -5,6 +5,7 @@
 #include "audio_io.h"
 #include "airproc/mic.h"
 #include "engine.h"
+#include "mic_fast.h"
 #include "icecast.h"
 #include "net_audio.h"
 #include "webstream.h"
@@ -113,6 +114,8 @@ struct IoConfig {
     std::string mic[4];          // microphones 1 to 4: "<L|R|LR>;<input entry>", empty = not connected
     std::string route[3];        // per processing chain (FM, DAB, Streaming): the input entry it takes, empty = the on-air programme
     int netTtl = 16, ptpDomain = 0, netBufferMs = 150;
+    int micFast = 0;                           // low delay for the microphones: the sound card buffer in frames, 0 = off
+    bool micFastGiven = false;
     int uecpPort = 0;                          // UDP port for UECP from a playout or RDS system; 0 = not listening
     bool uecpGiven = false;
     bool ptp = false;
@@ -123,6 +126,7 @@ struct IoConfig {
         for (const std::string& i : inputs) o += "input=" + i + "\n";
         for (const std::string& x : outputs) o += "output=" + x + "\n";
         for (int i = 0; i < 4; ++i) if (!mic[i].empty()) o += "mic" + std::to_string(i + 1) + "=" + mic[i] + "\n";
+        o += "micFast=" + std::to_string(micFast) + "\n";
         for (const auto& f : fix) {
             if (f.second.plain() || std::find(inputs.begin(), inputs.end(), f.first) == inputs.end()) continue;
             char b[96];
@@ -153,6 +157,7 @@ struct IoConfig {
                     fix[v.substr(size_t(used))] = f;
                 }
             }
+            else if (k == "micFast") { int n = std::atoi(v.c_str()); micFast = n <= 0 ? 0 : std::max(16, std::min(1024, n)); micFastGiven = true; }
             else if (k == "backup") backupDir = v;
             else if (k == "routeFm") route[0] = v;
             else if (k == "routeDab") route[1] = v;
@@ -239,6 +244,13 @@ struct Session {
     AudioIo io;
     Router router;
     std::list<LoopFile> loops;
+    // The microphones' low-delay path (mic_fast.h).
+    std::unique_ptr<MicFast> fast;
+    bool fastOn = false;                                 // it is running; the processing loop does not process the microphones
+    int fastSrc = -1;                                    // the microphone input that is on its sound card
+    std::vector<float> fastIn[4];
+    std::string fastWhy;                                 // why it is not running, when it was asked for
+    ~Session() { io.stop(); }                            // the sound card threads use fast: stop them before anything goes
     std::unique_ptr<BackupPlayer> backup;
     std::unique_ptr<PtpClock> ptp;                       // before the senders: they use it until they stop
     std::vector<std::unique_ptr<RtpReceiver>> netIns;
@@ -1555,7 +1567,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(spec) + ",\"pick\":" + jsonStr(pick == 1 ? "R" : pick == 2 ? "LR" : "L") + ",\"label\":" + jsonStr(label) + "}";
         }
         o += "],\"route\":{\"fm\":" + jsonStr(app.io.route[0]) + ",\"dab\":" + jsonStr(app.io.route[1]) + ",\"stream\":" + jsonStr(app.io.route[2]) + "}";
-        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"uecpPort\":" + std::to_string(app.io.uecpPort) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
+        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"micFast\":" + std::to_string(app.io.micFast) + ",\"uecpPort\":" + std::to_string(app.io.uecpPort) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
              ",\"ptp\":" + (app.io.ptp ? "true" : "false") + ",\"ptpDomain\":" + std::to_string(app.io.ptpDomain) + ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") +
              ",\"busy\":" + (S ? "false" : "true") + ",\"devices\":{\"in\":[";
         if (S) for (size_t i = 0; i < S->io.inputNames().size(); ++i) o += (i ? "," : "") + jsonStr(S->io.inputNames()[i]);
@@ -1586,7 +1598,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
     } else if (p == "/api/mic/schema") {
         static const MicParams fresh;
         static const MicBankParams freshBank;
-        std::string o = "{\"count\":" + std::to_string(kMics) + ",\"latencyMs\":" + num(MicProcessor::kLatency / 48.0) + ",\"mic\":[";
+        std::string o = "{\"count\":" + std::to_string(kMics) + ",\"latencyMs\":" + num(app.engine->micLatency() / 48.0) + ",\"mic\":[";
         bool first = true;
         for (const MicDef& d : micDefs()) {
             o += std::string(first ? "" : ",") + "{\"key\":" + jsonStr(d.key) + ",\"label\":" + jsonStr(d.label) + ",\"group\":" + jsonStr(d.group) + ",\"unit\":" + jsonStr(d.unit) +
@@ -1642,7 +1654,15 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             for (int b = 0; b < kMicBands; ++b) o += (b ? "," : "") + num(a.compGr[b]);
             o += "]}";
         }
-        res.body = o + "],\"mix\":" + num(toDb(m.mixPeak)) + ",\"mixLim\":" + num(m.mixLimGr) + "}";
+        // How late a microphone comes out: the chain itself, and when the low-delay path is running the sound card's two buffers.
+        o += "],\"delay\":{\"chainMs\":" + num(app.engine->micLatency() / 48.0) + ",\"mixMs\":" + num(app.engine->micMixLatency() / 48.0);
+        if (S) {
+            AudioIo::FastInfo f = S->io.fastInfo();
+            o += std::string(",\"wanted\":") + (S->cfg.micFast > 0 ? "true" : "false") + ",\"running\":" + (S->fastOn && f.open ? "true" : "false") + ",\"asked\":" + std::to_string(S->cfg.micFast) +
+                 ",\"inFrames\":" + std::to_string(f.inPeriod) + ",\"outFrames\":" + std::to_string(f.outPeriod) + ",\"inRate\":" + std::to_string(f.inRate) + ",\"outRate\":" + std::to_string(f.outRate) +
+                 ",\"capture\":" + jsonStr(f.capture) + ",\"playback\":" + jsonStr(f.playback) + ",\"why\":" + jsonStr(S->fastWhy) + ",\"slips\":" + std::to_string(S->fast ? S->fast->slips() : 0);
+        }
+        res.body = o + "},\"mix\":" + num(toDb(m.mixPeak)) + ",\"mixLim\":" + num(m.mixLimGr) + "}";
     } else if (p == "/api/mic/preset/export") {
         // Download a voice preset, or what microphone ?mic= is using now.
         std::string name = cleanName(req.param("name")), text;
@@ -1667,6 +1687,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         std::string label, safe, err;
         for (int i = 0; i < 4; ++i) if (!next.micGiven[i]) next.mic[i] = app.io.mic[i];      // an older page does not send them: they stay
         if (!next.uecpGiven) next.uecpPort = app.io.uecpPort;
+        if (!next.micFastGiven) next.micFast = app.io.micFast;
         next.fix = app.io.fix;                                                               // the input tools are set on their own (/api/inputs/fix)
         if (next.inputs.size() > 16 || next.outputs.size() > 32) err = "16 inputs and 32 outputs at most";
         for (size_t i = 0; err.empty() && i < next.inputs.size(); ++i) checkInput(next.inputs[i], label, err);
@@ -2053,8 +2074,42 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
         s->micSrcs.back().spec = spec;
         wanted.push_back({spec, s->micSrc[m]});
     }
+    // Low delay for the microphones: the first microphone that is on a sound
+    // card, and the first sound card output that carries a microphone, are
+    // opened as one device and the chain runs in its thread.
+    std::string fastCapture, fastOutSpec;
+    if (cfg.micFast > 0) {
+        for (int m = 0; m < 4 && s->fastSrc < 0; ++m)
+            if (s->micSrc[m] >= 0 && s->micSrcs[size_t(s->micSrc[m])].spec.compare(0, 7, "device:") == 0) s->fastSrc = s->micSrc[m];
+        for (const std::string& spec : cfg.outputs) {
+            size_t c = spec.find(':');
+            int source = 0;
+            if (c == std::string::npos || !AudioIo::parseSource(spec.substr(0, c), source) || source < AudioIo::kMic1 || source > AudioIo::kMicMix) continue;
+            std::string where = spec.substr(c + 1);
+            if (IcecastSpec::isIcecast(where) || NetSpec::isNet(where)) continue;
+            fastOutSpec = spec;
+            break;
+        }
+        if (s->fastSrc < 0 || fastOutSpec.empty()) {
+            s->fastWhy = s->fastSrc < 0 ? "no microphone is connected to a sound card input" : "no microphone or mix output goes to a sound card";
+            s->problems.push_back("Low delay for the microphones is on but cannot run: " + s->fastWhy + ". They run the ordinary way, about a tenth of a second behind.");
+            s->fastSrc = -1;
+        } else {
+            fastCapture = s->micSrcs[size_t(s->fastSrc)].spec.substr(7);
+            int pick[4], source = 0;
+            bool fed[4];
+            for (int m = 0; m < 4; ++m) { pick[m] = s->micSrc[m] == s->fastSrc ? s->micPick[m] : -1; fed[m] = s->micSrc[m] >= 0 && s->micSrc[m] != s->fastSrc; }
+            AudioIo::parseSource(fastOutSpec.substr(0, fastOutSpec.find(':')), source);
+            Engine* eng = app.engine;
+            s->fast.reset(new MicFast([eng](const float* const* in, size_t n, std::vector<float>* out, std::vector<float>& mix, MicBankMeters& m) { eng->micsRun(in, n, out, mix, m); },
+                                      pick, fed, source - AudioIo::kMic1));
+            MicFast* mf = s->fast.get();
+            ioCfg.fast = [mf](const float* in, float* out, size_t frames) { mf->audio(in, out, frames); };
+        }
+    }
     for (const auto& w : wanted) {
         const std::string& spec = w.first;
+        if (s->fast && w.second == s->fastSrc) continue;          // opened with its output, below
         size_t planned = plan.size();
         struct Tag { std::vector<Planned>& plan; size_t from; int mic; ~Tag() { for (size_t i = from; i < plan.size(); ++i) plan[i].mic = mic; } } tag{plan, planned, w.second};
         if (!checkInput(spec, label, err)) { s->problems.push_back(err); continue; }
@@ -2109,6 +2164,7 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
             AudioIo::OutSpec o;
             o.device = where;
             o.source = source;
+            if (s->fast && spec == fastOutSpec) { o.fastCapture = fastCapture; o.fastFrames = cfg.micFast; fastOutSpec.clear(); }
             ioCfg.outs.push_back(o);
         }
         std::printf("%s output -> %s\n", AudioIo::sourceName(source), label.c_str());
@@ -2116,6 +2172,23 @@ static std::unique_ptr<Session> buildSession(const IoConfig& cfg, App& app) {
 
     s->io.start(ioCfg);
     for (const std::string& pr : s->io.problems()) s->problems.push_back(pr);
+    if (s->fast) {
+        Session* S = s.get();
+        Session::MicSrc& ms = S->micSrcs[size_t(S->fastSrc)];
+        AudioIo::FastInfo f = S->io.fastInfo();
+        if (S->io.fastRunning()) {
+            S->fastOn = true;
+            ms.label = f.capture;
+            std::printf("Microphones: low delay on %s and %s, buffers of %u and %u frames\n", f.capture.c_str(), f.playback.c_str(), f.inPeriod, f.outPeriod);
+        } else {
+            S->fastWhy = f.error;
+            int idx = S->io.fastFallbackCapture();                // the ordinary way instead
+            if (idx >= 0) {
+                ms.label = S->io.captureName(size_t(idx));
+                ms.pull = [S, idx](float* l, float* r, size_t n) { return S->io.readCapture(size_t(idx), l, r, n); };
+            }
+        }
+    }
 
     for (const Planned& pl : plan) {
         Session* S = s.get();
@@ -2455,6 +2528,7 @@ int main(int argc, char** argv) {
         else if (a == "--return-secs") optReturnSecs = std::atof(val().c_str());
         else if (a == "--net-interface") { cli.netIface = val(); cliIo = true; }
         else if (a == "--net-ttl") { cli.netTtl = std::max(1, std::min(255, std::atoi(val().c_str()))); cliIo = true; }
+        else if (a == "--mic-fast") { int n = std::atoi(val().c_str()); cli.micFast = n <= 0 ? 0 : std::max(16, std::min(1024, n)); cli.micFastGiven = true; cliIo = true; }
         else if (a == "--net-buffer") { cli.netBufferMs = std::max(20, std::min(1000, std::atoi(val().c_str()))); cliIo = true; }
         else if (a == "--ptp") { cli.ptp = true; cliIo = true; }
         else if (a == "--ptp-domain") { cli.ptp = true; cli.ptpDomain = std::max(0, std::min(127, std::atoi(val().c_str()))); cliIo = true; }
@@ -2496,6 +2570,10 @@ int main(int argc, char** argv) {
                       "  --output dab:<name|n>       48 kHz audio for a DAB encoder\n"
                       "  --output stream:<name|n>    48 kHz audio for a streaming encoder\n"
                       "  --output mpx:<name|n>       192 kHz composite for an FM exciter\n"
+                      "\n"
+                      "  --mic-fast 96               low delay for the microphones: run them inside the sound card's own\n"
+                      "                              thread with a buffer of this many frames (96 = 2 ms; 0 = off).  Needs a\n"
+                      "                              microphone on a sound card input and a mic1..4 or micmix sound card output\n"
                       "\n"
                       "In place of a sound card an output can go to the network as 24-bit RTP:\n"
                       "  --output dab:aes67:239.69.83.2:5004      (1 ms packets, announced by SAP)\n"
@@ -2972,7 +3050,9 @@ int main(int argc, char** argv) {
             S.router.process(l.data(), r.data(), blk);
             const float *cl[3], *cr[3];
             for (int k = 0; k < 3; ++k) S.router.chainFeed(k, l.data(), r.data(), blk, cl[k], cr[k]);
-            for (Session::MicSrc& ms : S.micSrcs) {
+            for (size_t k = 0; k < S.micSrcs.size(); ++k) {
+                Session::MicSrc& ms = S.micSrcs[k];
+                if (S.fastOn && int(k) == S.fastSrc) continue;       // on the low-delay sound card: not read here
                 ms.l.resize(blk); ms.r.resize(blk);
                 ms.ok = ms.pull && ms.pull(ms.l.data(), ms.r.data(), blk);
                 if (!ms.ok) { std::fill(ms.l.begin(), ms.l.end(), 0.0f); std::fill(ms.r.begin(), ms.r.end(), 0.0f); }
@@ -2980,7 +3060,7 @@ int main(int argc, char** argv) {
             const float* micIn[4];
             for (int m = 0; m < 4; ++m) {
                 micIn[m] = nullptr;
-                if (S.micSrc[m] < 0) continue;
+                if (S.micSrc[m] < 0 || (S.fastOn && S.micSrc[m] == S.fastSrc)) continue;
                 Session::MicSrc& ms = S.micSrcs[size_t(S.micSrc[m])];
                 if (S.micPick[m] == 2) {
                     S.micBuf[m].resize(blk);
@@ -2988,7 +3068,14 @@ int main(int argc, char** argv) {
                     micIn[m] = S.micBuf[m].data();
                 } else micIn[m] = S.micPick[m] == 1 ? ms.r.data() : ms.l.data();
             }
-            engine.processMics(micIn, blk, out);
+            if (S.fastOn) {
+                // The chain is running in the sound card's thread.  Hand it the
+                // microphones that are not on that card and collect what it made.
+                for (int m = 0; m < 4; ++m) if (micIn[m]) S.fast->feed(m, micIn[m], blk);
+                MicBankMeters mm;
+                S.micSrcs[size_t(S.fastSrc)].ok = S.fast->take(blk, S.fastIn, out.mic, out.micMix, mm);
+                engine.micsShow(S.fastIn, blk, out, mm);
+            } else engine.processMics(micIn, blk, out);
             engine.process(cl, cr, blk, out);
             S.io.write(out);
             auto stereo = [&](int source) {

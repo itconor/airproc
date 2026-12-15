@@ -102,7 +102,7 @@ An alert is posted to the address as
 
 | Request | Purpose |
 |---|---|
-| `GET /api/mic/schema`, `/api/mic/state`, `/api/mic/meters` | settings, their values, and the meters |
+| `GET /api/mic/schema`, `/api/mic/state`, `/api/mic/meters` | settings, their values, and the meters; `delay` in the meters says whether the low-delay path is running and with what buffers |
 | `POST /api/mic/set` | `mic2.gate.range=18` lines; settings shared by all four start `mics.` |
 | `POST /api/mic/preset/load?mic=2&name=` | load a voice preset on a microphone (`save` likewise) |
 | `GET /api/mic/preset/export?name=`, `POST /api/mic/preset/import?name=` | voice presets as files |

@@ -1167,7 +1167,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   var MIC = { schema: null, state: null, sel: 0, timer: null, pending: {}, undo: [], ab: {}, io: null, inputs: {}, strips: [], form: null, msg: '' };
   var jsonOf = function (r) { return r.json(); };
   function micPage(p) {
-    p.appendChild(el('p', 'note', 'A second processor, for voices. Four microphones, each with its own de-esser, three-band gate, two equalisers, leveller, three-band compressor and limiter, its own input and its own outputs. It works beside the programme chains and takes no part in the silence switch-over. Every microphone is delayed by 3.5 ms, whatever is switched on.'));
+    p.appendChild(el('p', 'note', 'A second processor, for voices. Four microphones, each with its own de-esser, three-band gate, two equalisers, leveller, three-band compressor and limiter, its own input and its own outputs. It works beside the programme chains and takes no part in the silence switch-over. The chain itself delays a microphone by 3.5 ms, but the sound card buffers around it add far more unless \u201cLow delay\u201d is on under Inputs and outputs below: a presenter who listens to their own processed voice needs that.'));
     var top = el('div', 'saverow'), ss = el('select'), ld = el('button', 'btn ghost', 'Recall session'), nm = el('input'), sv = el('button', 'btn ghost', 'Save session'), ms = el('span', 'note');
     ss.id = 'micSess'; nm.placeholder = 'Session name (all four microphones as they are now)'; nm.maxLength = 40; ms.id = 'micMsg'; ms.style.margin = '0';
     ld.addEventListener('click', function () { if (ss.value) post('/api/mic/session/load?name=' + encodeURIComponent(ss.value)).then(function (r) { micSay(r.ok ? 'Session "' + r.name + '" recalled.' : 'Could not recall that session.'); MIC.undo = []; micRefresh(true); }); });
@@ -1440,6 +1440,18 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
         t.bars['in'].parentNode.title = 'Input peak ' + a['in'].toFixed(0) + ' dBFS'; t.bars.out.parentNode.title = 'Output peak ' + a.out.toFixed(0) + ' dBFS';
         t.duck.style.display = a.duck > 0.5 ? '' : 'none'; t.duck.textContent = '−' + a.duck.toFixed(0) + ' dB under the lead';
       });
+      var dl = $('micDelay');
+      if (dl && m.delay) {
+        var q = m.delay, f1 = function (v) { return v < 0.1 ? 'under 0.1 ms' : (Math.round(v * 10) / 10) + ' ms'; }, t = '';
+        if (q.running) {
+          var io = q.inFrames / (q.inRate || 48000) * 1000 + q.outFrames / (q.outRate || 48000) * 1000;
+          t = 'Running on ' + q.capture + (q.playback !== q.capture ? ' and ' + q.playback : '') + '. About ' + f1(io + q.chainMs) + ' in to out: ' + f1(q.chainMs) + ' in the chain, ' + f1(io) + ' in the sound card\u2019s buffers (' + q.inFrames + ' and ' + q.outFrames + ' frames), plus its converters.' +
+              ((q.inRate && q.inRate !== 48000) || (q.outRate && q.outRate !== 48000) ? ' The card is not running at 48 kHz, which adds a little more: set it to 48 kHz.' : '');
+        } else if (q.wanted) t = 'Not running' + (q.why ? ': ' + q.why : '') + '.';
+        else t = 'The chain adds ' + f1(q.chainMs) + '; the sound card buffers add about 100 ms.';
+        if (dl.textContent !== t) dl.textContent = t;
+        dl.className = 'note' + (q.wanted && !q.running ? ' warn' : '');
+      }
       var mx = $('micMixLvl'); if (mx) mx.textContent = 'Mix: peak ' + (m.mix < -100 ? 'silent' : m.mix.toFixed(0) + ' dBFS') + (m.mixLim > 0.2 ? ', limiter ' + m.mixLim.toFixed(1) + ' dB off' : '');
     }).catch(function () {}).then(function () { setTimeout(micPoll, 90); });
   }
@@ -1453,7 +1465,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   function ioBody(d) {
     return d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
       .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
-      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).concat(d.uecpPort == null ? [] : ['uecpPort=' + d.uecpPort]).join('\n') + '\n';
+      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).concat(d.uecpPort == null ? [] : ['uecpPort=' + d.uecpPort]).concat(d.micFast == null ? [] : ['micFast=' + d.micFast]).join('\n') + '\n';
   }
   // The Network tab's audio network settings.  Saved on their own: the rest of
   // the set-up is read fresh and sent back as it is.
@@ -1525,6 +1537,14 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       c.appendChild(x); mrow.appendChild(c);
     });
     card.appendChild(mrow);
+    // Low delay: the chain runs inside the sound card's own thread.
+    var frow = el('div', 'chips'), fsel = selectOf([['0', 'Off: about a tenth of a second'], ['48', 'On, 1 ms buffer'], ['96', 'On, 2 ms buffer'], ['144', 'On, 3 ms buffer'], ['240', 'On, 5 ms buffer'], ['480', 'On, 10 ms buffer']], String(d.micFast || 0)), fst = el('span', 'note');
+    if (fsel.selectedIndex < 0) { fsel.appendChild(new Option('On, ' + d.micFast + ' frames', String(d.micFast))); fsel.value = String(d.micFast); }
+    frow.className = 'chips srcrow'; frow.style.marginTop = '10px'; fst.id = 'micDelay'; fst.style.margin = '6px 0 0'; fst.style.flexBasis = '100%';
+    fsel.addEventListener('change', function () { var n = parseInt(fsel.value, 10) || 0; micApplyIo(function (dd) { dd.micFast = n; }); });
+    frow.appendChild(el('strong', null, 'Low delay')); frow.appendChild(fsel); frow.appendChild(fst);
+    card.appendChild(frow);
+    card.appendChild(el('p', 'note', 'For a presenter who hears their own processed voice. The first microphone that is on a sound card, and the first sound card output carrying a microphone or the mix, are run as one device with a small buffer, so the voice comes back a few milliseconds late in place of a tenth of a second. Other microphones on that same input share it. Start at 2 ms; if you hear clicks, go up. Microphones and outputs elsewhere (another sound card, the network) still work, the ordinary way. For the last few milliseconds, switch on \u201cLive: no look-ahead\u201d under Between the microphones.'));
     var addOut = el('button', 'btn ghost', 'Add an output'); addOut.style.marginTop = '12px';
     addOut.addEventListener('click', function () { MIC.form = { type: 'out' }; micConn(); });
     card.appendChild(addOut);
