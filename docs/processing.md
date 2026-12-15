@@ -105,11 +105,14 @@ and its equaliser to another.
   well under for ten seconds, the drive creeps up (0.05 dB/s): back to
   `fm.drive` always, and above it only while the clipper has work to do. It stays within `fm.adaptBoost` dB above and `fm.adaptCut`
   dB below `fm.drive`. Off in blank settings; on in every shipped preset
-  except Classical and Jazz, with no boost and up to 6 dB of cut, because
-  the final clipper is far more audible on a bare voice than on music at the
-  same drive (a presenter through Hit Music: audible in 38 % of frames at
-  fixed drive, 6 % with 3 dB of cut allowed, 1 % with 6 dB; the voice is then
-  2.4 dB quieter than the music on FM). The meters show the audible share and
+  except Classical and Jazz, with 5 % allowed, up to 3 dB of boost and up to
+  6 dB of cut. The deep cut is there because the final clipper is far more
+  audible on a bare voice than on music at the same drive (a presenter
+  through Hit Music: audible in 38 % of frames at fixed drive, 6 % with 3 dB
+  of cut allowed, 1.9 % with 6 dB; the voice is then 2.5 dB quieter than the
+  music on FM, and dense pop 0.4 dB quieter than at fixed drive). It follows
+  the clipper's distortion, not what kind of programme it is: nothing here
+  detects speech. The meters show the audible share and
   the drive offset whether it is on or off. On five full songs with the Hit
   Music preset and a 5 % target, the average loudness was within 0.6 LU of
   fixed drive and the worst two-second bursts of audible distortion fell from

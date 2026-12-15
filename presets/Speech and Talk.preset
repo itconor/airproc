@@ -4,8 +4,9 @@
 # Fast AGC, 3:1 compression strongest in the voice bands, presence lifted a little, bass held back.
 # A starting point worked out from how the stages behave, not tuned by ear. Measured on two
 # minutes of pop music: -9.5 LUFS at an FM receiver, DAB -15.5, streaming -15.4; final clipper on 0.10 % of samples.
-# Adaptive drive is on (up to 6 dB off while the clipper can be heard): on speech the clipper was audible in 11 to 18 %
-# of frames without it and 0.6 % with it; FM loudness on speech goes from -9.3 to between -12.5 and -13.7 LUFS. Measured, not listened to.
+# Adaptive drive is on (up to 6 dB off while the clipper can be heard, up to 3 dB on while it cannot): on speech the
+# clipper was audible in 11 to 18 % of frames without it and 1.4 to 1.7 % with it; FM loudness on speech goes from
+# -9.3 to between -11.1 and -13.0 LUFS. Measured, not listened to.
 input.hpf=40
 rotator.enabled=1
 rotator.freq=200
@@ -204,8 +205,8 @@ fm.bassClip=0
 fm.bassClipFreq=150
 fm.bassClipLevel=-3
 fm.adapt=1
-fm.adaptTarget=2
-fm.adaptBoost=0
+fm.adaptTarget=5
+fm.adaptBoost=3
 fm.adaptCut=6
 fm.drive=1.5
 mpx.compositeClip=1

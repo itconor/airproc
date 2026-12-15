@@ -4,8 +4,9 @@
 # Wide AGC, multiband AGC, 2.5:1 five-band compression with medium release, a little bass and top.
 # A starting point worked out from how the stages behave, not tuned by ear. Measured on two
 # minutes of pop music: -10.6 LUFS at an FM receiver, DAB -15.7, streaming -14.8; final clipper on 0.05 % of samples.
-# Adaptive drive is on (up to 6 dB off while the clipper can be heard): on a presenter's voice the clipper was audible
-# in 6.1 % of frames without it and 0.6 % with it; FM loudness on mixed programme goes from -10.6 to -12.7 LUFS. Measured, not listened to.
+# Adaptive drive is on (up to 6 dB off while the clipper can be heard, up to 3 dB on while it cannot): on a presenter's
+# voice the clipper was audible in 6.1 % of frames without it and 1.4 % with it; on mixed programme 3.5 % and 1.1 %,
+# with FM loudness going from -10.6 to -11.4 LUFS. Measured, not listened to.
 input.hpf=30
 rotator.enabled=1
 rotator.freq=200
@@ -204,8 +205,8 @@ fm.bassClip=0
 fm.bassClipFreq=150
 fm.bassClipLevel=-3
 fm.adapt=1
-fm.adaptTarget=2
-fm.adaptBoost=0
+fm.adaptTarget=5
+fm.adaptBoost=3
 fm.adaptCut=6
 fm.drive=2
 mpx.compositeClip=1
