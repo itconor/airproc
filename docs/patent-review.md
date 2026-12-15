@@ -66,7 +66,7 @@ are worked out from the filing date, not looked up.
 | Loudness hold | Go, with rules | See the rules below. Nearest: Harman US 9,413,322; DTS US 9,685,921 and US 9,312,829. **A patent attorney should look at these three before anything is sold** |
 | True-peak limiting | Go, one flag | Still one stage (the Dolby patent above). See the Amazon note below |
 | Multiplex power limit | Go | ITU-R BS.412; the Orban filing of 2001 has expired |
-| Speech reading that changes the processing | **Not built** | Dolby EP 2979267 B1 (runs to about 2034) claims classifying audio with confidence values and continuously adjusting a volume leveller, equaliser or similar from them. Its US relatives were not read |
+| Speech reading that changes the processing | **Not built** | Dolby US 10,803,879 (to about 2034): classifying audio with confidence values and continuously adjusting a device that modifies the audio from them. See "Speech reading" below, re-read 15 December 2026 |
 | `airproc-tune` | Go | See below |
 
 ### Rules for the multiband AGC
@@ -101,6 +101,35 @@ biased by the speech decision; runs to about March 2029).
 
 Do not connect the reading to any gain, level control or equaliser without
 a new look at EP 2979267 and its relatives, preferably by an attorney.
+
+#### Re-read, 15 December 2026
+
+The claims of the family were read again, from Google Patents (its
+rendering of the claims, in places through page summaries; the EPO register
+refused the request, and each status below is Google's own assumption, not
+a legal finding). AirProc is free and open source and is not going to be
+sold; that lowers the stakes but is no exemption, because making, using and
+distributing are covered as well as selling.
+
+| Patent | Status shown | What the independent claims need | A speech reading that moves the FM clipper drive |
+|---|---|---|---|
+| EP 2979267 B1 | Revoked (date and ground not seen) | Confidence value per audio type; continuous adjustment of one of four named devices: dialog enhancer, surround virtualiser, volume leveller, equaliser | Not in force. A clipper or limiter was never named |
+| EP 3598448 B2 (divisional) | Active to March 2034; maintained in amended form in 2023 after an opposition; fees shown paid in 2026 for GB, DE, FR | One independent claim. Any "audio improving device", but also: a context type of VoIP or non-VoIP as well as content types; a content classifier and a context classifier built on it; confidence values normalised into weights; the parameter set as a weighted sum of one preset value per audio type; continuous | Probably outside: no VoIP context, no weighted sum of presets |
+| US 9,842,605 B2 | Active to March 2034 | Any "audio improving device"; a short-term content classifier and a long-term context classifier built on its results; continuous adjustment from a confidence value | Unclear. AirProc's detector is one stage |
+| US 10,803,879 B2 | Active to March 2034 | Repeated real-time classification, each with a confidence value; a device that modifies the audio from adjustable parameters; continuous adjustment using weights from the confidence values, positively for one audio type and negatively for another. No device, audio type or classifier structure is named | **Close.** "Drive down as speech confidence rises" reads onto it |
+| "Volume leveler controller" family: US 9,548,713 B2, EP 2979358 B1 (same priority date) | Active to March 2034 | Content type with confidence values; continuous adjustment of a volume leveller's dynamic gain, up for informative content and down for interfering. The description defines a volume leveller as keeping playback volume consistent against a target loudness | Unlikely: not a leveller, and the other direction. The later continuation US 12,166,460 claims short-term and long-term gain to a target loudness, with no classification. EP 3190702, EP 3217545 and EP 4080763 of this family were not read |
+| US 8,195,454 B2 | Active to about March 2029 | Per-band level change, per-band minimum tracking, an adaptive threshold per band biased by a speech / non-speech decision | No |
+
+What follows from it:
+
+- The rule above stays, and the reason is now US 10,803,879, not
+  EP 2979267.
+- A two-state switch (speech or not, with a fixed ramp, nothing scaled by a
+  confidence value) might be outside "continuous adjustment from confidence
+  values". That is a question for a patent attorney; it is not built.
+- The adaptive clipper drive (third screen) classifies nothing. It follows
+  the clipper's own measured distortion, which is why it backs off more on
+  a bare voice. That is what AirProc does instead.
 
 ### The tuning tool
 
