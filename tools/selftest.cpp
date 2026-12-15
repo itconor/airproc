@@ -9,6 +9,7 @@
 #include "airproc/params.h"
 #include "airproc/sts_import.h"
 #include "airproc/mic.h"
+#include "airproc/assist.h"
 #include "analysis.h"
 #include "audible.h"
 #include <cstdio>
@@ -1184,6 +1185,60 @@ int main() {
             for (float v : out.streamL) pkOut = std::max(pkOut, double(std::fabs(v)));
             check("declipper: the processor runs with it on", out.streamL.size() == n / 4800 * 4800 && pkOut > 0.05 && pkOut <= 1.0 && on.blockMeters().declipPct > 0, "output peak %.2f, %.2f %% rebuilt in the last block", pkOut, double(on.blockMeters().declipPct));
         }
+    }
+
+    {   // tuning assistant: requests, answers, and the check on what a model proposes
+        using namespace assist;
+        Params p;
+        Config c;
+        c.provider = "claude";
+        const std::string sys = systemText("fm.drive: Gain into the \"final\" clipper.\n"), user = userText(p, "Input peak dBFS: -3\n", "voices are harsh\non FM");
+        playout::Json j;
+        bool ok = playout::parseJson(claudeBody(c, sys, user), j);
+        check("assistant: the Claude request is well formed", ok && j["model"].str() == "claude-opus-5-5" && j["fallbacks"].str() == "default" &&
+              j["output_config"]["effort"].str() == "medium" && j["output_config"]["format"]["type"].str() == "json_schema" &&
+              j["output_config"]["format"]["schema"]["required"].items.size() == 2 && j["system"].items.size() == 1 &&
+              j["system"].items[0]["cache_control"]["type"].str() == "ephemeral" && j["messages"].items[0]["content"].str() == user &&
+              j["thinking"].type == playout::Json::kNull && j["temperature"].type == playout::Json::kNull, "%.0f bytes", double(claudeBody(c, sys, user).size()));
+        c.model = "claude-haiku-5-5";
+        playout::Json jh;
+        playout::parseJson(claudeBody(c, sys, user), jh);
+        c.provider = "ollama"; c.model.clear();
+        playout::Json jo;
+        ok = playout::parseJson(ollamaBody(c, sys, user), jo);
+        check("assistant: no fallback asked of a model without one; the Ollama request is well formed",
+              jh["fallbacks"].type == playout::Json::kNull && ok && jo["model"].str() == "llama3.1" && jo["messages"].items.size() == 2 && jo["format"]["type"].str() == "object", "%.0f", double(ok));
+        check("assistant: what is sent names every setting and nothing about the station",
+              sys.find("fm.drive | FM | Clipper drive") != std::string::npos && sys.find("LOCKED") != std::string::npos &&
+              user.find("fm.drive=3") != std::string::npos && user.find("rds.") == std::string::npos && sys.find("rds.ps") == std::string::npos, "%.0f characters", double(sys.size()));
+
+        std::string text, model, err;
+        const std::string good = "{\"model\":\"claude-opus-5-5\",\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":\"{\\\"reply\\\":\\\"ok\\\",\\\"changes\\\":[]}\"}]}";
+        bool r1 = readClaude(good, 200, text, model, err) && text == "{\"reply\":\"ok\",\"changes\":[]}" && model == "claude-opus-5-5";
+        bool r2 = !readClaude("{\"model\":\"m\",\"stop_reason\":\"refusal\",\"content\":[]}", 200, text, model, err) && err.find("declined") != std::string::npos;
+        bool r3 = !readClaude("{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}", 401, text, model, err) && err.find("key was not accepted") != std::string::npos;
+        bool r4 = !readClaude("<html>gateway</html>", 502, text, model, err) && !readClaude("{\"model\":\"m\",\"stop_reason\":\"max_tokens\",\"content\":[]}", 200, text, model, err);
+        bool r5 = readOllama("{\"model\":\"x\",\"message\":{\"content\":\"{}\"}}", 200, text, model, err) && !readOllama("{\"error\":\"model 'x' not found\"}", 404, text, model, err) && err.find("not found") != std::string::npos;
+        check("assistant: answers, refusals and errors are read", r1 && r2 && r3 && r4 && r5, "%.0f of 5", double(r1 + r2 + r3 + r4 + r5));
+
+        Answer a = vet(p, "{\"reply\":\"Eased the drive.\",\"changes\":["
+                          "{\"key\":\"fm.drive\",\"value\":1.55,\"why\":\"cleaner\"},"
+                          "{\"key\":\"fm.drive\",\"value\":0,\"why\":\"twice\"},"
+                          "{\"key\":\"fm.band.5.limit.threshold\",\"value\":-999,\"why\":\"lower\"},"
+                          "{\"key\":\"mpx.pilot\",\"value\":12,\"why\":\"locked\"},"
+                          "{\"key\":\"rds.ps\",\"value\":1,\"why\":\"identity\"},"
+                          "{\"key\":\"declip.enabled\",\"value\":0,\"why\":\"same\"},"
+                          "{\"key\":\"declip.enabled\",\"value\":\"1\",\"why\":\"text\"},"
+                          "{\"key\":\"fm.adapt\",\"value\":0.7,\"why\":\"switch\"}]}");
+        bool v = a.ok && a.changes.size() == 3 && a.changes[0].key == "fm.drive" && std::fabs(a.changes[0].to - 1.6) < 1e-9 && a.changes[0].from == 3 &&
+                 a.changes[1].to == -30 && a.changes[2].key == "fm.adapt" && a.changes[2].to == 1 && a.dropped.size() == 4;
+        check("assistant: a proposal is held to the settings list, its range and step; locked and unknown ones are dropped", v, "%.0f kept, %.0f dropped", double(a.changes.size()), double(a.dropped.size()));
+        Params after = p;
+        for (const Change& ch : a.changes) setParam(after, ch.key, numText(ch.to));
+        check("assistant: an accepted proposal changes only what it names", std::fabs(after.fmDriveDb - 1.6) < 1e-9 && after.mpx.pilotLevel == p.mpx.pilotLevel && after.rdsPs == p.rdsPs && !after.declip.enabled, "drive %.1f dB", after.fmDriveDb);
+        check("assistant: an answer that is not in the form asked for is refused", !vet(p, "Sure! Turn the drive down.").ok && !vet(p, "[]").ok && !vet(p, "{\"reply\":\"\",\"changes\":[]}").ok, "%.0f", 0.0);
+        playout::Json out;
+        check("assistant: what goes back to the page is well formed", playout::parseJson(json(a), out) && out["changes"].items.size() == 3 && out["changes"].items[0]["label"].str() == "Clipper drive", "%.0f", 0.0);
     }
 
     std::printf("\n%s\n", failures ? "SELF-TEST FAILED" : "all checks passed");

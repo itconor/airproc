@@ -16,9 +16,11 @@
 #include "auth.h"
 #include "cluster.h"
 #include "insight.h"
+#include "airproc/assist.h"
 #include "version.h"
 #include <chrono>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -484,6 +486,25 @@ struct App {
     Engine* engine = nullptr;
     insight::History history;    // one reading a second for the graphs
     insight::EventLog events;    // what happened, and where alerts go
+
+    // Tuning assistant (assist.h).  One question at a time; the answer is
+    // fetched by the page when it is ready.
+    std::mutex assistMu;
+    assist::Config assistCfg;
+    int assistJob = 0;
+    bool assistBusy = false;
+    std::string assistResult;
+    void assistLoad() {
+        std::ifstream f(dataDir + "/assist.txt", std::ios::binary);
+        std::string line;
+        while (std::getline(f, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (line.compare(0, 9, "provider=") == 0) assistCfg.provider = line.substr(9);
+            else if (line.compare(0, 6, "model=") == 0) assistCfg.model = line.substr(6);
+            else if (line.compare(0, 4, "url=") == 0) assistCfg.url = line.substr(4);
+        }
+        if (assistCfg.provider != "claude" && assistCfg.provider != "ollama") assistCfg.provider.clear();
+    }
     std::string presetName;      // the preset last loaded or saved; empty when none has been
     std::string presetRef;       // the settings as that preset left them, to tell when they have been changed
 
@@ -1195,6 +1216,77 @@ static bool handleCluster(App& app, const HttpRequest& req, HttpResponse& res) {
     return true;
 }
 
+// The tuning assistant's request, sent by the curl program (as alerts and
+// now-playing are).  The key and the question go to curl in files only this
+// account can read, never on its command line, and the files are removed
+// afterwards.
+static bool writePrivate(const std::string& path, const std::string& data) {
+#ifdef _WIN32
+    std::ofstream o(path, std::ios::binary | std::ios::trunc);
+    o << data;
+    return bool(o);
+#else
+    int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return false;
+    size_t done = 0;
+    while (done < data.size()) { ssize_t n = ::write(fd, data.data() + done, data.size() - done); if (n <= 0) break; done += size_t(n); }
+    ::close(fd);
+    return done == data.size();
+#endif
+}
+static std::string curlQuoted(const std::string& s) {
+    std::string o = "\"";
+    for (char c : s) { if (c == '\\' || c == '"') o += '\\'; if (c != '\n' && c != '\r') o += c; }
+    return o + "\"";
+}
+static void assistRun(App& app, int job, assist::Config cfg, std::string key, std::string body, Params base) {
+    const bool claude = cfg.provider == "claude";
+    std::string url = cfg.url;
+    while (!url.empty() && url.back() == '/') url.pop_back();
+    const std::string stem = app.dataDir + "/assist-" + std::to_string(job), bodyFile = stem + ".json", cfgFile = stem + ".curl";
+    std::string conf = "url = " + curlQuoted(claude ? "https://api.anthropic.com/v1/messages" : url + "/api/chat") + "\n"
+                       "header = \"content-type: application/json\"\n"
+                       "data-binary = " + curlQuoted("@" + bodyFile) + "\n";
+    if (claude) {
+        conf += "header = " + curlQuoted("x-api-key: " + key) + "\nheader = \"anthropic-version: 2026-10-21\"\n";
+        if (assist::hasFallback(assist::modelOf(cfg))) conf += "header = \"anthropic-beta: server-side-fallback-2026-07-01\"\n";
+    }
+    assist::Answer a;
+    std::string out;
+    if (!writePrivate(bodyFile, body) || !writePrivate(cfgFile, conf)) a.error = "The request could not be written to the settings folder.";
+    else {
+        PipedChild c;
+        if (!c.start({"curl", "-s", "-S", "-m", "240", "--proto", "=http,https", "-A", "AirProc", "-w", "\n%{http_code}", "-K", cfgFile}, PipedChild::kRead))
+            a.error = "The curl program could not be started.";
+        else {
+            char buf[8192];
+            for (;;) {
+                long got = c.read(buf, sizeof buf, 250000);
+                if (got <= 0) break;
+                if (out.size() < 4000000) out.append(buf, size_t(got));
+            }
+            int code = c.wait(2000), status = 0;
+            size_t nl = out.rfind('\n');
+            if (nl != std::string::npos) { status = std::atoi(out.c_str() + nl + 1); out.resize(nl); }
+            if (code == 6) a.error = "The server's name was not found. Is this computer on the internet?";
+            else if (code == 7) a.error = claude ? "Could not connect to the service." : "Could not connect to the Ollama server at that address.";
+            else if (code == 28) a.error = "No answer in time. Try again.";
+            else if (code == 35 || code == 60) a.error = "The server's https certificate was not accepted.";
+            else if (code != 0 && out.empty()) a.error = "The request could not be sent (curl error " + std::to_string(code) + ").";
+            else {
+                std::string text, model, err;
+                bool ok = claude ? assist::readClaude(out, status, text, model, err) : assist::readOllama(out, status, text, model, err);
+                if (!ok) a.error = err;
+                else { a = assist::vet(base, text); a.model = model.empty() ? assist::modelOf(cfg) : model; }
+            }
+        }
+    }
+    std::remove(bodyFile.c_str());
+    std::remove(cfgFile.c_str());
+    std::lock_guard<std::mutex> g(app.assistMu);
+    if (app.assistJob == job) { app.assistResult = assist::json(a); app.assistBusy = false; }
+}
+
 // peer: the request came from another server of the group, signed; it is taken as an engineer's.
 static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool peer = false) {
     const std::string& p = req.path;
@@ -1383,6 +1475,16 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
                    ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") + ",\"source\":" + jsonStr(AIRPROC_SOURCE_URL) + "}";
     } else if (p == "/api/events") {
         res.body = "{\"now\":" + std::to_string(static_cast<long long>(std::time(nullptr))) + ",\"events\":" + app.events.json() + "}";
+    } else if (p == "/api/assist" && !isPost) {
+        std::string key;
+        bool have = app.secrets.get("assist-key", key) && !key.empty();
+        std::lock_guard<std::mutex> g(app.assistMu);
+        res.body = "{\"provider\":" + jsonStr(app.assistCfg.provider) + ",\"model\":" + jsonStr(app.assistCfg.model) + ",\"url\":" + jsonStr(app.assistCfg.url) +
+                   ",\"keySet\":" + (have ? "true" : "false") + ",\"claudeModel\":" + jsonStr(assist::kClaudeModel) + ",\"ollamaModel\":" + jsonStr(assist::kOllamaModel) + "}";
+    } else if (p == "/api/assist/answer" && !isPost) {
+        std::lock_guard<std::mutex> g(app.assistMu);
+        if (std::atoi(req.param("job").c_str()) != app.assistJob) res.body = "{\"ok\":false,\"error\":\"That question was replaced by a newer one.\"}";
+        else res.body = app.assistBusy ? "{\"pending\":true}" : app.assistResult;
     } else if (p == "/api/alerts" && !isPost) {
         insight::AlertConfig c = app.events.config();
         res.body = "{\"url\":" + jsonStr(c.url) + ",\"level\":" + std::to_string(c.minLevel) + "}";
@@ -1630,6 +1732,63 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         else if (!c.url.empty() && c.url.compare(0, 7, "http://") != 0 && c.url.compare(0, 8, "https://") != 0) err = "The address must start with http:// or https://";
         else if (!app.events.setConfig(c)) err = "The setting could not be saved.";
         res.body = err.empty() ? "{\"ok\":true}" : "{\"ok\":false,\"error\":" + jsonStr(err) + "}";
+    } else if (p == "/api/assist") {
+        // Body: lines of provider=claude|ollama|(empty), model=, url=, and key= when a new key is given.
+        assist::Config c;
+        std::string key, err;
+        bool haveKey = false;
+        std::istringstream in(req.body);
+        std::string line;
+        while (std::getline(in, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (line.compare(0, 9, "provider=") == 0) c.provider = line.substr(9);
+            else if (line.compare(0, 6, "model=") == 0) c.model = line.substr(6);
+            else if (line.compare(0, 4, "url=") == 0) c.url = line.substr(4);
+            else if (line.compare(0, 4, "key=") == 0) { key = line.substr(4); haveKey = !key.empty(); }
+        }
+        bool modelOk = c.model.size() <= 100;
+        for (char ch : c.model) if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '_' || ch == ':' || ch == '/' || ch == '-')) modelOk = false;
+        if (!c.provider.empty() && c.provider != "claude" && c.provider != "ollama") err = "Choose Claude, Ollama or off.";
+        else if (!modelOk) err = "That is not a model name.";
+        else if (c.provider == "ollama" && c.url.compare(0, 7, "http://") != 0 && c.url.compare(0, 8, "https://") != 0) err = "The Ollama address must start with http:// or https://";
+        else if (c.url.size() > 300 || key.size() > 400) err = "That is too long.";
+        else if (haveKey && !app.secrets.put("assist-key", key)) err = "The key could not be stored.";
+        else {
+            std::lock_guard<std::mutex> g(app.assistMu);
+            app.assistCfg = c;
+            if (!writeFileAtomic(app.dataDir + "/assist.txt", "provider=" + c.provider + "\nmodel=" + c.model + "\nurl=" + c.url + "\n")) err = "The setting could not be saved.";
+        }
+        res.body = err.empty() ? "{\"ok\":true}" : "{\"ok\":false,\"error\":" + jsonStr(err) + "}";
+    } else if (p == "/api/assist/ask") {
+        // Body: JSON with "question", "meters" (the page's summary of the last minute) and "help" (its explanations of the controls).
+        playout::Json j;
+        std::string err, key;
+        assist::Config cfg;
+        { std::lock_guard<std::mutex> g(app.assistMu); cfg = app.assistCfg; }
+        std::string question;
+        if (!playout::parseJson(req.body, j)) err = "The question could not be read.";
+        else {
+            question = j["question"].str();
+            if (question.empty()) err = "Type what you hear or what you want first.";
+            else if (question.size() > 2000) err = "That is too long: say it in a few sentences.";
+            else if (cfg.provider.empty()) err = "The assistant is not set up yet.";
+            else if (cfg.provider == "claude" && !(app.secrets.get("assist-key", key) && !key.empty())) err = "No API key has been saved.";
+        }
+        if (!err.empty()) { res.body = "{\"ok\":false,\"error\":" + jsonStr(err) + "}"; return; }
+        Params base;
+        { std::lock_guard<std::mutex> g(app.mu); base = app.base; }
+        const std::string sys = assist::systemText(j["help"].str().substr(0, 80000)), user = assist::userText(base, j["meters"].str().substr(0, 8000), question);
+        const std::string body = cfg.provider == "claude" ? assist::claudeBody(cfg, sys, user) : assist::ollamaBody(cfg, sys, user);
+        int job;
+        {
+            std::lock_guard<std::mutex> g(app.assistMu);
+            if (app.assistBusy) { res.body = "{\"ok\":false,\"error\":\"Still working on the last question.\"}"; return; }
+            job = ++app.assistJob;
+            app.assistBusy = true;
+            app.assistResult.clear();
+        }
+        std::thread([&app, job, cfg, key, body, base] { assistRun(app, job, cfg, key, body, base); }).detach();
+        res.body = "{\"ok\":true,\"job\":" + std::to_string(job) + "}";
     } else if (p == "/api/alerts/test") {
         insight::AlertConfig c = app.events.config();
         if (c.url.empty()) { res.body = "{\"ok\":false,\"error\":\"Save an address first.\"}"; return; }
@@ -2594,6 +2753,7 @@ int main(int argc, char** argv) {
     // is wrong.  A fault has to last three seconds before it is logged, and
     // be gone for five (an input: thirty) before it is logged as over.
     app.events.open(app.dataDir);
+    app.assistLoad();
     app.events.add(0, "AirProc started");
     std::thread([&app] {
         struct Fault { int level = 1, seen = 0, gone = 0; std::string text; bool told = false; };

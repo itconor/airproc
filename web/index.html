@@ -117,6 +117,15 @@ a.btn { text-decoration: none; display: inline-block; font-size: inherit; }
 .flowbar { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
 .flowbar .note { margin: 0 0 0 6px; }
 .note.warn { color: var(--al); }
+.aschat { max-width: 760px; }
+.fform textarea { background: var(--sur); color: var(--tx); border: 1px solid var(--bor); border-radius: 8px; padding: 8px 10px; }
+.asmsg { border: 1px solid var(--bor); border-radius: 10px; padding: 10px 14px; margin: 0 0 10px; background: var(--sur); }
+.asmsg.you { background: var(--sur2); margin-left: 60px; }
+.aswho { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--mu); margin-bottom: 4px; }
+.aschanges { margin: 10px 0 4px; }
+.aschange { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--bor); cursor: pointer; }
+.aschange input { margin-top: 3px; }
+.asset { font-weight: 600; }
 .flow { position: relative; display: grid; grid-template-columns: minmax(250px, 1fr) 190px minmax(640px, 2.4fr); gap: 0 60px; align-items: start; margin-bottom: 6px; }
 .flow .wires { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; overflow: visible; }
 .flow .wires path { fill: none; stroke: var(--bor2); stroke-width: 1.5; }
@@ -693,7 +702,45 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   function dbFrac(db) { return (db + 60) / 60; }
   var hold = { mpx: 0, t: 0 }, meterChain = 'fm';
   var chainNames = { fm: 'FM', dab: 'DAB', stream: 'Streaming' };
+  // The tuning assistant is told what the meters did over the last minute: one reading a second is kept here.
+  var assistLog = [], assistLast = 0;
+  function assistNote(m) {
+    var now = Date.now();
+    if (now - assistLast < 1000) return;
+    assistLast = now; assistLog.push(m); if (assistLog.length > 60) assistLog.shift();
+  }
+  function assistMeters() {
+    if (!assistLog.length) return '';
+    var L = assistLog, f1 = function (v) { return (Math.round(v * 10) / 10).toString(); };
+    var st = function (get) {                       // average and highest over the readings
+      var a = 0, mx = -1e9, n = 0;
+      L.forEach(function (m) { var v = get(m); if (typeof v !== 'number' || !isFinite(v)) return; a += v; if (v > mx) mx = v; n++; });
+      return n ? f1(a / n) + ' (max ' + f1(mx) + ')' : 'n/a';
+    };
+    var o = ['Averages over the last ' + L.length + ' seconds, with the highest reading in brackets.',
+      'Input peak dBFS: ' + st(function (m) { return Math.max(m.in[0], m.in[1]); }),
+      'Input AGC gain dB: ' + st(function (m) { return m.agc; }),
+      'FM final clipper, % of samples clipped: ' + st(function (m) { return m.clip; }),
+      'FM clipper distortion judged audible, % of frames: ' + st(function (m) { return m.audible; }),
+      'FM adaptive drive offset dB: ' + st(function (m) { return m.adapt; }),
+      'FM composite clipper, % clipped: ' + st(function (m) { return m.cclip; }),
+      'FM HF limiter reduction dB: ' + st(function (m) { return m.hfLimit; }),
+      'FM bass clipper, % clipped: ' + st(function (m) { return m.bassClip; }),
+      'FM multiplex peak %: ' + st(function (m) { return m.mpx; }),
+      'Declipper, % of samples rebuilt: ' + st(function (m) { return m.declip; })];
+    [['fm', 'FM'], ['dab', 'DAB'], ['stream', 'Streaming']].forEach(function (c, k) {
+      if (L[L.length - 1].chains[c[0]].off) { o.push(c[1] + ' output: switched off'); return; }
+      var band = function (name) { return [0, 1, 2, 3, 4].map(function (b) { return st(function (m) { return m.chains[c[0]][name][b]; }); }).join(' | '); };
+      o.push(c[1] + ' band AGC gain dB, bands 1-5: ' + band('mb'));
+      o.push(c[1] + ' compressor gain reduction dB, bands 1-5: ' + band('comp'));
+      o.push(c[1] + ' limiter gain reduction dB, bands 1-5: ' + band('limit'));
+      o.push(c[1] + ' loudness LUFS (3 s): ' + st(function (m) { return m.chains[c[0]].loudS; }) + ', true peak dBTP: ' + st(function (m) { return m.chains[c[0]].tp; }) +
+             ', stereo difference against sum dB: ' + st(function (m) { return m.side[k]; }));
+    });
+    return o.join('\n') + '\n';
+  }
   function drawMeters(m) {
+    assistNote(m);
     var k = meterChain === 'dab' ? 1 : meterChain === 'stream' ? 2 : 0, inl = m.in[0], inr = m.in[1], agc = m.agc;
     if (k && m.chainIn) { inl = inr = m.chainIn[k]; agc = m.chainAgc[k]; }       // a chain with its own input has its own level and AGC
     setUp('inL', dbFrac(inl)); setUp('inR', dbFrac(inr));
@@ -1922,6 +1969,97 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       p.appendChild(chk);
       var m = el('div'); m.id = 'msg'; p.appendChild(m);
       var rep = el('div'); rep.id = 'report'; p.appendChild(rep);
+    }],
+    ['Assistant', function (p) {
+      p.appendChild(el('p', 'note', 'Say what you hear or what you want, in your own words: \u201cvoices sound harsh on FM\u201d, \u201cnot as loud as the other stations\u201d, \u201cthe bass pumps\u201d. The assistant reads your settings and the meters and proposes changes. Nothing changes until you accept it, and Undo puts it back.'));
+      if (viewer()) { p.appendChild(el('p', 'note', 'A view-only login cannot use the assistant.')); return; }
+      var cfg = null, talk = [];
+      var chat = el('div', 'aschat'); p.appendChild(chat);
+      var askBox = el('div', 'fform'), ta = el('textarea'), row = el('div', 'saverow'), go = el('button', 'btn', 'Ask'), wait = el('span', 'note');
+      askBox.style.maxWidth = '760px'; ta.rows = 3; ta.maxLength = 2000; ta.placeholder = 'What do you hear, or what do you want?';
+      ta.style.cssText = 'width:100%;box-sizing:border-box;resize:vertical;font:inherit';
+      wait.style.margin = '0 0 0 10px';
+      row.appendChild(go); row.appendChild(wait); askBox.appendChild(ta); askBox.appendChild(row); p.appendChild(askBox);
+
+      function fmt(c, v) { return c.bool ? (v >= 0.5 ? 'on' : 'off') : (Math.round(v * 1000) / 1000) + (c.unit ? ' ' + c.unit : ''); }
+      function say(who, text, warn) {
+        var b = el('div', 'asmsg ' + who); b.appendChild(el('div', 'aswho', who === 'you' ? 'You' : 'Assistant'));
+        var t = el('div', warn ? 'note warn' : null, text); t.style.whiteSpace = 'pre-wrap'; t.style.margin = '0'; b.appendChild(t);
+        chat.appendChild(b); b.scrollIntoView({ block: 'nearest' }); return b;
+      }
+      function showAnswer(a, question) {
+        var b = say('it', a.reply || 'Here is what I would change.');
+        var rec = { q: question, a: a.reply, applied: [] }; talk.push(rec); if (talk.length > 3) talk.shift();
+        if (!a.changes.length) return;
+        var list = el('div', 'aschanges'), boxes = [];
+        a.changes.forEach(function (c) {
+          var r = el('label', 'aschange'), cb = el('input'); cb.type = 'checkbox'; cb.checked = true; boxes.push(cb);
+          var txt = el('div'); txt.appendChild(el('div', 'asset', c.group + ': ' + c.label + '  ' + fmt(c, c.from) + ' \u2192 ' + fmt(c, c.to)));
+          txt.appendChild(el('div', 'note', c.why)).style.margin = '2px 0 0';
+          r.appendChild(cb); r.appendChild(txt); list.appendChild(r);
+        });
+        var ar = el('div', 'saverow'), ap = el('button', 'btn', 'Apply the ticked changes'), un = el('button', 'btn ghost', 'Put these back'), m = el('span', 'note');
+        m.style.margin = '0 0 0 10px'; un.style.display = 'none';
+        var done = [];
+        ap.addEventListener('click', function () {
+          done = a.changes.filter(function (c, i) { return boxes[i].checked; });
+          if (!done.length) { m.textContent = 'Nothing is ticked.'; return; }
+          done.forEach(function (c) { noteChange(c.key, c.to); });
+          post('/api/set', done.map(function (c) { return c.key + '=' + c.to; }).join('\n')).then(function (r) {
+            m.textContent = r.ok ? 'Applied ' + done.length + (done.length === 1 ? ' change' : ' changes') + '. Listen for a minute, then tell me how it sounds.' : 'Could not apply.';
+            rec.applied = done.map(function (c) { return c.key + ' ' + c.from + ' -> ' + c.to; });
+            ap.disabled = true; boxes.forEach(function (x) { x.disabled = true; }); un.style.display = ''; refresh();
+          });
+        });
+        un.addEventListener('click', function () {
+          done.forEach(function (c) { noteChange(c.key, c.from); });
+          post('/api/set', done.map(function (c) { return c.key + '=' + c.from; }).join('\n')).then(function () { m.textContent = 'Put back.'; rec.applied = ['(put back again)']; un.style.display = 'none'; refresh(); });
+        });
+        ar.appendChild(ap); ar.appendChild(un); ar.appendChild(m); b.appendChild(list); b.appendChild(ar);
+        if (a.dropped && a.dropped.length) b.appendChild(el('p', 'note', 'Left out: ' + a.dropped.join('; ') + '.'));
+      }
+      function poll(job, question, n) {
+        fetch('/api/assist/answer?job=' + job).then(function (r) { return r.json(); }).then(function (a) {
+          if (a.pending) { wait.textContent = 'Thinking\u2026 ' + n + ' s'; setTimeout(function () { poll(job, question, n + 1); }, 1000); return; }
+          go.disabled = false; wait.textContent = '';
+          if (!a.ok) say('it', a.error, true); else showAnswer(a, question);
+        }).catch(function () { go.disabled = false; wait.textContent = ''; say('it', 'Lost touch with AirProc while waiting.', true); });
+      }
+      go.addEventListener('click', function () {
+        var question = ta.value.trim();
+        if (!question) return;
+        if (!cfg || !cfg.provider) { say('it', 'Set the assistant up below first.', true); return; }
+        var earlier = talk.map(function (t) { return 'They said: ' + t.q + '\nYou answered: ' + t.a + '\nChanges they applied: ' + (t.applied.length ? t.applied.join(', ') : 'none'); }).join('\n\n');
+        var help = Object.keys(TIPS).map(function (k) { return k + ': ' + TIPS[k]; }).join('\n');
+        say('you', question); ta.value = ''; go.disabled = true; wait.textContent = 'Thinking\u2026';
+        post('/api/assist/ask', JSON.stringify({ question: question, help: help, meters: assistMeters() + (earlier ? '\nEarlier in this conversation:\n' + earlier + '\n' : '') })).then(function (r) {
+          if (!r.ok) { go.disabled = false; wait.textContent = ''; say('it', r.error, true); return; }
+          poll(r.job, question, 1);
+        }).catch(function () { go.disabled = false; wait.textContent = ''; say('it', 'Could not reach AirProc.', true); });
+      });
+      ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go.click(); });
+
+      p.appendChild(el('div', 'sub', 'Set-up'));
+      p.appendChild(el('p', 'note', 'The assistant is a language model that AirProc asks on your behalf, so it needs one to ask. Until you choose one here, nothing is sent anywhere. What is sent with each question: the names and values of the processing settings, the meter readings of the last minute, the explanations from this page and what you typed. No audio is sent, and neither are the station name, RDS, addresses or passwords. Claude is Anthropic\u2019s service: it needs your own API key from console.anthropic.com and each question costs a few pence. Ollama is free software that runs a model on a computer of your own; its answers are weaker.'));
+      var g = el('div', 'fform'), pv = selectOf([['', 'Off'], ['claude', 'Claude (Anthropic API key)'], ['ollama', 'Ollama (your own server)']], ''), key = inputOf('', '', 'password'), model = inputOf('', ''), url = inputOf('', 'http://localhost:11434');
+      g.style.maxWidth = '640px'; key.autocomplete = 'off';
+      var fk = field('API key', key), fu = field('Ollama server address', url), fm = field('Model (leave empty for the usual one)', model);
+      g.appendChild(field('Ask', pv)); g.appendChild(fk); g.appendChild(fu); g.appendChild(fm);
+      var srow = el('div', 'saverow'), sv = el('button', 'btn', 'Save'), smsg = el('p', 'note'); smsg.style.margin = '10px 0 0';
+      srow.appendChild(sv); g.appendChild(srow); g.appendChild(smsg); p.appendChild(g);
+      function show() {
+        fk.style.display = pv.value === 'claude' ? '' : 'none'; fu.style.display = pv.value === 'ollama' ? '' : 'none'; fm.style.display = pv.value ? '' : 'none';
+        if (cfg) { model.placeholder = pv.value === 'ollama' ? cfg.ollamaModel : cfg.claudeModel; key.placeholder = cfg.keySet ? 'A key is saved. Type a new one to replace it.' : 'sk-ant-...'; }
+      }
+      function load() { return fetch('/api/assist').then(function (r) { return r.json(); }).then(function (c) { cfg = c; pv.value = c.provider || ''; model.value = c.model || ''; url.value = c.url || ''; key.value = ''; show(); }).catch(function () {}); }
+      pv.addEventListener('change', show);
+      sv.addEventListener('click', function () {
+        post('/api/assist', 'provider=' + pv.value + '\nmodel=' + model.value.trim() + '\nurl=' + url.value.trim() + (key.value.trim() ? '\nkey=' + key.value.trim() : '')).then(function (r) {
+          smsg.textContent = r.ok ? (pv.value ? 'Saved.' : 'Saved. The assistant is off.') : r.error; smsg.className = 'note' + (r.ok ? '' : ' warn');
+          if (r.ok) load();
+        });
+      });
+      load();
     }],
     ['Events', function (p) {
       p.appendChild(el('p', 'note', 'What has happened, newest first: faults and when they cleared, changes of the on-air input, presets loaded, restarts. A fault has to last three seconds before it is written here, and an input that keeps coming and going is written once. The last 300 are kept, and they survive a restart.'));

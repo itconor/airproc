@@ -293,6 +293,43 @@ try. It only measures: listen to the result before putting it on air.
 
     airproc-offline in.wav --preset mine.preset --mpx mpx.wav --monitor monitor.wav --dab dab.wav --stream stream.wav
 
+## Tuning assistant
+
+**Assistant** tab. You type what you hear or what you want ("voices sound
+harsh on FM", "not as loud as the others"), and a language model proposes
+setting changes, each with its reason. You tick the ones you want and apply
+them; *Put these back* and the page's Undo reverse them. Nothing changes
+without that.
+
+It needs a model to ask, chosen under *Set-up* on the same tab, and is off
+until one is:
+
+- **Claude**, Anthropic's service, with your own API key. The key is kept
+  where the Icecast passwords are (the keychain on macOS, an encrypted file
+  on Windows, an owner-only file elsewhere), never in the settings files and
+  never shown again. Each question costs a little on that account. The model
+  is `claude-opus-5-5` unless another is named.
+- **Ollama**, a model on a computer of your own (`http://host:11434`). Free
+  and private; expect weaker answers from small models.
+
+What is sent with a question: the name, range and value of every processing
+setting, the page's explanation of each control, a summary of the meters over
+the last minute, what you typed, and your last three exchanges. No audio, and
+not the station name, RDS, addresses or passwords. The request is made by the
+`curl` program, as alerts are.
+
+What a model may do is checked by AirProc, not left to the model: a proposal
+must name a real setting, is held to that setting's range and step, and is
+dropped if it touches pilot, RDS or composite levels or the multiplex power
+limit, which are set to a licence and a modulation monitor. The model cannot
+hear the programme; it reasons from numbers. It reads no speech/music
+detector reading, and it acts only when a person asks and accepts.
+
+Tested with a stand-in model only: the requests, the reading of answers and
+the checks are covered by the self-test, and the page was driven end to end
+against a fake Ollama server. It has not yet been run against Claude or a
+real Ollama model, so how good the advice is has not been judged.
+
 ## Importing Stereo Tool settings
 
 Presets tab, *Import a file*, with a `.sts` file. The importer reads the

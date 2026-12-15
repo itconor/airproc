@@ -340,6 +340,17 @@ Rules for the declipper:
   undo them (US 10,924,078). This rules out "un-limiting" a master by that
   route.
 
+## Tuning assistant
+
+Added 15 December 2026; no search was run for it. It is a person asking a
+language model for advice and accepting or refusing each proposed setting.
+Kept clear of the speech-reading rule above on purpose: the model is not
+given the speech detector's reading, nothing is adjusted continuously or
+without a person's request and consent, and no classification of the
+programme steers the processing. If it is ever made to act by itself
+("watch the meters and adjust"), that is a different thing and needs its own
+screen first, starting with US 10,803,879.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped
