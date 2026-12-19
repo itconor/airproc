@@ -301,6 +301,7 @@ main { padding: 22px 24px 48px; }
 /* listen: its own look, so it is not mistaken for the page tabs */
 .lslab { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
 .listen .seg button.on { background: var(--sur2); color: var(--tx); box-shadow: inset 0 -2px 0 var(--acc); }
+.listen .seg button.offs { opacity: .5; text-decoration: line-through; }
 .btn:disabled { opacity: .45; cursor: default; filter: none; }
 #cmp.held { background: var(--wn); color: #201800; border-color: var(--wn); }
 
@@ -792,7 +793,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     tb.style.display = m.tone ? 'flex' : 'none';
     if (inputs.tone && document.activeElement.tagName !== 'SELECT') inputs.tone.set(m.tone || 0);
     drawLive(m);
-    drawStrip(m);
+    drawStrip(m); listenOff(m);
   }
   var fails = 0;
   function pollMeters() {
@@ -1238,7 +1239,7 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
       edit.addEventListener('click', function () { MIC.sel = i; micEditor(); micDrawState(); });
       var hear = function (b, s) { b.addEventListener('click', function () {
         if (playing && src === s) { $('play').click(); micDrawState(); return; }
-        src = s; Array.prototype.forEach.call($('srcSeg').children, function (x) { x.className = ''; });
+        src = s; picked = true; Array.prototype.forEach.call($('srcSeg').children, function (x) { x.classList.remove('on'); });
         if (!playing) $('play').click();
         micDrawState();
       }); };
@@ -2910,9 +2911,29 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   });
   $('srcSeg').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    Array.prototype.forEach.call($('srcSeg').children, function (c) { c.className = ''; });
-    b.className = 'on'; src = b.dataset.src;    // block numbers are shared, so the switch is in step
+    Array.prototype.forEach.call($('srcSeg').children, function (c) { c.classList.remove('on'); });
+    b.classList.add('on'); src = b.dataset.src;    // block numbers are shared, so the switch is in step
+    picked = true; offSig = '';
   });
+  // An output that is switched off is silent.  Mark it, and until somebody chooses for themselves do not
+  // sit on one: Listen that starts on a switched-off output plays nothing and looks broken.
+  var picked = false, offSig = '';
+  function listenOff(m) {
+    var off = {}, sig = '';
+    ['fm', 'dab', 'stream'].forEach(function (c) { off[c] = !!(m.chains && m.chains[c] && m.chains[c].off); sig += off[c] ? '1' : '0'; });
+    if (sig === offSig) return;
+    offSig = sig;
+    var seg = $('srcSeg').children, i;
+    for (i = 0; i < seg.length; i++) {
+      var isOff = !!off[seg[i].dataset.src];
+      seg[i].classList.toggle('offs', isOff);
+      seg[i].title = isOff ? 'This output is switched off, so it is silent. Switch it on from the Overview page.' : '';
+    }
+    if (picked || !off[src]) return;
+    var to = !off.fm ? 'fm' : !off.dab ? 'dab' : !off.stream ? 'stream' : 'in';
+    for (i = 0; i < seg.length; i++) seg[i].classList.toggle('on', seg[i].dataset.src === to);
+    src = to;
+  }
   (function () {                                // held down: the unprocessed input; let go: back to what was chosen
     var was = null, c = $('cmp');
     var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = src === 'dab' ? 'in-dab' : src === 'stream' ? 'in-stream' : 'in'; c.classList.add('held'); c.textContent = 'Unprocessed'; };
