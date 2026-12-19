@@ -28,6 +28,7 @@ namespace cluster {
 struct Reply {
     int status = 0;
     std::string type, disposition, body, proof;      // proof: the X-AirProc-Reply header, see replyProof()
+    std::string next;                                // the X-Next header of /api/audio: the listener's place in the audio
 };
 
 // "host:port" -> parts.  The port defaults to 8740.
@@ -136,6 +137,7 @@ inline bool call(const std::string& host, int port, const std::string& method, c
     };
     out.type = field("content-type");
     out.disposition = field("content-disposition");
+    out.next = field("x-next");
     out.proof = field("x-airproc-reply");
     out.body = in.substr(headEnd + 4);
     return true;

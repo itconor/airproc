@@ -1013,6 +1013,9 @@ static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, 
     rs.status = r.status;
     if (!r.type.empty()) rs.type = r.type;
     if (!r.disposition.empty()) rs.headers.push_back({"Content-Disposition", r.disposition});
+    // Without this the page listening to a station, or to another server, lost its place after every
+    // request and was sent the newest 0.3 s again each time: audio that repeats and skips.
+    if (!r.next.empty()) rs.headers.push_back({"X-Next", r.next});
     rs.body = r.body;
     return true;
 }

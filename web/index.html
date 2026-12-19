@@ -2842,12 +2842,40 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
   }
 
   // ---------------------------------------------------------------- listen
-  var ctx = null, playing = false, src = 'fm', nextBlock = -1, nextTime = 0;
+  var ctx = null, playing = false, src = 'fm', nextBlock = -1, nextTime = 0, waitTap = false, hush = null;
+  // iPhone and iPad.  Sound made by a page is treated as a ringtone there unless the page says it is
+  // playback: the ring switch silences it.  Newer versions take that as a setting; older ones only
+  // when an ordinary <audio> element is playing, so one plays silence while the monitor is on.
+  var isApple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function asPlayback(on) {
+    try { if (navigator.audioSession) { navigator.audioSession.type = on ? 'playback' : 'auto'; return; } } catch (e) {}
+    if (!isApple) return;
+    if (on && !hush) {
+      var n = 4000, b = new DataView(new ArrayBuffer(44 + n)), put = function (o, t) { for (var i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); };
+      put(0, 'RIFF'); b.setUint32(4, 36 + n, true); put(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+      b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); put(36, 'data'); b.setUint32(40, n, true);
+      for (var i = 0; i < n; i++) b.setUint8(44 + i, 128);            // 8-bit silence
+      hush = new Audio(URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' })));
+      hush.loop = true; hush.setAttribute('playsinline', '');
+    }
+    if (hush) { if (on) { var pr = hush.play(); if (pr && pr.catch) pr.catch(function () {}); } else hush.pause(); }
+  }
+  // Called inside the tap: these browsers only start sound that a tap itself started.
+  function wake() {
+    try { var z = ctx.createBufferSource(); z.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); z.connect(ctx.destination); z.start(0); } catch (e) {}
+    var pr = ctx.resume(); if (pr && pr.catch) pr.catch(function () {});
+  }
   function pump() {
     if (!playing) return;
+    // A browser that has not let the sound start (iPhone and iPad do this) leaves the clock standing
+    // still: say so on the button, where the next tap starts it, instead of queueing in silence.
+    var stuck = ctx.state !== 'running';
+    if (stuck !== waitTap) { waitTap = stuck; $('play').textContent = stuck ? 'Tap for sound' : 'Stop'; }
+    if (stuck) { setTimeout(pump, 300); return; }
     if (nextTime - ctx.currentTime > 1.2) { setTimeout(pump, 150); return; }   // enough queued
     fetch('/api/audio?src=' + src + '&from=' + nextBlock).then(function (r) {
-      nextBlock = parseInt(r.headers.get('X-Next'), 10);
+      var nx = parseInt(r.headers.get('X-Next'), 10);
+      nextBlock = isNaN(nx) ? -1 : nx;
       return r.arrayBuffer();
     }).then(function (ab) {
       if (!playing) return;
@@ -2864,14 +2892,21 @@ body.viewer .panel :disabled { opacity: .6; cursor: default; }
     }).catch(function () { setTimeout(pump, 500); });
   }
   $('play').addEventListener('click', function () {
+    if (playing && ctx && ctx.state !== 'running') { asPlayback(true); wake(); return; }   // "Tap for sound"
     playing = !playing;
     $('play').textContent = playing ? 'Stop' : 'Listen';
     $('play').className = playing ? 'btn live' : 'btn';
     $('cmp').disabled = !playing;
     if (playing) {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
-      ctx.resume(); nextBlock = -1; nextTime = 0; pump();
-    } else if (ctx) { ctx.close(); ctx = null; }
+      asPlayback(true);
+      if (!ctx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
+        // a phone call or the lock screen stops it; carry on by itself afterwards where that is allowed
+        ctx.onstatechange = function () { if (playing && ctx && ctx.state !== 'running' && ctx.state !== 'closed') { var pr = ctx.resume(); if (pr && pr.catch) pr.catch(function () {}); } };
+      }
+      wake(); nextBlock = -1; nextTime = 0; waitTap = false; pump();
+    } else { asPlayback(false); if (ctx) { ctx.onstatechange = null; ctx.close(); ctx = null; } }
   });
   $('srcSeg').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
