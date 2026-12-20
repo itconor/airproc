@@ -448,7 +448,7 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
   .lslab { display: none; }
 }
 @media (min-width: 1500px) { .lslab { display: inline; } }
-@media (min-width: 1000px) {
+@media (min-width: 761px) {
   .sticky { transition: padding .15s; }
   body.scrolled .sticky { padding: 6px 0 8px; }
   body.scrolled .pcard { display: flex; align-items: center; gap: 18px; padding: 5px 12px; }
@@ -509,6 +509,37 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
   .basicbox .prow select { min-width: 0; flex: 1 1 140px; }
   .navrow { padding: 8px 10px; }
   #viewSeg { margin-left: auto; }
+}
+/* a tablet held upright, or a narrow window: the desktop page with the top kept to one row */
+@media (min-width: 761px) and (max-width: 999px) {
+  header { padding-left: 16px; padding-right: 16px; gap: 10px; }
+  .product span { display: none; }
+  #stationSel { flex: 0 1 170px; min-width: 110px; }
+  .status { flex: 0 1 auto; }
+  .status #input, .status #cpu { display: none; }
+  main { padding-left: 16px; padding-right: 16px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.scrolled .strip .sb { width: 28px; }
+  body.scrolled .pbar .pname { max-width: 120px; }
+}
+/* any touch screen, whatever its size: controls a finger can hit */
+@media (pointer: coarse) {
+  button, a, input, select, label { touch-action: manipulation; }
+  .btn, .seg button, .tabs button, #groups button, select { min-height: 40px; }
+  .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  .seg button { padding: 8px 14px; }
+  .tip { width: 26px; height: 26px; font-size: 13px; line-height: 24px; }
+  .ctl { padding-top: 2px; padding-bottom: 2px; }
+  .ctl input[type=number], .text input, .text select { min-height: 40px; width: 86px; font-size: 16px; }
+  .ctl input[type=range] { height: 36px; }
+  .ctl input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
+  .ctl input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; }
+  .ctl input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -10px; }
+  .ctl input[type=range]::-moz-range-thumb { width: 26px; height: 26px; }
+  .toggle input { width: 46px; height: 28px; border-radius: 14px; }
+  .toggle input::after { width: 22px; height: 22px; }
+  .toggle input:checked::after { transform: translateX(18px); }
+  .ctl label.toggle { min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .mics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
