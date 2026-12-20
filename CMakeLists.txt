@@ -36,6 +36,11 @@ set_target_properties(airproc_tune PROPERTIES OUTPUT_NAME airproc-tune)
 
 add_executable(airproc_selftest tools/selftest.cpp)
 target_link_libraries(airproc_selftest airproc)
+# main() keeps each test's processor on the stack: more than the 1 MB a Windows
+# program gets unless it asks.
+if(MSVC)
+    target_link_options(airproc_selftest PRIVATE /STACK:16777216)
+endif()
 
 find_package(Threads REQUIRED)
 add_executable(airproc_nettest tools/nettest.cpp)

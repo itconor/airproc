@@ -19,7 +19,9 @@ cmake --build build --config Release --parallel > build.log 2>&1
 findstr /c:" error " /c:"warning C" build.log
 if not exist build\Release\airproc.exe (echo build failed: see build.log & exit /b 1)
 echo == selftest
-build\Release\airproc_selftest.exe | findstr /v /b "ok"
+build\Release\airproc_selftest.exe > selftest.log 2>&1
+if not %errorlevel%==0 (type selftest.log & echo selftest FAILED or stopped: no package made & exit /b 1)
+findstr /c:"all checks passed" selftest.log || (echo selftest did not finish: no package made & exit /b 1)
 echo == nettest
 build\Release\airproc_nettest.exe 127.0.0.1 | findstr /c:"all checks" /c:"FAIL"
 if exist dist\AirProc (echo dist\AirProc is already there: use a fresh folder & exit /b 1)
