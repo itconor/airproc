@@ -435,11 +435,30 @@ body:not(.basic) .basiconly { display: none; }
 .stgsep { align-self: center; color: var(--mu); font-size: 13px; user-select: none; }
 .sec.hid { display: none; }
 canvas.cg { display: block; width: 100%; background: var(--well); border: 1px solid var(--bor); border-radius: 10px; margin: 4px 0 6px; }
-canvas.cg.drag { touch-action: none; }
 .cgkey { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--mu); margin: 0 0 14px; }
 .cgkey i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--acc); vertical-align: middle; margin-right: 6px; }
 .cgkey i.d { border-top: 2px dashed var(--mu); }
 .cgkey i.g { border-top: 5px solid rgba(255,122,69,.55); }
+
+/* the top: one row, and the preset bar and meter strip fold into one line once the page is scrolled */
+@media (min-width: 761px) {
+  header { flex-wrap: nowrap; gap: 14px; }
+  .status { flex: 1 1 0; min-width: 0; }
+  .listen { flex: none; margin-left: 0; }
+  .lslab { display: none; }
+}
+@media (min-width: 1500px) { .lslab { display: inline; } }
+@media (min-width: 1000px) {
+  .sticky { transition: padding .15s; }
+  body.scrolled .sticky { padding: 6px 0 8px; }
+  body.scrolled .pcard { display: flex; align-items: center; gap: 18px; padding: 5px 12px; }
+  body.scrolled .pbar { flex: none; flex-wrap: nowrap; gap: 8px; }
+  body.scrolled .pbar > .chip, body.scrolled .pbar > .sp, body.scrolled .pbar .wide, body.scrolled .pbar .tip, body.scrolled .pbar .abseg .pk { display: none; }
+  body.scrolled .pbar .pname { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.scrolled .strip { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; gap: 12px; padding: 0; margin: 0; border-top: 0; }
+  body.scrolled .strip .sb { width: 36px; }
+}
+.cgscroll { overflow-x: auto; }
 
 /* phones and narrow windows */
 @media (max-width: 760px) {
@@ -465,6 +484,31 @@ canvas.cg.drag { touch-action: none; }
   .node .nacts { max-width: none; }
   input, select, button { font-size: 16px; }
   .tabs button, .btn.sm, .strip, .chip { font-size: 13px; }
+  /* the top: logo, station and state on one row; what to listen to and the Listen button on the next */
+  header { gap: 8px 10px; }
+  .product span { display: none; }
+  #stationSel { flex: 1 1 0; min-width: 0; max-width: none; }
+  .status { flex: none; min-width: 0; }
+  .status #input, .status #cpu { display: none; }
+  .lslab, #cmp { display: none; }
+  .listen { flex-wrap: nowrap; gap: 8px; }
+  .listen .seg { flex: 1 1 0; min-width: 0; }
+  .listen .seg button { flex: 1 1 0; padding: 7px 4px; min-width: 0; }
+  #play { flex: none; }
+  .pcard { padding: 8px 10px; }
+  .pbar { gap: 8px; }
+  .pbar > .chip, .pbar .abseg .pk, .pbar .abseg .tip { display: none; }
+  /* meters first, in one row that scrolls sideways */
+  .bridge { flex-wrap: nowrap; gap: 14px; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+  .meter { height: 96px; }
+  .stages { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+  .stg { flex: none; }
+  .cgscroll canvas { min-width: 640px; }
+  .cgkey { font-size: 11.5px; gap: 6px 12px; }
+  .basicbox { padding: 12px; }
+  .basicbox .prow select { min-width: 0; flex: 1 1 140px; }
+  .navrow { padding: 8px 10px; }
+  #viewSeg { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .mics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -509,13 +553,13 @@ canvas.cg.drag { touch-action: none; }
   <div class="listen">
     <span class="lslab">Listen to</span>
     <div class="seg" id="srcSeg">
-      <button data-src="in">Unprocessed</button>
-      <button data-src="fm" class="on">FM out</button>
-      <button data-src="dab">DAB out</button>
-      <button data-src="stream">Stream out</button>
+      <button data-src="in" title="The audio before any processing">Input</button>
+      <button data-src="fm" class="on" title="The FM output, as a receiver hears it">FM</button>
+      <button data-src="dab" title="The DAB output">DAB</button>
+      <button data-src="stream" title="The streaming output">Stream</button>
     </div>
     <button class="btn" id="play">Listen</button>
-    <button class="btn ghost" id="cmp" disabled title="While listening, hold this down to hear the audio before any processing, and let go to hear the processed output again. The unprocessed audio is usually quieter, so judge the tone and not the loudness. Nothing on air changes.">Hold to compare</button>
+    <button class="btn ghost" id="cmp" disabled title="While listening, hold this down to hear the audio before any processing, and let go to hear the processed output again. The unprocessed audio is usually quieter, so judge the tone and not the loudness. Nothing on air changes.">Compare</button>
   </div>
 </header>
 
@@ -553,6 +597,15 @@ canvas.cg.drag { touch-action: none; }
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
+  // Once the page is scrolled the preset bar and the meter strip share one line.  The two thresholds
+  // are apart so that the change in height cannot flip it back and forth.
+  (function () {
+    var on = false;
+    window.addEventListener('scroll', function () {
+      var y = window.scrollY, want = on ? y > 30 : y > 150;
+      if (want !== on) { on = want; document.body.classList.toggle('scrolled', on); }
+    }, { passive: true });
+  })();
   // The preset bar sticks just under the header, however tall the header is at this width.
   (function () {
     var h = document.querySelector('header');
@@ -1272,6 +1325,7 @@ canvas.cg.drag { touch-action: none; }
     var g = k.g, X = function (hz) { return k.l + (Math.log(hz) - FLO) / (FHI - FLO) * (k.r - k.l); };
     [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(function (hz) {
       var x = X(hz); g.strokeStyle = C.bor; g.lineWidth = 1; g.beginPath(); g.moveTo(x, k.t); g.lineTo(x, k.b); g.stroke();
+      if (k.w < 520 && (hz === 20000 || hz === 200 || hz === 2000)) return;      // a phone: fewer numbers, so they do not run together
       g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText(hz >= 1000 ? hz / 1000 + 'k' : String(hz), Math.min(k.r - 10, x), k.h - 9);
     });
     return X;
@@ -1294,6 +1348,7 @@ canvas.cg.drag { touch-action: none; }
     more.k = k;
     more.hz = function (x) { return Math.exp(FLO + (x - k.l) / (k.r - k.l) * (FHI - FLO)); };
     more.db = function (y) { return (k.b - y) / (k.b - k.t) * span - span / 2; };
+    more.y = function (db) { return k.b - (db + span / 2) / span * (k.b - k.t); };
     return more;
   }
   function drawChainGraphs() {
@@ -1373,17 +1428,17 @@ canvas.cg.drag { touch-action: none; }
     }
   }
   // What is under the pointer on a graph that can be dragged: returns { cursor, move(x, y) } or null.
-  function cgHit(id, c, x, y) {
+  function cgHit(id, c, x, y, touch) {
     var G = CG.geo[id]; if (!G) return null;
     if (id.indexOf('cgBands_') === 0) {
-      for (var i = 1; i <= 4; i++) if (Math.abs(x - G.xs[i]) < 8) return (function (n) { return { cursor: 'ew-resize', move: function (mx) {
+      for (var i = 1; i <= 4; i++) if (Math.abs(x - G.xs[i]) < (touch ? 16 : 8)) return (function (n) { return { cursor: 'ew-resize', move: function (mx) {
         var lo = n > 1 ? state.params[c + '.xover.' + (n - 1)] * 1.25 : 0, hi = n < 4 ? state.params[c + '.xover.' + (n + 1)] / 1.25 : 1e9;
         setParam(c + '.xover.' + n, Math.max(lo, Math.min(hi, G.hz(mx)))); } }; })(i);
       if (x < G.k.l || x > G.k.r) return null;
-      for (var b = 0; b < 5; b++) if (x >= G.xs[b] && x <= G.xs[b + 1]) return (function (n) { return { cursor: 'ns-resize', move: function (mx, my) { setParam(c + '.band.' + n + '.mix', G.db(my)); } }; })(b + 1);
+      for (var b = 0; b < 5; b++) if (x >= G.xs[b] && x <= G.xs[b + 1] && (!touch || Math.abs(y - G.y(state.params[c + '.band.' + (b + 1) + '.mix'])) < 18)) return (function (n) { return { cursor: 'ns-resize', move: function (mx, my) { setParam(c + '.band.' + n + '.mix', G.db(my)); } }; })(b + 1);
       return null;
     }
-    var best = null, bd = 16;
+    var best = null, bd = touch ? 24 : 16;
     G.hs.forEach(function (hd) { var d = Math.sqrt((x - hd.x) * (x - hd.x) + (y - hd.y) * (y - hd.y)); if (d < bd) { bd = d; best = hd; } });
     if (!best) return null;
     return { cursor: 'move', move: function (mx, my) { setParam(c + '.eq.' + best.id + '.freq', G.hz(mx)); setParam(c + '.eq.' + best.id + '.gain', G.db(my)); } };
@@ -1392,7 +1447,7 @@ canvas.cg.drag { touch-action: none; }
     var held = null, at = function (e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('pointerdown', function (e) {
       if (viewer()) return;
-      var p = at(e); held = cgHit(cv.id, c, p[0], p[1]); if (!held) return;
+      var p = at(e); held = cgHit(cv.id, c, p[0], p[1], e.pointerType === 'touch'); if (!held) return;
       e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
     });
     cv.addEventListener('pointermove', function (e) {
@@ -1402,6 +1457,10 @@ canvas.cg.drag { touch-action: none; }
     });
     var up = function () { held = null; };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('touchstart', function (e) {     // on a handle: keep the page still for this touch
+      if (viewer() || !e.touches.length) return;
+      var p = at(e.touches[0]); if (cgHit(cv.id, c, p[0], p[1], true)) e.preventDefault();
+    }, { passive: false });
     return cv;
   }
   function pollChainSpec() {
@@ -1454,7 +1513,7 @@ canvas.cg.drag { touch-action: none; }
       x.appendChild(el('div', 'sub', 'Crossover frequencies'));
       x.appendChild(gridOf([nm + ' Crossover']));
       x.appendChild(el('div', 'sub', 'Compressor and limiter of each band'));
-      x.appendChild(cgCanvas('cgComp_' + c, 170));
+      var sw = el('div', 'cgscroll'); sw.appendChild(cgCanvas('cgComp_' + c, 170)); x.appendChild(sw);
       x.appendChild(cgKey([['', 'Level out for each level in, in dB, with the make-up gain'], ['d', 'Compressor threshold; the diagonal is no change'], ['', 'Dot: where the band is working now']]));
       x.appendChild(el('div', 'sub', 'Bands'));
       // One row per setting, the five bands side by side, so a setting can be read across.
@@ -3327,8 +3386,8 @@ canvas.cg.drag { touch-action: none; }
   }
   (function () {                                // held down: the unprocessed input; let go: back to what was chosen
     var was = null, c = $('cmp');
-    var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = src === 'dab' ? 'in-dab' : src === 'stream' ? 'in-stream' : 'in'; c.classList.add('held'); c.textContent = 'Unprocessed'; };
-    var up = function () { if (was === null) return; src = was; was = null; c.classList.remove('held'); c.textContent = 'Hold to compare'; };
+    var down = function (e) { if (was !== null || c.disabled) return; if (e.type === 'keydown' && e.key !== ' ' && e.key !== 'Enter') return; if (e.type === 'keydown') e.preventDefault(); was = src; src = src === 'dab' ? 'in-dab' : src === 'stream' ? 'in-stream' : 'in'; c.classList.add('held'); c.textContent = 'Input'; };
+    var up = function () { if (was === null) return; src = was; was = null; c.classList.remove('held'); c.textContent = 'Compare'; };
     c.addEventListener('pointerdown', down); c.addEventListener('keydown', down);
     ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(function (n) { c.addEventListener(n, up); });
   })();
@@ -3570,6 +3629,7 @@ canvas.cg.drag { touch-action: none; }
       PB.save.addEventListener('click', function () { post('/api/preset/save?name=' + encodeURIComponent(state.preset.name)).then(refresh); });
       PB.saveAs = el('button', 'btn ghost sm', 'Save as\u2026');
       PB.saveAs.addEventListener('click', function () { goTab('Presets'); });
+      PB.revert.classList.add('wide'); PB.saveAs.classList.add('wide');
       var abx = el('span', 'abseg'), seg = el('div', 'seg');
       ['A', 'B'].forEach(function (n) {
         var b = el('button', n === 'A' ? 'on' : '', n);
