@@ -422,6 +422,24 @@ body:not(.basic) .basiconly { display: none; }
 .basicbox .prow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .basicbox .prow select { background: var(--sur); border: 1px solid var(--bor); border-radius: 8px; padding: 6px 8px; color: inherit; font: inherit; min-width: 200px; }
 .basicbox .more { margin: 14px 0 0; }
+/* the stages of a chain in a row, and the graphs on its page */
+.stages { display: flex; gap: 4px; flex-wrap: wrap; align-items: stretch; margin: 0 0 12px; }
+.stg { background: var(--well); border: 1px solid var(--bor); border-radius: 10px; padding: 6px 9px 7px; min-width: 76px; flex: 1 1 0; text-align: left; cursor: pointer; color: var(--tx); font: inherit; transition: border-color .15s; }
+.stg:hover { border-color: var(--bor2); }
+.stg .n { display: block; font-size: 10.5px; color: var(--mu); text-transform: uppercase; letter-spacing: .05em; font-weight: 700; white-space: nowrap; }
+.stg .v { display: block; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; min-height: 18px; }
+.stg .a { display: block; height: 3px; border-radius: 2px; background: var(--bor2); margin-top: 5px; overflow: hidden; }
+.stg .a i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .12s linear; }
+.stg.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.stg.all { min-width: 0; flex: none; align-self: stretch; display: flex; align-items: center; font-weight: 600; font-size: 12.5px; }
+.stgsep { align-self: center; color: var(--mu); font-size: 13px; user-select: none; }
+.sec.hid { display: none; }
+canvas.cg { display: block; width: 100%; background: var(--well); border: 1px solid var(--bor); border-radius: 10px; margin: 4px 0 6px; }
+canvas.cg.drag { touch-action: none; }
+.cgkey { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--mu); margin: 0 0 14px; }
+.cgkey i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--acc); vertical-align: middle; margin-right: 6px; }
+.cgkey i.d { border-top: 2px dashed var(--mu); }
+.cgkey i.g { border-top: 5px solid rgba(255,122,69,.55); }
 
 /* phones and narrow windows */
 @media (max-width: 760px) {
@@ -818,7 +836,7 @@ body:not(.basic) .basiconly { display: none; }
     tb.style.display = m.tone ? 'flex' : 'none';
     if (inputs.tone && document.activeElement.tagName !== 'SELECT') inputs.tone.set(m.tone || 0);
     drawLive(m);
-    drawStrip(m); listenOff(m);
+    drawStrip(m); listenOff(m); drawStrip2(m);
   }
   var fails = 0;
   function pollMeters() {
@@ -1184,11 +1202,225 @@ body:not(.basic) .basiconly { display: none; }
     return box;
   }
 
+  // ------------------------------------------------ stage strip and graphs
+  // Each chain's page starts with its stages in a row, showing what each is doing now; a click shows
+  // that stage alone.  The graphs draw what the settings already say: nothing here is a new setting.
+  var CG = { m: null, strip: {}, only: {}, secs: {}, spec: {}, busy: false, geo: {} };
+  var CHTABS = { 'FM': 'fm', 'DAB': 'dab', 'Streaming': 'stream' };
+  function curChain() { return CHTABS[curTab] || null; }
+  function snapTo(d, v) { var dec = (String(d.step).split('.')[1] || '').length; v = Math.max(d.min, Math.min(d.max, v)); return +(d.min + Math.round((v - d.min) / d.step) * d.step).toFixed(dec); }
+  function setParam(key, v) { var d = defOf(key); if (!d) return; v = snapTo(d, v); if (v === state.params[key]) return; send(key, v); if (inputs[key]) inputs[key].set(v); }
+  function stageOnly(c, n) {
+    CG.only[c] = n;
+    (CG.secs[c] || []).forEach(function (sc) { sc.classList.toggle('hid', n > 0 && +sc.dataset.stage !== n); });
+    Object.keys(CG.strip[c] || {}).forEach(function (id) { var b = CG.strip[c][id]; b.box.classList.toggle('on', n > 0 ? b.stage === n : id === 'all'); });
+    drawChainGraphs();
+  }
+  function stageStrip(c) {
+    var row = el('div', 'stages'), S = CG.strip[c] = {};
+    var defs = [['all', 'All stages'], ['src', 'Source'], ['agc', 'Input & AGC'], ['s2', 'Stereo', 2], ['s3', 'Five bands', 3], ['s4', 'Equaliser', 4]]
+      .concat(c === 'fm' ? [['s5', 'Clipper', 5], ['s6', 'Encoder', 6]] : [['s5', 'Limiter', 5]]).concat([['out', 'Outputs']]);
+    defs.forEach(function (d, i) {
+      if (i > 1) row.appendChild(el('span', 'stgsep', '\u203A'));
+      var b = el('button', 'stg' + (d[0] === 'all' ? ' all on' : '')); b.type = 'button';
+      if (d[0] === 'all') { b.textContent = d[1]; b.title = 'Show every stage on this page.'; }
+      else { var a = el('span', 'a'), f = el('i'); a.appendChild(f); b.appendChild(el('span', 'n', d[1])); var v = el('span', 'v', '\u00a0'); b.appendChild(v); b.appendChild(a); S[d[0]] = { box: b, v: v, f: f, stage: d[2] || 0 }; }
+      if (d[0] === 'all') S.all = { box: b, stage: 0 };
+      b.addEventListener('click', function () {
+        if (d[0] === 'agc') { goTab('Input & AGC'); return; }
+        if (d[2]) { if (document.body.classList.contains('basic')) setView('expert', true); stageOnly(c, CG.only[c] === d[2] ? 0 : d[2]); return; }
+        stageOnly(c, 0);
+        var to = d[0] === 'out' ? $('outs_' + c) : d[0] === 'src' ? $('takes_' + c) : null;
+        if (to) to.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      row.appendChild(b);
+    });
+    return row;
+  }
+  // Puts each numbered step of the Expert view in a box of its own, so one can be shown alone.
+  function sectionsOf(c, x) {
+    var kids = Array.prototype.slice.call(x.childNodes), cur = el('div', 'sec'), n = 0, all = [cur];
+    cur.dataset.stage = 0;
+    kids.forEach(function (k) {
+      if (k.nodeType === 1 && k.classList.contains('step')) { n = parseInt(k.textContent, 10) || n + 1; cur = el('div', 'sec'); cur.dataset.stage = n; all.push(cur); }
+      cur.appendChild(k);
+    });
+    all.forEach(function (sc) { x.appendChild(sc); });
+    CG.secs[c] = all;
+  }
+  function cgCanvas(id, hpx, drag) { var cv = el('canvas', 'cg' + (drag ? ' drag' : '')); cv.id = id; cv.style.height = hpx + 'px'; return cv; }
+  function cgKey(items) { var k = el('div', 'cgkey'); items.forEach(function (d) { var sp = el('span'); sp.appendChild(el('i', d[0])); sp.appendChild(document.createTextNode(d[1])); k.appendChild(sp); }); return k; }
+  function drawStrip2(m) {
+    CG.m = m;
+    var c = curChain(), S = c && CG.strip[c]; if (!S || !m.chains) return;
+    var k = c === 'dab' ? 1 : c === 'stream' ? 2 : 0, ch = m.chains[c], agc = k && m.chainIn ? m.chainAgc[k] : m.agc, inp = k && m.chainIn ? m.chainIn[k] : Math.max(m.in[0], m.in[1]);
+    var put = function (id, text, frac) { var b = S[id]; if (!b) return; if (b.v.textContent !== text) b.v.textContent = text; b.f.style.width = Math.round(Math.max(0, Math.min(1, frac || 0)) * 100) + '%'; };
+    put('src', inp <= -100 ? 'silent' : inp.toFixed(0) + ' dB', (inp + 60) / 60);
+    put('agc', sgn(agc) + ' dB', Math.abs(agc) / 15);
+    if (ch.off) { ['s2', 's3', 's4', 's5', 's6', 'out'].forEach(function (id) { put(id, 'off', 0); }); return; }
+    var gr = 0; for (var b = 0; b < 5; b++) gr = Math.max(gr, ch.comp[b] + ch.limit[b]);
+    put('s2', state.params[c + '.stereo.width'] + ' %', state.params[c + '.stereo.width'] / 200);
+    put('s3', '\u2212' + gr.toFixed(1) + ' dB', gr / 20);
+    put('s4', state.params[c + '.eq.enabled'] >= 0.5 ? 'on' : 'off', state.params[c + '.eq.enabled'] >= 0.5 ? 1 : 0);
+    if (c === 'fm') { put('s5', m.clip.toFixed(1) + ' %', m.clip / 15); put('s6', m.mpx.toFixed(0) + ' % MPX', m.mpx / 110); }
+    else put('s5', ch.tp <= -100 ? '\u2013' : ch.tp.toFixed(1) + ' dBTP', (ch.tp + 30) / 30);
+    put('out', ch.loudS <= -69 ? 'silent' : ch.loudS.toFixed(1) + ' LUFS', (ch.loudS + 40) / 34);
+    drawChainGraphs();
+  }
+  var FLO = Math.log(25), FHI = Math.log(20000);
+  function freqAxis(k, C) {
+    var g = k.g, X = function (hz) { return k.l + (Math.log(hz) - FLO) / (FHI - FLO) * (k.r - k.l); };
+    [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(function (hz) {
+      var x = X(hz); g.strokeStyle = C.bor; g.lineWidth = 1; g.beginPath(); g.moveTo(x, k.t); g.lineTo(x, k.b); g.stroke();
+      g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText(hz >= 1000 ? hz / 1000 + 'k' : String(hz), Math.min(k.r - 10, x), k.h - 9);
+    });
+    return X;
+  }
+  function eqCo(type, fc, gain, q) {                    // the same cookbook sections the processor uses, at 48 kHz
+    var A = Math.pow(10, gain / 40), w0 = 2 * Math.PI * Math.min(fc, 21600) / 48000, c = Math.cos(w0), al = Math.sin(w0) / (2 * Math.max(0.1, q));
+    if (type === 0) return [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A];
+    var s = 2 * Math.sqrt(A) * al, sg = type === 1 ? 1 : -1;
+    return [A * ((A + 1) - sg * (A - 1) * c + s), sg * 2 * A * ((A - 1) - sg * (A + 1) * c), A * ((A + 1) - sg * (A - 1) * c - s), (A + 1) + sg * (A - 1) * c + s, -sg * 2 * ((A - 1) + sg * (A + 1) * c), (A + 1) + sg * (A - 1) * c - s];
+  }
+  function eqDb(cos, f) {
+    var wz = 2 * Math.PI * f / 48000, c1 = Math.cos(wz), s1 = Math.sin(wz), c2 = Math.cos(2 * wz), s2 = Math.sin(2 * wz), db = 0;
+    cos.forEach(function (k) { var nr = k[0] + k[1] * c1 + k[2] * c2, ni = -(k[1] * s1 + k[2] * s2), dr = k[3] + k[4] * c1 + k[5] * c2, di = -(k[4] * s1 + k[5] * s2); db += 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di)); });
+    return db;
+  }
+  // gain reduction of one compressor or limiter stage for a level, as the processor works it out
+  function dynGr(level, thr, ratio, knee) { var o = level - thr, sl = 1 - 1 / ratio; if (o <= -knee / 2) return 0; if (o >= knee / 2) return sl * o; var t = o + knee / 2; return sl * t * t / (2 * knee); }
+  // The way back from a point on a graph to a frequency and a level; span is the dB from bottom to top.
+  function cgGeo(k, span, more) {
+    more.k = k;
+    more.hz = function (x) { return Math.exp(FLO + (x - k.l) / (k.r - k.l) * (FHI - FLO)); };
+    more.db = function (y) { return (k.b - y) / (k.b - k.t) * span - span / 2; };
+    return more;
+  }
+  function drawChainGraphs() {
+    var c = curChain(); if (!c || !state) return;
+    var C = colours(), P = state.params, m = CG.m, ch = m && m.chains && m.chains[c], k, g, i, b;
+    // ---- before and after
+    k = canvasOf('cgSpec_' + c);
+    if (k) {
+      g = k.g; var S = CG.spec[c], lo = -90, hi = 0, X = freqAxis(k, C), Y = function (v) { return k.b - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (k.b - k.t); };
+      yGrid(k, lo, hi, 30);
+      for (i = 1; i <= 4; i++) { var xx = X(P[c + '.xover.' + i]); g.strokeStyle = C.bor2; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(xx, k.t); g.lineTo(xx, k.b); g.stroke(); g.setLineDash([]); }
+      if (S) {
+        var o = S.hz.map(function (hz, j) { return [X(hz), Y(S.out[j])]; });
+        g.fillStyle = 'rgba(255,122,69,.16)'; g.beginPath(); g.moveTo(o[0][0], k.b); o.forEach(function (pt) { g.lineTo(pt[0], pt[1]); }); g.lineTo(o[o.length - 1][0], k.b); g.closePath(); g.fill();
+        line(k, S.hz.map(function (hz, j) { return [X(hz), Y(S['in'][j])]; }), C.mu, 1.4, [5, 4]);
+        line(k, o, C.acc, 2);
+      } else { g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText('Waiting for audio\u2026', k.w / 2, k.h / 2); }
+    }
+    // ---- the five bands: where they split and how much of each goes on
+    k = canvasOf('cgBands_' + c);
+    if (k) {
+      g = k.g; var Xb = freqAxis(k, C), Yb = function (v) { return k.b - (Math.max(-12, Math.min(12, v)) + 12) / 24 * (k.b - k.t); };
+      yGrid(k, -12, 12, 6);
+      var xs = [k.l]; for (i = 1; i <= 4; i++) xs.push(Xb(P[c + '.xover.' + i])); xs.push(k.r);
+      for (b = 0; b < 5; b++) {
+        var mix = P[c + '.band.' + (b + 1) + '.mix'], y0 = Yb(0), y1 = Yb(mix), xa = xs[b] + 2, xb = xs[b + 1] - 2;
+        g.fillStyle = 'rgba(255,122,69,' + (b % 2 ? '.20' : '.13') + ')'; g.fillRect(xa, Math.min(y0, y1), xb - xa, Math.max(2, Math.abs(y1 - y0)));
+        g.strokeStyle = C.acc; g.lineWidth = 2.5; g.beginPath(); g.moveTo(xa, y1); g.lineTo(xb, y1); g.stroke();
+        g.fillStyle = C.tx; g.textAlign = 'center'; g.fillText((mix > 0 ? '+' : '') + mix + ' dB', (xa + xb) / 2, y1 + (mix >= 0 ? -9 : 10));
+        g.fillStyle = C.mu; g.fillText('Band ' + (b + 1), (xa + xb) / 2, k.b - 8);
+        if (ch && !ch.off) { var grb = ch.comp[b] + ch.limit[b], hh = Math.min(1, grb / 24) * (k.b - k.t) * 0.45; g.fillStyle = 'rgba(255,122,69,.55)'; g.fillRect((xa + xb) / 2 - 5, k.t, 10, hh); }
+      }
+      for (i = 1; i <= 4; i++) {
+        g.strokeStyle = C.tx; g.lineWidth = 1.2; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(xs[i], k.t); g.lineTo(xs[i], k.b); g.stroke(); g.setLineDash([]);
+        g.fillStyle = C.tx; g.beginPath(); g.arc(xs[i], (k.t + k.b) / 2, 4.5, 0, 6.3); g.fill();
+        g.fillStyle = C.tx; g.textAlign = 'left'; g.fillText(fmtHz(P[c + '.xover.' + i]), xs[i] + 7, k.t + 8);
+      }
+      CG.geo['cgBands_' + c] = cgGeo(k, 24, { xs: xs });
+    }
+    // ---- each band's compressor and limiter: level in along the bottom, level out up the side
+    k = canvasOf('cgComp_' + c);
+    if (k) {
+      g = k.g; var gap = 16, pw = (k.w - 34 - 8 - 4 * gap) / 5, pt = 22, pb = k.h - 20, L = -60, H = 0;
+      for (b = 0; b < 5; b++) {
+        var px = 34 + b * (pw + gap), key = c + '.band.' + (b + 1) + '.', thr = P[key + 'comp.threshold'], ra = P[key + 'comp.ratio'], mk = P[key + 'comp.makeup'], lt = P[key + 'limit.threshold'];
+        var Xc = function (v) { return px + (Math.max(L, Math.min(H, v)) - L) / (H - L) * pw; }, Yc = function (v) { return pb - (Math.max(L, Math.min(H, v)) - L) / (H - L) * (pb - pt); };
+        var outOf = function (v) { var a = v - dynGr(v, thr, ra, 8) + mk; return a - dynGr(a, lt, 20, 2); };
+        g.strokeStyle = C.bor; g.lineWidth = 1; g.strokeRect(px, pt, pw, pb - pt);
+        [-40, -20].forEach(function (v) { g.beginPath(); g.moveTo(Xc(v), pt); g.lineTo(Xc(v), pb); g.moveTo(px, Yc(v)); g.lineTo(px + pw, Yc(v)); g.stroke(); });
+        g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText('Band ' + (b + 1), px + pw / 2, 10);
+        [-40, -20, 0].forEach(function (v) { g.fillText(String(v), Xc(v) - (v ? 0 : 6), k.h - 8); });
+        if (!b) { g.textAlign = 'right'; [-40, -20, 0].forEach(function (v) { g.fillText(String(v), px - 5, Yc(v) + (v ? 0 : 5)); }); }
+        line(k, [[Xc(L), Yc(L)], [Xc(H), Yc(H)]], C.bor2, 1, [3, 4]);
+        g.strokeStyle = C.mu; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(Xc(thr), pt); g.lineTo(Xc(thr), pb); g.stroke(); g.setLineDash([]);
+        var pts = []; for (var v = L; v <= H; v += 1) pts.push([Xc(v), Yc(outOf(v))]);
+        line(k, pts, C.acc, 2);
+        if (ch && !ch.off && ch.comp[b] > 0.3) {         // where on the curve it is working now, from its gain reduction
+          var want = ch.comp[b], a0 = thr - 4, a1 = 0;
+          for (i = 0; i < 24; i++) { var mid = (a0 + a1) / 2; if (dynGr(mid, thr, ra, 8) < want) a0 = mid; else a1 = mid; }
+          g.fillStyle = C.tx; g.beginPath(); g.arc(Xc(a0), Yc(outOf(a0)), 4, 0, 6.3); g.fill();
+        }
+      }
+    }
+    // ---- the equaliser's response
+    k = canvasOf('cgEq_' + c);
+    if (k) {
+      g = k.g; var Xe = freqAxis(k, C), Ye = function (v) { return k.b - (Math.max(-15, Math.min(15, v)) + 15) / 30 * (k.b - k.t); }, e = c + '.eq.', on = P[e + 'enabled'] >= 0.5;
+      yGrid(k, -15, 15, 5);
+      var cos = [eqCo(1, P[e + 'low.freq'], P[e + 'low.gain'], 0.7071), eqCo(0, P[e + 'mid1.freq'], P[e + 'mid1.gain'], P[e + 'mid1.q']), eqCo(0, P[e + 'mid2.freq'], P[e + 'mid2.gain'], P[e + 'mid2.q']), eqCo(2, P[e + 'high.freq'], P[e + 'high.gain'], 0.7071)];
+      var cur = []; for (var xp = k.l; xp <= k.r; xp += 2) cur.push([xp, Ye(eqDb(cos, Math.exp(FLO + (xp - k.l) / (k.r - k.l) * (FHI - FLO))))]);
+      line(k, [[k.l, Ye(0)], [k.r, Ye(0)]], C.bor2, 1);
+      line(k, cur, on ? C.acc : C.mu, 2, on ? null : [5, 4]);
+      var hs = [['low', 'Low'], ['mid1', 'Bell 1'], ['mid2', 'Bell 2'], ['high', 'High']].map(function (d) { return { id: d[0], x: Xe(P[e + d[0] + '.freq']), y: Ye(P[e + d[0] + '.gain']), name: d[1] }; });
+      hs.forEach(function (hd) { g.fillStyle = on ? C.tx : C.mu; g.beginPath(); g.arc(hd.x, hd.y, 5, 0, 6.3); g.fill(); g.fillStyle = C.mu; g.textAlign = 'center'; g.fillText(hd.name, hd.x, hd.y + (hd.y > (k.t + k.b) / 2 ? 14 : -12)); });
+      if (!on) { g.fillStyle = C.mu; g.textAlign = 'right'; g.fillText('Equaliser is off', k.r - 6, k.t + 8); }
+      CG.geo['cgEq_' + c] = cgGeo(k, 30, { hs: hs });
+    }
+  }
+  // What is under the pointer on a graph that can be dragged: returns { cursor, move(x, y) } or null.
+  function cgHit(id, c, x, y) {
+    var G = CG.geo[id]; if (!G) return null;
+    if (id.indexOf('cgBands_') === 0) {
+      for (var i = 1; i <= 4; i++) if (Math.abs(x - G.xs[i]) < 8) return (function (n) { return { cursor: 'ew-resize', move: function (mx) {
+        var lo = n > 1 ? state.params[c + '.xover.' + (n - 1)] * 1.25 : 0, hi = n < 4 ? state.params[c + '.xover.' + (n + 1)] / 1.25 : 1e9;
+        setParam(c + '.xover.' + n, Math.max(lo, Math.min(hi, G.hz(mx)))); } }; })(i);
+      if (x < G.k.l || x > G.k.r) return null;
+      for (var b = 0; b < 5; b++) if (x >= G.xs[b] && x <= G.xs[b + 1]) return (function (n) { return { cursor: 'ns-resize', move: function (mx, my) { setParam(c + '.band.' + n + '.mix', G.db(my)); } }; })(b + 1);
+      return null;
+    }
+    var best = null, bd = 16;
+    G.hs.forEach(function (hd) { var d = Math.sqrt((x - hd.x) * (x - hd.x) + (y - hd.y) * (y - hd.y)); if (d < bd) { bd = d; best = hd; } });
+    if (!best) return null;
+    return { cursor: 'move', move: function (mx, my) { setParam(c + '.eq.' + best.id + '.freq', G.hz(mx)); setParam(c + '.eq.' + best.id + '.gain', G.db(my)); } };
+  }
+  function cgDrag(cv, c) {
+    var held = null, at = function (e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', function (e) {
+      if (viewer()) return;
+      var p = at(e); held = cgHit(cv.id, c, p[0], p[1]); if (!held) return;
+      e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+    });
+    cv.addEventListener('pointermove', function (e) {
+      var p = at(e);
+      if (held) { held.move(p[0], p[1]); drawDerived(); drawChainGraphs(); return; }
+      var h = viewer() ? null : cgHit(cv.id, c, p[0], p[1]); cv.style.cursor = h ? h.cursor : '';
+    });
+    var up = function () { held = null; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    return cv;
+  }
+  function pollChainSpec() {
+    var c = curChain(); if (!c || CG.busy || document.hidden || !$('cgSpec_' + c) || $('cgSpec_' + c).getBoundingClientRect().width < 10) return;
+    CG.busy = true;
+    fetch('/api/spectrum?src=' + c).then(function (r) { return r.json(); }).then(function (a) {
+      var old = CG.spec[c]; CG.spec[c] = { hz: a['in'].hz, 'in': smooth(old && old['in'], a['in'].db), out: smooth(old && old.out, a.out.db) };
+      if (c === curChain()) drawChainGraphs();
+    }).catch(function () {}).then(function () { CG.busy = false; });
+  }
+
   // One page per stage, in the order the audio goes through them.
   var tabMeters = { 'Input & AGC': ['fm', 'One set of settings for all three chains. Shown here for the FM chain.'], 'FM': ['fm'], 'DAB': ['dab'], 'Streaming': ['stream'] };
   function chainPage(c) {
     return function (p) {
       var nm = chainNames[c], others = ['fm', 'dab', 'stream'].filter(function (x) { return x !== c; });
+      p.appendChild(stageStrip(c));
+      p.appendChild(cgCanvas('cgSpec_' + c, 150));
+      p.appendChild(cgKey([['', 'Out of this chain'], ['d', 'Into it'], ['d', 'Thin dotted lines: where the five bands split']]));
       p.appendChild(el('div', 'step first', '1  Source'));
       var srow = el('div', 'srcrow'), sel = el('select'); sel.id = 'takes_' + c;
       sel.addEventListener('change', function () { post('/api/route?chain=' + c + '&input=' + sel.value).then(function () { loadSetup(); pollInputs(); }); });
@@ -1217,8 +1449,13 @@ body:not(.basic) .basiconly { display: none; }
       x.appendChild(gridOf([nm + ' Bass enhancement']));
       x.appendChild(el('div', 'step', '3  Five bands'));
       x.appendChild(el('p', 'note', 'Each chain has its own crossovers, compressors, limiters and band mix.'));
+      x.appendChild(cgDrag(cgCanvas('cgBands_' + c, 210, true), c));
+      x.appendChild(cgKey([['', 'Level of each band: drag it up or down'], ['d', 'Where two bands meet: drag it sideways'], ['g', 'Hanging from the top: how much that band is being held down now']]));
       x.appendChild(el('div', 'sub', 'Crossover frequencies'));
       x.appendChild(gridOf([nm + ' Crossover']));
+      x.appendChild(el('div', 'sub', 'Compressor and limiter of each band'));
+      x.appendChild(cgCanvas('cgComp_' + c, 170));
+      x.appendChild(cgKey([['', 'Level out for each level in, in dB, with the make-up gain'], ['d', 'Compressor threshold; the diagonal is no change'], ['', 'Dot: where the band is working now']]));
       x.appendChild(el('div', 'sub', 'Bands'));
       // One row per setting, the five bands side by side, so a setting can be read across.
       var groups = [1, 2, 3, 4, 5].map(function (b) { return byGroup(nm + ' Band ' + b); });
@@ -1244,6 +1481,8 @@ body:not(.basic) .basiconly { display: none; }
 
       x.appendChild(el('div', 'step', '4  Equaliser'));
       x.appendChild(el('p', 'note', 'A low shelf, two bells and a high shelf, after the five bands have been put back together. Here the multiband AGC and the compressors cannot even it out again, so what is set is what goes to air. It comes before the ' + (c === 'fm' ? 'clipper' : 'limiter') + ': a boost makes that work harder, so add a little and take the drive down if it does.'));
+      x.appendChild(cgDrag(cgCanvas('cgEq_' + c, 170, true), c));
+      x.appendChild(cgKey([['', 'What the equaliser adds and takes away'], ['', 'Drag a dot: sideways is its frequency, up and down its gain']]));
       x.appendChild(gridOf([nm + ' Equaliser']));
       if (c === 'fm') {
         x.appendChild(el('div', 'step', '5  Pre-emphasis and clipper'));
@@ -1280,6 +1519,7 @@ body:not(.basic) .basiconly { display: none; }
         byGroup('Loudness').forEach(function (d) { if (d.key.indexOf(c + '.') === 0 || d.key.indexOf('out.') === 0) lg.appendChild(control(d)); });
         x.appendChild(lg);
       }
+      sectionsOf(c, x);
       var os = el('div', 'step'); os.appendChild(el('span', 'expert', c === 'fm' ? '7' : '6')); os.appendChild(el('span', 'basiconly', '3')); os.appendChild(document.createTextNode('Outputs')); p.appendChild(os);
       var chips = el('div', 'chips'); chips.id = 'outs_' + c; p.appendChild(chips);
       var ch = el('button', 'btn ghost', 'Add or change outputs'); ch.style.marginTop = '10px';
@@ -2927,6 +3167,7 @@ body:not(.basic) .basiconly { display: none; }
     if (n) n.textContent = state.rds.nowPlaying ? 'On air now: "' + state.rds.nowPlaying + '"' : 'Nothing has been sent, so the station radiotext is on air.';
     drawPresets();
     drawBasic();
+    drawChainGraphs();
     drawTop();
   }
   function refresh() {
@@ -3579,7 +3820,7 @@ body:not(.basic) .basiconly { display: none; }
       getAbout().then(function (ab) { if (ab.version) $('footVer').textContent = 'AirProc ' + ab.version + (ab.commit ? ' (' + ab.commit + ')' : ''); });
       pollMeters(); pollInputs(); pollEvents(); maybeSetupGuide(false);
       setInterval(pollInputs, 1000); setInterval(loadSetup, 4000); setInterval(refresh, 3000);
-      setInterval(pollEvents, 5000); setInterval(pollHistory, 2000); setInterval(pollSpectrum, 200);
+      setInterval(pollEvents, 5000); setInterval(pollHistory, 2000); setInterval(pollSpectrum, 200); setInterval(pollChainSpec, 250);
     })
     .catch(function () {
       var first = SERVER < 0 && STATION === 1;
