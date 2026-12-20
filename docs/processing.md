@@ -236,7 +236,9 @@ Also on the Station tab, saved with the station and not with presets:
 - **UECP**: with a port given under *RDS data in* on the Network tab,
   AirProc listens on that UDP port for UECP frames (the protocol RDS
   management systems speak to hardware encoders) and takes PI, PS,
-  radiotext, PTY, TP/TA and music/speech from them. Other messages are
+  radiotext, PTY, TP/TA and music/speech from them. UECP has no password,
+  so frames are taken from this computer only unless the Network tab names
+  the one address they come from (or `any`). Other messages are
   passed over. Tested against frames built from the specification, not yet
   against another maker's software.
 

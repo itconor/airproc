@@ -81,20 +81,33 @@ signals in the browser. **Undo** and **Revert** take back changes.
 
 ## A tour of the page
 
-| Tab | What it is for |
-|---|---|
-| Overview | Signal flow, set-up, health and loudness at a glance |
-| Monitor | Loudness and gain reduction over the last hour, the spectrum now |
-| Input & AGC | High-pass filter, phase rotator, AGC and multiband AGC, shared by all three chains |
-| FM, DAB, Streaming | One page per chain in signal order: source, five bands, output stage, outputs |
-| Station | RDS name and text, now playing, the stations on this program |
-| Network | The AES67 and Livewire network settings and PTP clock, and the servers in this program's group |
-| Microphones | The four-channel voice processor |
-| Presets | Presets, the schedule, export and import |
-| Events | What went wrong and when it cleared; where alerts go |
-| Access | The page password, view-only password, access from the network |
+The pages are in three groups, chosen at the left of the tab row.
 
-Every setting has a **?** that explains it.
+| Group | Tab | What it is for |
+|---|---|---|
+| Set-up | Overview | Signal flow, set-up, health and loudness at a glance |
+| | Station | RDS name and text, now playing, the stations on this program |
+| | Network | The AES67 and Livewire network settings, PTP clock, RDS data in, and the servers in this program's group |
+| Sound | Monitor | Loudness and gain reduction over the last hour, the spectrum now |
+| | Input & AGC | Declipper, high-pass filter, phase rotator, AGC and multiband AGC, shared by all three chains |
+| | FM, DAB, Streaming | One page per chain in signal order: source, five bands, output stage, outputs |
+| | Microphones | The four-channel voice processor |
+| | Presets | Presets, the schedule, export and import |
+| System | Events | What went wrong and when it cleared; where alerts go |
+| | Assistant | Describe what you hear and get proposed settings to accept or refuse (needs a key of your own; optional) |
+| | Access | The page password, view-only password, access from the network |
+| | About | Version, licence and where the source is |
+
+On the sound pages, **Basic** shows a few controls per chain (loudness,
+density, bass, warmth, presence, treble, stereo width) and **Expert** shows every setting. Each
+chain page starts with a strip of its stages, left to right, with what each
+is doing now; press a stage to show only its settings. Every setting has a
+**?** that explains it.
+
+The top of the page carries the preset, A / B compare and a strip of levels.
+It stays in view and folds to one line once you scroll. On a phone the page
+becomes one column with the meters in a row that scrolls sideways; on a
+tablet the controls are sized for fingers.
 
 ![Monitor page](images/monitor.jpg)
 

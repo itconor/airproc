@@ -4,17 +4,20 @@
 
 An open broadcast audio processor for FM, DAB and streaming, with a voice
 processor for the studio microphones. It runs on macOS, Windows, Linux and
-in Docker, and is set up and tuned from a web page.
+in Docker, and is set up and tuned from a web page that also works on a
+phone or a tablet.
 
 ![Overview: inputs, the on-air programme, the three processing chains and their outputs](docs/images/overview.jpg)
 
 ## What it does
 
-- **Processing**: input trim and balance, phase rotator, expander, wideband
+- **Processing**: a declipper for music that arrives already clipped, input
+  trim and balance, phase rotator, expander, wideband
   AGC, stereo width and mono bass, bass enhancement, five-band AGC,
   compressor and limiter, equaliser, loudness and true-peak control. FM adds
   a bass clipper, an HF limiter, pre-emphasis, a distortion-cancelled final
-  clipper whose drive can follow how audible its distortion is, the stereo
+  clipper whose drive can follow how audible its distortion is and which can
+shape that distortion by a hearing model, the stereo
   encoder, a composite clipper and RDS, and puts out the 192 kHz multiplex.
   DAB and streaming each have their own five-band stage, codec filter and
   look-ahead limiter. [More](docs/processing.md)
@@ -29,12 +32,15 @@ in Docker, and is set up and tuned from a web page.
   of text. [More](docs/playout.md)
 - **Microphones**: four voice chains (de-esser, three-band gate, EQ,
   leveller, three-band compressor, limiter), a lead voice that ducks the
-  others, and an automatic mix. [More](docs/microphones.md)
+  others, an automatic mix, and a low-delay path for presenters who hear
+  themselves in headphones. [More](docs/microphones.md)
 - **Stations and servers**: several stations in one program, several servers
   as one group with automatic placement and takeover when a server stops.
   [More](docs/stations-and-servers.md)
 - **Getting on air**: a set-up guide on first run, ready-made presets for
-  common formats, and test tones for lining up a transmitter.
+  common formats, a Basic view with a handful of controls per chain, an
+  optional tuning assistant that proposes settings from a description of
+  what you hear, and test tones for lining up a transmitter.
   [FM line-up](docs/fm-line-up.md)
 - **Running it**: presets with A/B compare and a schedule by time of day,
   output delays, a presenter monitor, an hour of history graphs, spectrum and multiplex views, an event log with
@@ -48,7 +54,7 @@ in Docker, and is set up and tuned from a web page.
 
 ## Status
 
-Version 0.2.1, with installers for Windows, macOS and
+Version 0.3.0, with installers for Windows, macOS and
 Debian / Ubuntu. What has been run for real: Linux servers taking web
 streams in, through the streaming chain, out to Icecast, around the clock,
 with the page behind an https proxy. Livewire with an Axia xNode (Analog

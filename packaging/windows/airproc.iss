@@ -1,6 +1,6 @@
 ; AirProc for Windows: the installer (Inno Setup 6).
 ;
-;   iscc /DAppVersion=0.2.1 /DStage=<folder with airproc.exe, ffmpeg.exe, web\ ...> /O<out folder> airproc.iss
+;   iscc /DAppVersion=0.3.0 /DStage=<folder with airproc.exe, ffmpeg.exe, web\ ...> /O<out folder> airproc.iss
 ;
 ; package.cmd beside this file builds the program, fills that folder and runs this.
 #ifndef AppVersion

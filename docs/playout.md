@@ -25,7 +25,8 @@ corrections are welcome.
   From the same computer no password is needed
   (`http://127.0.0.1:8740/api/nowplaying?...`). A system that can only write
   a text file can use `--nowplaying-file`. A system that speaks UECP to RDS
-  encoders can send that instead (Network page, *RDS data in*). The text
+  encoders can send that instead (Network page, *RDS data in*; give the
+  address of the sending computer there if it is not this one). The text
   goes out as RDS radiotext and as the Icecast stream title.
 
 ## AzuraCast and LibreTime

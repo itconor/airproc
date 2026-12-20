@@ -18,7 +18,9 @@ restart in one does not touch the others.
 - Station *N* keeps its settings in `station-N` inside the data folder and
   listens on this computer only, on the next port up (8741, 8742 …). Requests
   for it go to the first station's port as `/s/N/api/...` and are passed on
-  after the usual login check, so only one port needs to be reachable.
+  after the usual login check, so only one port needs to be reachable. A
+  station's own port answers only the first station's copy: always use
+  `/s/N/...` on the main port.
 - Removing a station stops it and leaves its settings folder where it is. A
   new station never reuses an old folder.
 - Up to 16 stations per computer.
