@@ -425,7 +425,7 @@ int main() {
         }
         {   // the chain gives the same audio whatever size of block it is handed (the low-delay path hands it small ones)
             std::vector<float> x(96000);
-            for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * float(std::sin(2 * M_PI * 180 * i / 48000.0)) * (i % 24000 < 14000 ? 1.0f : 0.01f) + 0.01f * nd(rng);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * float(std::sin(2 * kPi * 180 * i / 48000.0)) * (i % 24000 < 14000 ? 1.0f : 0.01f) + 0.01f * nd(rng);
             MicParams p;
             std::vector<float> a = x, b = x;
             MicProcessor pa, pb;
