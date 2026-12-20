@@ -1888,7 +1888,7 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
   function ioBody(d) {
     return d.inputs.map(function (x) { return 'input=' + x.spec; }).concat(d.outputs.map(function (x) { return 'output=' + x.spec; }))
       .concat(d.mics.map(function (m, i) { return 'mic' + (i + 1) + '=' + (m.spec ? m.pick + ';' + m.spec : ''); }))
-      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).concat(d.uecpPort == null ? [] : ['uecpPort=' + d.uecpPort]).concat(d.micFast == null ? [] : ['micFast=' + d.micFast]).join('\n') + '\n';
+      .concat(['routeFm=' + d.route.fm, 'routeDab=' + d.route.dab, 'routeStream=' + d.route.stream, 'backup=' + d.backup, 'netInterface=' + d.netInterface, 'netTtl=' + d.netTtl, 'netBuffer=' + (d.netBuffer || 150), 'ptp=' + (d.ptp ? 1 : 0), 'ptpDomain=' + d.ptpDomain]).concat(d.uecpPort == null ? [] : ['uecpPort=' + d.uecpPort]).concat(d.uecpFrom == null ? [] : ['uecpFrom=' + d.uecpFrom]).concat(d.micFast == null ? [] : ['micFast=' + d.micFast]).join('\n') + '\n';
   }
   // The Network tab's audio network settings.  Saved on their own: the rest of
   // the set-up is read fresh and sent back as it is.
@@ -1901,11 +1901,11 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
       box.textContent = '';
       var g = el('div', 'grid'), acts = el('div', 'saverow');
       var nif = selectOf(ifaceOptions(d), d.netInterface || ''), ttl = inputOf(d.netTtl, '', 'number'), nbuf = inputOf(d.netBuffer || 150, '', 'number');
-      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], d.ptp ? '1' : '0'), dom = inputOf(d.ptpDomain, '', 'number'), uecp = inputOf(d.uecpPort || 0, '', 'number');
-      [field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom), field('RDS data in (UECP over UDP): port, 0 = off', uecp)].forEach(function (f) { g.appendChild(f); });
+      var ptp = selectOf([['0', 'Off'], ['1', 'On: lock network outputs to the grandmaster']], d.ptp ? '1' : '0'), dom = inputOf(d.ptpDomain, '', 'number'), uecp = inputOf(d.uecpPort || 0, '', 'number'), uecpFrom = inputOf(d.uecpFrom || '', 'this computer only');
+      [field('Audio network interface (AES67 and Livewire in and out)', nif), field('Multicast hops (TTL)', ttl), field('Network output buffer, ms (rides out a busy computer; adds this much delay)', nbuf), field('PTP clock (needed for AES67 outputs)', ptp), field('PTP domain', dom), field('RDS data in (UECP over UDP): port, 0 = off', uecp), field('RDS data in: the one address it is taken from (empty = this computer only; "any" = anywhere, no password)', uecpFrom)].forEach(function (f) { g.appendChild(f); });
       var save = el('button', 'btn', 'Save'), msg = el('span', 'note', netMsg);
       save.addEventListener('click', function () {
-        var v = { netInterface: nif.value.trim(), netTtl: parseInt(ttl.value, 10) || 16, netBuffer: Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)), ptp: ptp.value === '1', ptpDomain: parseInt(dom.value, 10) || 0, uecpPort: Math.max(0, Math.min(65535, parseInt(uecp.value, 10) || 0)) };
+        var v = { netInterface: nif.value.trim(), netTtl: parseInt(ttl.value, 10) || 16, netBuffer: Math.max(20, Math.min(1000, parseInt(nbuf.value, 10) || 150)), ptp: ptp.value === '1', ptpDomain: parseInt(dom.value, 10) || 0, uecpPort: Math.max(0, Math.min(65535, parseInt(uecp.value, 10) || 0)), uecpFrom: uecpFrom.value.trim() };
         save.disabled = true;
         fetch('/api/io').then(jsonOf).then(function (cur) {
           if (cur.busy) return { ok: false, error: 'inputs and outputs are restarting; try again in a moment' };

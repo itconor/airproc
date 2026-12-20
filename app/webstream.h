@@ -69,7 +69,8 @@ private:
             // Only a secure address takes the certificate option: ffmpeg 6 refuses
             // to open a plain http one with it ("Option tls_verify not found").
             if (url_.compare(0, 6, "https:") == 0) { cmd.push_back("-tls_verify"); cmd.push_back("1"); }
-            for (const char* a : {"-i", url_.c_str(), "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"}) cmd.push_back(a);
+            // A server that sends ffmpeg back to this computer's own page is not the operator (see otherSite in main.cpp).
+            for (const char* a : {"-headers", "Sec-Fetch-Site: cross-site\r\n", "-i", url_.c_str(), "-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"}) cmd.push_back(a);
             if (!child.start(cmd, PipedChild::kRead)) setState("Cannot start ffmpeg");
             else {
                 auto last = std::chrono::steady_clock::now();

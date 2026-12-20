@@ -156,12 +156,14 @@ private:
             socklen_t fl = sizeof from;
             sock_t c = ::accept(fd, reinterpret_cast<sockaddr*>(&from), &fl);
             if (c == kBadSock) { if (*open) std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }
-            if (active_ >= kMaxConnections) { closeSock(c); continue; }     // cap concurrent connections
             char name[INET_ADDRSTRLEN] = "";
             ::inet_ntop(AF_INET, &from.sin_addr, name, sizeof name);
             std::string peer = name;
             bool local = (ntohl(from.sin_addr.s_addr) >> 24) == 127;
-            // One address elsewhere cannot take every place: this computer's own browser and proxy always get in.
+            // Some places are kept for this computer itself (its own browser, a proxy, the
+            // health check), so callers from elsewhere cannot shut the operator out by
+            // holding connections open; and one address elsewhere cannot take every place.
+            if (active_ >= (local ? kMaxConnections : kMaxConnections - kKeptForLocal)) { closeSock(c); continue; }
             if (!local) {
                 std::lock_guard<std::mutex> g(peerMu_);
                 int& n = perPeer_[peer];
@@ -170,7 +172,7 @@ private:
             }
             ++active_;
             std::thread([this, c, peer, local] {
-                serve(c, peer, local);
+                try { serve(c, peer, local); } catch (...) {}          // one bad request must never end the program
                 closeSock(c);
                 --active_;
                 if (!local) { std::lock_guard<std::mutex> g(peerMu_); auto it = perPeer_.find(peer); if (it != perPeer_.end() && --it->second <= 0) perPeer_.erase(it); }
@@ -200,13 +202,25 @@ private:
         ::setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
         std::string buf;
         char tmp[8192];
+        bool first = true;
         for (;;) {
             size_t headEnd;
             // A request is given a fixed time as a whole, not 30 s for every byte:
             // 20 s for its headers from the first byte, then the body at no less than 16 kB/s.
             clock::time_point began{};
-            bool started = !buf.empty();
+            // The first request's time runs from the moment of connecting, so a caller that
+            // sends nothing does not hold a place; later ones on the same connection may wait.
+            bool started = first || !buf.empty();
             if (started) began = clock::now();
+            auto waitFor = [c](int seconds) {
+#ifdef _WIN32
+                DWORD t = DWORD(seconds) * 1000;
+#else
+                timeval t{seconds, 0};
+#endif
+                ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&t), sizeof t);
+            };
+            if (first) waitFor(10);            // somebody who connects and says nothing is gone in 10 s, not 30
             while ((headEnd = buf.find("\r\n\r\n")) == std::string::npos) {
                 if (buf.size() > 16384) return;
                 if (started && clock::now() - began > std::chrono::seconds(20)) return;
@@ -215,6 +229,7 @@ private:
                 if (!started) { started = true; began = clock::now(); }
                 buf.append(tmp, size_t(r));
             }
+            if (first) { waitFor(30); first = false; }
             HttpRequest req;
             req.peer = peer;
             req.local = local;
@@ -227,6 +242,7 @@ private:
             std::string target = first.substr(s1 + 1, s2 - s1 - 1);
             size_t qm = target.find('?');
             req.path = HttpRequest::decode(target.substr(0, qm));
+            for (unsigned char ch : req.path) if (ch < 0x20 || ch == 0x7F) return;      // no line ends or NUL in a path, however they were written
             if (qm != std::string::npos) req.query = target.substr(qm + 1);
             size_t pos = lineEnd == std::string::npos ? head.size() : lineEnd + 2;
             while (pos < head.size()) {
@@ -249,7 +265,8 @@ private:
             if (len > limit) return;
             buf.erase(0, headEnd + 4);
             if (len > buf.size()) buf.reserve(len);
-            const clock::time_point bodyBy = clock::now() + std::chrono::seconds(30 + long(len / 16000));
+            // An ordinary body is small and gets little time; only an upload that was let through above gets the slow-line allowance.
+            const clock::time_point bodyBy = clock::now() + std::chrono::seconds(len > (4u << 20) ? 30 + long(len / 16000) : 15 + long(len / 64000));
             while (buf.size() < len) {
                 if (clock::now() > bodyBy) return;
                 io_t r = ::recv(c, tmp, int(sizeof tmp), 0);
@@ -273,7 +290,7 @@ private:
 
     sock_t fd_ = kBadSock;
     std::shared_ptr<std::atomic<bool>> open_;
-    static constexpr int kMaxConnections = 128, kMaxPerPeer = 24;
+    static constexpr int kMaxConnections = 160, kKeptForLocal = 32, kMaxPerPeer = 24;
     std::atomic<int> active_{0};
     std::mutex peerMu_;
     std::map<std::string, int> perPeer_;                 // connections open now, by address (not this computer's)

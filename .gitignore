@@ -3,3 +3,7 @@ build/
 dist/
 .DS_Store
 .claude/
+
+# the page password for Docker: never in the repository or an image
+password.txt
+docker/password.txt

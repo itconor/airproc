@@ -8,3 +8,7 @@ docs/images
 *.flac
 .DS_Store
 ._*
+
+# the page password for Docker: never in the repository or an image
+password.txt
+docker/password.txt

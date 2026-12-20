@@ -12,6 +12,9 @@
 #include "router.h"
 #include "airproc/uecp.h"
 #include "airproc/playout.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 #include <map>
 #include "secrets.h"
 #include "auth.h"
@@ -118,6 +121,8 @@ struct IoConfig {
     bool micFastGiven = false;
     int uecpPort = 0;                          // UDP port for UECP from a playout or RDS system; 0 = not listening
     bool uecpGiven = false;
+    std::string uecpFrom;                      // the one address UECP is taken from; empty = this computer only
+    bool uecpFromGiven = false;
     bool ptp = false;
     std::map<std::string, Router::Fix> fix;   // by input entry: trim, balance, channels, polarity
 
@@ -134,7 +139,7 @@ struct IoConfig {
             o += b + f.first + "\n";
         }
         o += "routeFm=" + route[0] + "\nrouteDab=" + route[1] + "\nrouteStream=" + route[2] + "\n";
-        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nuecpPort=" + std::to_string(uecpPort) + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
+        o += "backup=" + backupDir + "\nnetInterface=" + netIface + "\nnetTtl=" + std::to_string(netTtl) + "\nnetBuffer=" + std::to_string(netBufferMs) + "\nuecpPort=" + std::to_string(uecpPort) + "\nuecpFrom=" + uecpFrom + "\nptp=" + (ptp ? "1" : "0") + "\nptpDomain=" + std::to_string(ptpDomain) + "\n";
         return o;
     }
     void load(const std::string& text) {
@@ -166,6 +171,7 @@ struct IoConfig {
             else if (k == "netTtl") netTtl = std::max(1, std::min(255, std::atoi(v.c_str())));
             else if (k == "netBuffer") netBufferMs = std::max(20, std::min(1000, std::atoi(v.c_str())));
             else if (k == "ptp") ptp = v == "1";
+            else if (k == "uecpFrom") { in_addr t{}; uecpFrom = (v == "any" || ::inet_pton(AF_INET, v.c_str(), &t) == 1) ? v : std::string(); uecpFromGiven = true; }
             else if (k == "uecpPort") { int n = std::atoi(v.c_str()); uecpPort = n >= 1 && n <= 65535 ? n : 0; uecpGiven = true; }
             else if (k == "ptpDomain") ptpDomain = std::max(0, std::min(127, std::atoi(v.c_str())));
         }
@@ -272,6 +278,8 @@ struct Session {
     long long netXruns() const { long long n = 0; for (auto& o : netOuts) n += o->xruns(); return n; }
 };
 
+// With --behind-proxy nothing counts as "this computer": every visitor logs in.
+static bool g_behindProxy = false;
 struct App {
     std::mutex sessMu;           // guards sess; take it before mu, never after
     Session* sess = nullptr;     // null while inputs and outputs are being restarted
@@ -373,9 +381,13 @@ struct App {
         std::vector<std::string> a = {selfPath, "--child", "--port", std::to_string(onPort), "--bind", "127.0.0.1", "--data", dir, "--web", webDir};
         if (!backend.empty()) { a.push_back("--audio-backend"); a.push_back(backend); }
         if (!ffmpeg.empty()) { a.push_back("--ffmpeg"); a.push_back(ffmpeg); }
+        if (g_behindProxy) a.push_back("--behind-proxy");
         proc.reset(new PipedChild);
-        return proc->start(a, PipedChild::kFeed);        // it stops when our end of this pipe closes, so it never outlives us
+        if (!proc->start(a, PipedChild::kFeed)) return false;   // it stops when our end of this pipe closes, so it never outlives us
+        std::string line = childToken + "\n";                   // what it will ask of every request from now on
+        return proc->write(line.data(), line.size());
     }
+    std::string childToken = auth::hex(auth::randomBytes(24));
     bool startStation(Station& st) { ++st.starts; return startCopy(st.proc, stationPort(st.id), stationDir(st.id)); }
 
     // ---- a group of servers ----
@@ -826,9 +838,29 @@ static bool localHostName(const std::string& host) {
 // A request counts as from this computer only when it came over loopback,
 // carries no sign of having been passed on by a proxy, and names this
 // computer.  With --behind-proxy nothing counts: every visitor logs in.
-static bool g_behindProxy = false;
+// A station's copy is given this by the copy that started it (on its input,
+// never on a command line) and from then on believes only requests that carry
+// it: nothing else on this computer can talk to a station's own port as if it
+// were the page.
+static std::string g_parentToken;
+// A browser says when a request was started by a page on another site, and
+// (for anything but a plain link) which site.  Such a request never counts as
+// "this computer": a web page opened in a browser here must not be able to
+// act as the operator.  AirProc's own fetches (now playing, web streams) send
+// the same mark, so a server that redirects them back here gains nothing.
+static bool otherSite(const HttpRequest& req) {
+    std::string s = req.header("sec-fetch-site");
+    if (s == "cross-site" || s == "same-site") return true;
+    auto o = req.headers.find("origin");
+    if (o == req.headers.end()) return false;
+    size_t at = o->second.find("://");
+    return at == std::string::npos || o->second.substr(at + 3) != req.header("host");
+}
 static bool fromHere(const HttpRequest& req) {
-    return req.local && !g_behindProxy && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
+    if (!req.local) return false;
+    if (!g_parentToken.empty()) return auth::sameBytes(req.header("x-airproc-parent"), g_parentToken);
+    if (req.path.find("/api/") != std::string::npos && otherSite(req)) return false;
+    return !g_behindProxy && !req.headers.count("x-forwarded-for") && !req.headers.count("forwarded") && !req.headers.count("x-real-ip") && localHostName(req.header("host"));
 }
 // Whose wrong passwords are counted.  Behind a proxy on this computer every
 // request arrives from 127.0.0.1, so the address the proxy reports is used
@@ -1002,14 +1034,21 @@ static bool handleAccess(App& app, const HttpRequest& req, HttpResponse& res, bo
 // Sends a request on to another copy of the program and hands back its
 // answer: a station's copy on this computer, or (signed with the group key)
 // another server.
-static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, const std::string& path, HttpResponse& rs, const std::string& key = std::string(), const std::string& toName = std::string()) {
+static bool forwardTo(const std::string& host, int port, const HttpRequest& rq, const std::string& path, HttpResponse& rs, const std::string& key = std::string(), const std::string& toName = std::string(), const std::string& parentToken = std::string()) {
+    // The path was decoded when it arrived and goes out as it is, so it must
+    // not hold anything that would end the request line or start a query.
+    for (unsigned char c : path) if (c <= 0x20 || c == 0x7F || c == '?' || c == '#' || c == '%') { rs.status = 404; rs.body = "{\"error\":\"not found\"}"; return true; }
     std::string target = path + (rq.query.empty() ? "" : "?" + rq.query);
     std::vector<std::pair<std::string, std::string>> h;
     if (rq.headers.count("x-airproc")) h.push_back({"X-AirProc", "1"});
     if (rq.headers.count("content-type")) h.push_back({"Content-Type", rq.header("content-type")});
-    if (!key.empty()) cluster::signHeaders(key, rq.method, target, rq.body, h, toName, true);
+    if (!parentToken.empty()) h.push_back({"X-AirProc-Parent", parentToken});
+    std::string once;
+    if (!key.empty()) once = cluster::signHeaders(key, rq.method, target, rq.body, h, toName, true);
     cluster::Reply r;
     if (!cluster::call(host, port, rq.method, target, h, rq.body, r, 40000)) return false;
+    // Only a holder of the group key can sign the answer: anything else at that address is not believed.
+    if (!key.empty() && !auth::sameBytes(r.proof, cluster::replyProof(key, once, r.body))) return false;
     rs.status = r.status;
     if (!r.type.empty()) rs.type = r.type;
     if (!r.disposition.empty()) rs.headers.push_back({"Content-Disposition", r.disposition});
@@ -1271,7 +1310,7 @@ static void assistRun(App& app, int job, assist::Config cfg, std::string key, st
     if (!writePrivate(bodyFile, body) || !writePrivate(cfgFile, conf)) a.error = "The request could not be written to the settings folder.";
     else {
         PipedChild c;
-        if (!c.start({"curl", "-s", "-S", "-m", "240", "--proto", "=http,https", "-A", "AirProc", "-w", "\n%{http_code}", "-K", cfgFile}, PipedChild::kRead))
+        if (!c.start({"curl", "-s", "-S", "-m", "240", "--proto", "=http,https", "--proto-redir", "=http,https", "-H", "Sec-Fetch-Site: cross-site", "-A", "AirProc", "-w", "\n%{http_code}", "-K", cfgFile}, PipedChild::kRead))
             a.error = "The curl program could not be started.";
         else {
             char buf[8192];
@@ -1511,6 +1550,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         else {
             std::string text = req.field("text"), artist = req.field("artist"), title = req.field("title");
             if (text.empty()) text = artist.empty() ? title : (title.empty() ? artist : artist + " - " + title);
+            for (char& c : text) if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';      // no line ends or control bytes on air or in a stream title
             std::lock_guard<std::mutex> g(app.mu);
             app.nowPlaying = text.substr(0, 64);
             app.pushAndSave();
@@ -1521,6 +1561,9 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         res.body = "{\"kind\":" + jsonStr(app.playout.kind) + ",\"url\":" + jsonStr(app.playout.url) + ",\"station\":" + jsonStr(app.playout.station) +
                    ",\"text\":" + jsonStr(app.playoutText) + ",\"error\":" + jsonStr(app.playoutErr) +
                    ",\"age\":" + std::to_string(app.playoutAt ? long(std::time(nullptr) - app.playoutAt) : -1L) + "}";
+    } else if (p == "/api/playout" && !trusted) {
+        res.status = 403;
+        res.body = "{\"error\":\"not allowed\"}";
     } else if (p == "/api/playout") {
         // Body: kind= (off, azuracast, libretime, icecast, text), url=, station=
         App::PlayoutSource s;
@@ -1570,7 +1613,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             o += std::string(i ? "," : "") + "{\"spec\":" + jsonStr(spec) + ",\"pick\":" + jsonStr(pick == 1 ? "R" : pick == 2 ? "LR" : "L") + ",\"label\":" + jsonStr(label) + "}";
         }
         o += "],\"route\":{\"fm\":" + jsonStr(app.io.route[0]) + ",\"dab\":" + jsonStr(app.io.route[1]) + ",\"stream\":" + jsonStr(app.io.route[2]) + "}";
-        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"micFast\":" + std::to_string(app.io.micFast) + ",\"uecpPort\":" + std::to_string(app.io.uecpPort) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
+        o += ",\"backup\":" + jsonStr(app.io.backupDir) + ",\"netInterface\":" + jsonStr(app.io.netIface) + ",\"netTtl\":" + std::to_string(app.io.netTtl) + ",\"netBuffer\":" + std::to_string(app.io.netBufferMs) + ",\"micFast\":" + std::to_string(app.io.micFast) + ",\"uecpPort\":" + std::to_string(app.io.uecpPort) + ",\"uecpFrom\":" + jsonStr(app.io.uecpFrom) + ",\"interfaces\":[" + [] { std::string j; for (const netaudio::Iface& f : netaudio::interfaces()) j += std::string(j.empty() ? "" : ",") + "{\"name\":" + jsonStr(f.name) + ",\"addr\":" + jsonStr(f.addr) + "}"; return j; }() + "]" +
              ",\"ptp\":" + (app.io.ptp ? "true" : "false") + ",\"ptpDomain\":" + std::to_string(app.io.ptpDomain) + ",\"ffmpeg\":" + (app.ffmpegOk ? "true" : "false") +
              ",\"busy\":" + (S ? "false" : "true") + ",\"devices\":{\"in\":[";
         if (S) for (size_t i = 0; i < S->io.inputNames().size(); ++i) o += (i ? "," : "") + jsonStr(S->io.inputNames()[i]);
@@ -1690,6 +1733,7 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         std::string label, safe, err;
         for (int i = 0; i < 4; ++i) if (!next.micGiven[i]) next.mic[i] = app.io.mic[i];      // an older page does not send them: they stay
         if (!next.uecpGiven) next.uecpPort = app.io.uecpPort;
+        if (!next.uecpFromGiven) next.uecpFrom = app.io.uecpFrom;
         if (!next.micFastGiven) next.micFast = app.io.micFast;
         next.fix = app.io.fix;                                                               // the input tools are set on their own (/api/inputs/fix)
         if (next.inputs.size() > 16 || next.outputs.size() > 32) err = "16 inputs and 32 outputs at most";
@@ -2282,7 +2326,9 @@ static void route(App& app, const HttpRequest& rq, HttpResponse& rs, bool peer) 
         }
         if (!to || key.empty()) { rs.status = 404; rs.body = "{\"error\":\"no such server\"}"; return; }
         if (rq.body.size() > (4u << 20)) { rs.body = "{\"ok\":false,\"error\":\"A file this large is sent on that server's own page.\"}"; return; }
-        if (!forwardTo(to->host, to->port, rq, "/c" + rest, rs, key, to->name)) { rs.status = 503; rs.body = "{\"error\":\"that server is not answering\"}"; }
+        bool up;
+        { std::lock_guard<std::mutex> g(app.clMu); up = to->alive && to->error.empty(); }
+        if (!up || !forwardTo(to->host, to->port, rq, "/c" + rest, rs, key, to->name)) { rs.status = 503; rs.body = "{\"error\":\"that server is not answering\"}"; }
         return;
     }
     int id = 0;
@@ -2301,7 +2347,7 @@ static void route(App& app, const HttpRequest& rq, HttpResponse& rs, bool peer) 
         for (const App::Guest& gs : app.guests) if (App::kGuestBase + 1 + gs.slot == id) port = app.guestPort(gs.slot);
     }
     if (!port) { rs.status = 404; rs.body = "{\"error\":\"no such station\"}"; return; }
-    if (!forwardTo("127.0.0.1", port, inner, inner.path, rs)) { rs.status = 503; rs.body = "{\"error\":\"that station is not answering\"}"; }
+    if (!forwardTo("127.0.0.1", port, inner, inner.path, rs, std::string(), std::string(), app.childToken)) { rs.status = 503; rs.body = "{\"error\":\"that station is not answering\"}"; }
 }
 
 // Once a second: asks every other server of the group how it is, keeps
@@ -2374,9 +2420,12 @@ static void clusterTick(App& app) {
             for (int id : ids) {
                 std::string target = "/c/cluster/copy?id=" + std::to_string(id), plain;
                 std::vector<std::pair<std::string, std::string>> h2;
-                cluster::signHeaders(key, "GET", target, "", h2, name, true);
+                const std::string once2 = cluster::signHeaders(key, "GET", target, "", h2, name, true);
                 cluster::Reply c;
-                if (!cluster::call(pr->host, pr->port, "GET", target, h2, "", c, 8000) || c.status != 200 || !cluster::unseal(key, c.body, plain)) continue;
+                if (!cluster::call(pr->host, pr->port, "GET", target, h2, "", c, 8000) || c.status != 200) continue;
+                // The proof ties the answer to this request (this station, now): an older copy, or
+                // another station's, played back by something on the network is not kept.
+                if (!auth::sameBytes(c.proof, cluster::replyProof(key, once2, c.body)) || !cluster::unseal(key, c.body, plain)) continue;
                 std::string hash = auth::hex(auth::sha256(plain));
                 std::lock_guard<std::mutex> g(app.clMu);
                 if (pr->copyHash[id] == hash) continue;
@@ -2463,6 +2512,9 @@ static void clusterTick(App& app) {
 }
 
 int main(int argc, char** argv) {
+#ifndef _WIN32
+    ::umask(077);                // settings, password hashes and stored passwords are for this account only, from the moment each file is made
+#endif
     std::string bind = "127.0.0.1", nowFile, passwordFile;
     int port = 8740;
     bool listOnly = false, cliIo = false;
@@ -2539,7 +2591,12 @@ int main(int argc, char** argv) {
         else if (a == "--audio-backend") app.backend = val();
         else if (a == "--list-devices") listOnly = true;
         else if (a == "--open") openPage = true;
-        else if (a == "--child") { app.child = true; openPage = false; }
+        else if (a == "--child") {
+            app.child = true; openPage = false;
+            // The copy that started us sends one line on our input: what every request must carry from now on.
+            char line[128] = "";
+            if (std::fgets(line, sizeof line, stdin)) { g_parentToken = line; while (!g_parentToken.empty() && (g_parentToken.back() == '\n' || g_parentToken.back() == '\r')) g_parentToken.pop_back(); }
+        }
         else if (a == "--port") port = std::atoi(val().c_str());
         else if (a == "--version") { std::printf("AirProc %s%s%s%s\n%s\n", AIRPROC_VERSION, *AIRPROC_COMMIT ? " (" : "", AIRPROC_COMMIT, *AIRPROC_COMMIT ? ")" : "", AIRPROC_SOURCE_URL); return 0; }
         else if (a == "--bind") { bind = val(); app.fixedBind = true; }
@@ -2609,6 +2666,10 @@ int main(int argc, char** argv) {
         std::error_code ec;
         namespace fs = std::filesystem;
         std::filesystem::create_directories(std::filesystem::path(app.presetDir()), ec);
+#ifndef _WIN32
+        // Files an older version made readable by other accounts on this computer.
+        for (const char* f : {"access.txt", "secrets.txt", "cluster.txt", "io.txt", "alerts.txt", "playout.txt", "assist.txt"}) ::chmod((app.dataDir + "/" + f).c_str(), 0600);
+#endif
         std::filesystem::create_directories(std::filesystem::path(app.micPresetDir()), ec);
         std::filesystem::create_directories(std::filesystem::path(app.micSessionDir()), ec);
         installShippedPresets(app.presetDir());
@@ -2770,7 +2831,8 @@ int main(int argc, char** argv) {
         std::vector<uint8_t> buf(2048);
         for (;;) {
             int want;
-            { std::lock_guard<std::mutex> g(app.mu); want = app.io.uecpPort; }
+            std::string allow;
+            { std::lock_guard<std::mutex> g(app.mu); want = app.io.uecpPort; allow = app.io.uecpFrom; }
             if (want != bound) {
                 if (fd != kBadSock) { closeSock(fd); fd = kBadSock; }
                 bound = want;
@@ -2794,8 +2856,17 @@ int main(int argc, char** argv) {
                 }
             }
             if (fd == kBadSock) { std::this_thread::sleep_for(std::chrono::seconds(1)); continue; }
-            auto got = ::recv(fd, reinterpret_cast<char*>(buf.data()), int(buf.size()), 0);
+            sockaddr_in from{};
+            socklen_t fl = sizeof from;
+            auto got = ::recvfrom(fd, reinterpret_cast<char*>(buf.data()), int(buf.size()), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (got <= 0) { if (got < 0) std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }   // a socket error must not spin a core
+            // UECP has no password of its own, so it is taken only from the address
+            // the engineer named: this computer when none is given, anywhere only for "any".
+            if (allow != "any") {
+                char who[INET_ADDRSTRLEN] = "";
+                ::inet_ntop(AF_INET, &from.sin_addr, who, sizeof who);
+                if (allow.empty() ? (ntohl(from.sin_addr.s_addr) >> 24) != 127 : allow != who) continue;
+            }
             UecpUpdate u;
             if (!uecpParse(buf.data(), size_t(got), u)) continue;
             std::lock_guard<std::mutex> sg(app.sessMu);
@@ -2952,7 +3023,7 @@ int main(int argc, char** argv) {
             std::string body, text, err;
             {
                 PipedChild c;
-                if (!c.start({"curl", "-s", "-L", "--max-redirs", "3", "-m", "8", "--max-filesize", "2000000", "--proto", "=http,https", "-A", "AirProc", "-w", "\n%{http_code}", "--", playout::address(cur.kind, cur.url, cur.station)}, PipedChild::kRead))
+                if (!c.start({"curl", "-s", "-L", "--max-redirs", "3", "-m", "8", "--max-filesize", "2000000", "--proto", "=http,https", "--proto-redir", "=http,https", "-H", "Sec-Fetch-Site: cross-site", "-A", "AirProc", "-w", "\n%{http_code}", "--", playout::address(cur.kind, cur.url, cur.station)}, PipedChild::kRead))
                     err = "the curl program could not be started";
                 else {
                     char buf[8192];

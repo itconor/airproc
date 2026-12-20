@@ -79,8 +79,20 @@ image). The address is kept in `alerts.txt`.
 | Port | What |
 |---|---|
 | 8740/tcp | the page and API (`--port`); also how servers in a group reach each other |
-| 8741–8755/tcp | extra stations, on 127.0.0.1 only |
-| 8760–8775/tcp | stations taken over from another server, on 127.0.0.1 only |
+| 8741–8755/tcp | extra stations, on 127.0.0.1 only; they answer only the first station's copy, so use `/s/<id>/…` on the main port |
+| 8760–8775/tcp | stations taken over from another server, likewise |
+| the port you set/udp | RDS data in (UECP), when switched on. UECP has no password: it is taken from this computer only, or from the one address you name, or from anywhere if you write `any` |
 | 5004/udp and others | AES67 / Livewire audio, as configured |
 | 319, 320/udp | PTP, with `--ptp` |
 | 9875/udp | SAP announcements of multicast outputs |
+
+## Other web sites and this computer
+
+A browser on the AirProc computer needs no password. That holds only for the
+AirProc page itself: a request that a page on another web site starts is not
+treated as "this computer" and is refused. AirProc's own fetches (now playing,
+web streams) are marked the same way, so a server that sends them back to
+AirProc's own address gets nothing.
+
+Settings, password hashes and `secrets.txt` are made readable by the account
+AirProc runs as and nobody else.

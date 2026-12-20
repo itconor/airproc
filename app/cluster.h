@@ -248,7 +248,7 @@ inline bool unpack(const std::string& text, Files& files) {
         if (b == std::string::npos) return false;
         std::string name = text.substr(pos, a - pos);
         size_t len = size_t(std::strtoull(text.substr(a + 1, b - a - 1).c_str(), nullptr, 10));
-        if (!safeName(name) || b + 1 + len + 1 > text.size()) return false;
+        if (!safeName(name) || len > text.size() || b + 1 + len + 1 > text.size()) return false;    // (a huge length must not wrap the sum)
         files.push_back({name, text.substr(b + 1, len)});
         pos = b + 1 + len + 1;
     }
