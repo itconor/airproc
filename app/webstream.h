@@ -5,8 +5,16 @@
 // stopped and started again when it ends or when nothing has arrived for
 // eight seconds: left alone it can sit on a dead connection for ever.  An
 // https server's certificate is checked.
+//
+// The station at the other end runs on its own clock, and a web stream comes
+// in bursts: many seconds at once on connecting, then a block or a segment at
+// a time.  Everything that arrives is kept here (up to 40 s), the level it
+// settles at in the first half minute becomes the level held, and the audio
+// is resampled by a few parts per million to hold it there (drift.h), slowly:
+// the level is averaged over a minute.
 #pragma once
 #include "child.h"
+#include "drift.h"
 #include "ring.h"
 #include <algorithm>
 #include <atomic>
@@ -33,7 +41,7 @@ public:
         return "Web stream " + s;
     }
 
-    WebStreamIn(std::string url, std::string ffmpeg) : url_(std::move(url)), ffmpeg_(std::move(ffmpeg)), ring_(48000 * 2 * 3) {}
+    WebStreamIn(std::string url, std::string ffmpeg) : url_(std::move(url)), ffmpeg_(std::move(ffmpeg)), ring_(48000 * 2 * 40), follow_(DriftReader::webOpt()) {}
     ~WebStreamIn() {
         stop_ = true;
         if (thread_.joinable()) thread_.join();
@@ -42,19 +50,11 @@ public:
     std::string label() const { return labelOf(url_); }
 
     bool pull(float* l, float* r, size_t n) {
-        size_t av = ring_.avail() / 2;
-        if (!primed_) {
-            if (av < 24000) return false;                 // half a second before (re)starting
-            primed_ = true;
-        }
-        tmp_.resize(n * 2);
-        if (!ring_.read(tmp_.data(), n * 2)) { primed_ = false; return false; }
-        for (size_t i = 0; i < n; ++i) { l[i] = tmp_[2 * i]; r[i] = tmp_[2 * i + 1]; }
-        return true;
+        return follow_.pull(ring_, l, r, n, playing_.load(), true);
     }
 
-    struct Info { std::string name, state; long long restarts; bool receiving; };
-    Info info() { std::lock_guard<std::mutex> g(mu_); return {label(), state_, restarts_.load(), playing_.load()}; }
+    struct Info { std::string name, state; long long restarts; bool receiving; long long slips; double ppm, heldMs; };
+    Info info() { std::lock_guard<std::mutex> g(mu_); return {label(), state_, restarts_.load(), playing_.load(), follow_.slips(), follow_.ppm(), follow_.heldMs()}; }
 
 private:
     void setState(const std::string& s) { std::lock_guard<std::mutex> g(mu_); state_ = s; }
@@ -88,7 +88,7 @@ private:
                     std::copy(buf.begin() + std::ptrdiff_t(frames * 4), buf.begin() + std::ptrdiff_t(bytes), buf.begin());
                     // A full ring means we are ahead of the processor: wait, and ffmpeg waits behind us.
                     while (!stop_ && !ring_.write(pcm.data(), pcm.size())) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                    if (!playing_) { playing_ = true; setState("Playing"); }
+                    if (!playing_) { playing_ = true; follow_.resettle(); setState("Playing"); }
                 }
                 if (!stop_) { ++restarts_; setState(playing_ ? "Stream stopped, reconnecting" : "Cannot open the stream, trying again"); }
                 playing_ = false;
@@ -102,8 +102,7 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false}, playing_{false};
     std::atomic<long long> restarts_{0};
-    bool primed_ = false;
-    std::vector<float> tmp_;
+    DriftReader follow_;
     std::mutex mu_;
     std::string state_ = "Starting";
 };

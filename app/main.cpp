@@ -1450,7 +1450,8 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
             std::vector<AudioIo::OutInfo> outs = S->io.outputs();
             for (size_t i = 0; i < outs.size(); ++i)
                 o += std::string(i ? "," : "") + "{\"device\":" + jsonStr(outs[i].device) + ",\"source\":" + jsonStr(outs[i].source) + ",\"peak\":" + num(toDb(float(outs[i].peak))) +
-                     ",\"xruns\":" + std::to_string(outs[i].xruns) + ",\"rate\":" + std::to_string(outs[i].nativeRate) + ",\"open\":" + (outs[i].open ? "true" : "false") + "}";
+                     ",\"xruns\":" + std::to_string(outs[i].xruns) + ",\"rate\":" + std::to_string(outs[i].nativeRate) + ",\"open\":" + (outs[i].open ? "true" : "false") +
+                     ",\"follows\":" + (outs[i].follows ? "true" : "false") + ",\"ppm\":" + num(outs[i].ppm) + ",\"heldMs\":" + num(outs[i].heldMs) + "}";
         }
         for (auto& n : S->netOuts) {
             RtpSender::Info i = n->info();
@@ -1472,13 +1473,19 @@ static void handle(App& app, const HttpRequest& req, HttpResponse& res, bool pee
         o += "],\"net\":[";
         for (auto& w : S->webIns) {
             WebStreamIn::Info n = w->info();
-            o += std::string(o.back() == '[' ? "" : ",") + "{\"name\":" + jsonStr(n.name) + ",\"format\":" + jsonStr(n.state) + ",\"packets\":0,\"lost\":0,\"slips\":0,\"web\":true,\"restarts\":" +
+            o += std::string(o.back() == '[' ? "" : ",") + "{\"name\":" + jsonStr(n.name) + ",\"format\":" + jsonStr(n.state) + ",\"packets\":0,\"lost\":0,\"slips\":" + std::to_string(n.slips) + ",\"ppm\":" + num(n.ppm) + ",\"bufMs\":" + num(n.heldMs) + ",\"web\":true,\"restarts\":" +
                  std::to_string(n.restarts) + ",\"receiving\":" + (n.receiving ? "true" : "false") + "}";
         }
         for (size_t i = 0; i < S->netIns.size(); ++i) {
             RtpReceiver::Info n = S->netIns[i]->info();
             o += std::string(o.back() == '[' ? "" : ",") + "{\"name\":" + jsonStr(n.name) + ",\"format\":" + jsonStr(n.format) + ",\"packets\":" + std::to_string(n.packets) +
-                 ",\"lost\":" + std::to_string(n.lost) + ",\"slips\":" + std::to_string(n.slips) + ",\"receiving\":" + (n.receiving ? "true" : "false") + "}";
+                 ",\"lost\":" + std::to_string(n.lost) + ",\"slips\":" + std::to_string(n.slips) + ",\"ppm\":" + num(n.ppm) + ",\"bufMs\":" + num(n.bufMs) + ",\"receiving\":" + (n.receiving ? "true" : "false") + "}";
+        }
+        o += "],\"cards\":[";
+        for (size_t i = 0; i < S->io.captures(); ++i) {
+            AudioIo::InInfo c = S->io.captureInfo(i);
+            o += std::string(i ? "," : "") + "{\"name\":" + jsonStr(S->io.captureName(i)) + ",\"open\":" + (c.open ? "true" : "false") + ",\"slips\":" + std::to_string(c.xruns) +
+                 ",\"ppm\":" + num(c.ppm) + ",\"heldMs\":" + num(c.heldMs) + "}";
         }
         o += "],\"settings\":{\"silenceDb\":" + num(st.settings.silenceDb) + ",\"silenceSecs\":" + num(st.settings.silenceSecs) +
              ",\"returnSecs\":" + num(st.settings.returnSecs) + ",\"force\":" + std::to_string(st.settings.force) + "},\"routes\":[";

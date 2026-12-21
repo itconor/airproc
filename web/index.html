@@ -2820,7 +2820,8 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
     var d = LIVE;
     d.inputs.forEach(function (inp, i) {
       var sub = '';
-      if (inp.kind === 'net') (d.net || []).forEach(function (n) { if (n.name === inp.name) sub = n.format + (n.lost ? ', ' + n.lost + ' packets lost' : '') + (n.slips ? ', ' + n.slips + ' clock slips' : '') + (n.restarts ? ', ' + n.restarts + ' reconnects' : ''); });
+      if (inp.kind === 'net') (d.net || []).forEach(function (n) { if (n.name === inp.name) sub = n.format + (n.receiving && typeof n.ppm === 'number' ? ', clock ' + (n.ppm >= 0 ? '+' : '') + n.ppm.toFixed(0) + ' ppm' + (n.bufMs > 20 ? ', ' + (n.bufMs >= 1000 ? (n.bufMs / 1000).toFixed(1) + ' s' : n.bufMs.toFixed(0) + ' ms') + ' held' : '') : '') + (n.lost ? ', ' + n.lost + ' packets lost' : '') + (n.slips ? ', ' + n.slips + ' clock slips' : '') + (n.restarts ? ', ' + n.restarts + ' reconnects' : ''); });
+      if (inp.kind === 'device') (d.cards || []).forEach(function (n) { if (n.name === inp.name && n.open) sub = 'clock ' + (n.ppm >= 0 ? '+' : '') + n.ppm.toFixed(0) + ' ppm' + (n.heldMs > 20 ? ', ' + n.heldMs.toFixed(0) + ' ms held' : '') + (n.slips ? ', ' + n.slips + ' clock slips' : ''); });
       var row = { idx: i, name: inp.name, sub: sub, level: inp.level, air: inp.onAir, held: d.settings.force === i,
                   badge: inp.onAir ? 'On air' : inp.failed ? 'Silent' : inp.silentFor > 1 ? 'Quiet ' + inp.silentFor.toFixed(0) + ' s' : 'Standby', cls: inp.onAir ? 'ok' : inp.failed ? 'bad' : 'idle' };
       if (inp.kind === 'backup') {
@@ -2841,7 +2842,7 @@ canvas.cg { display: block; width: 100%; background: var(--well); border: 1px so
         if (o.ice) { x.sub = o.detail + (o.xruns ? ', ' + o.xruns + ' reconnect' + (o.xruns === 1 ? '' : 's') : ''); x.badge = o.sending ? 'Sending' : o.state; x.cls = o.sending ? 'ok' : 'bad'; }
         else if (o.net) { x.sub = (o.ptp ? 'PTP locked' : m.ptp ? 'Waiting for PTP' : 'No PTP') + ', ' + (o.ppm >= 0 ? '+' : '') + o.ppm.toFixed(0) + ' ppm'; x.badge = o.xruns ? o.xruns + ' clock slips' : 'Running'; x.cls = o.xruns ? 'bad' : 'ok'; }
         else if (o.open === false) { x.sub = ''; x.badge = 'Not available'; x.cls = 'bad'; }
-        else { x.sub = o.rate + ' Hz'; x.badge = o.xruns ? o.xruns + ' dropouts' : 'Running'; x.cls = o.xruns ? 'bad' : 'ok'; }
+        else { x.sub = o.rate + ' Hz' + (o.follows ? ', clock ' + (o.ppm >= 0 ? '+' : '') + o.ppm.toFixed(0) + ' ppm' + (o.heldMs > 50 ? ', ' + o.heldMs.toFixed(0) + ' ms held' : '') : ''); x.badge = o.xruns ? o.xruns + ' dropouts' : 'Running'; x.cls = o.xruns ? 'bad' : 'ok'; }
         x.level = o.peak;
         ch.outs.push(x);
       });

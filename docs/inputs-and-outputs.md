@@ -61,8 +61,11 @@ The microphone processor adds `mic1` to `mic4` and `micmix`; see
 Devices are picked by name, part of a name, number or `default`. The MPX
 device must really run at 192 kHz: if the system resamples it, the stereo
 subcarrier and RDS are lost, and the program warns. The first output sets the
-pace; other sound cards run on their own clocks and slip against it, which is
-counted as a dropout and shown on the page.
+pace. Every other sound card, in or out, runs on its own clock: its audio is
+resampled by a few parts per million to follow it, and the page shows by how
+much (*clock +12 ppm*). Nothing is dropped or repeated for drift. A composite
+(MPX) output that does not set the pace is only followed up to 100 ppm, so
+that the 19 kHz pilot stays within 2 Hz: put the MPX card first.
 
 ## Routing a chain to its own input
 
@@ -115,9 +118,30 @@ Both are RTP carrying uncompressed PCM at 48 kHz.
   larger on a busy computer or a virtual machine.
 - Every network output resamples by a few parts per million (never more than
   600) so the processing clock and the stream clock stay together without
-  dropped or repeated audio. The page shows the correction. Network inputs
-  are not resampled yet: they slip a few milliseconds when the clocks have
-  drifted that far.
+  dropped or repeated audio. The page shows the correction.
+- Every network input does the same for the sender's clock. An AES67 or
+  Livewire sender does not run at the pace of the processing, with or without
+  PTP: the input follows it, and the **Inputs** list shows by how much
+  (*clock +12 ppm* means the sender is that much fast). An input keeps 20 ms
+  in hand. If the stream arrives too unevenly for that and the input runs
+  out, it counts one clock slip and keeps 10 ms more from then on, up to
+  120 ms; the list then shows how much is held. A hold-up of the computer
+  longer than what is in hand still costs one slip.
+- Sound-card inputs and every sound-card output after the first are followed
+  the same way. An output that follows keeps 50 ms queued, and 10 ms more
+  each time it runs out, up to 150 ms.
+- The correction shown moves about: a card hands audio over a block at a
+  time, so the level it is steered by moves in steps. The average is the
+  real difference between the clocks.
+- A web-stream input is followed too, slowly. A web stream sends many
+  seconds at once on connecting and then a block or a segment at a time, so
+  all of it is kept (up to 40 s), the amount it settles at in the first half
+  minute is the amount held from then on, and the list shows it (*13.2 s
+  held*). That is also how far behind the station the input runs, as it
+  always was. The correction is limited to 300 ppm and takes some minutes to
+  find the difference.
+- The low-delay microphone path follows its sound card the same way, in both
+  directions, when that card is not the one that sets the pace.
 
 AirProc does not take part in Axia's own clock or channel advertisements:
 it follows PTP, and channels are given by number on both sides.
@@ -134,6 +158,10 @@ virtual machine running AirProc:
 - **Output to the xNode**: a Livewire output on channel 102, with an xNode
   destination set to that channel, played out of the xNode's analog line
   output. The page showed the output PTP-locked, correcting by 2 to 3 ppm.
+  Listened to on 21 December 2026 with a station's programme on it: the
+  xNode's analog output was fed to an IP codec and heard through that
+  codec's 48 kbps web stream. It was clean and continuous. That is enough
+  to say the path works, not to judge the processing in detail.
 - **Input from the xNode**: an xNode source on channel 101 in AES67 mode
   (1 ms packets) was received as AES67 24-bit stereo, 1 ms. Nothing was
   plugged into the xNode's analog input, so only silence came through it.

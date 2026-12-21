@@ -10,8 +10,8 @@
 //
 // A unicast address also works: the receiver then just listens on the port.
 //
-// The receiver follows the sender's packet rate and slips a few milliseconds
-// when its ring drifts.  The sender is locked to a PTP grandmaster when one
+// The receiver resamples by a few parts per million so that the sender's
+// clock and the processing loop's stay together.  The sender is locked to a PTP grandmaster when one
 // is being followed (see ptp.h): packet timestamps are the grandmaster's time
 // in samples and packets leave at that rate.  Without PTP it runs from this
 // computer's clock, which equipment that insists on PTP will not accept.
@@ -21,6 +21,7 @@
 #pragma once
 #include "http.h"
 #include "ptp.h"
+#include "drift.h"
 #include "ring.h"
 #include <algorithm>
 #include <chrono>
@@ -226,27 +227,19 @@ public:
     }
 
     // n frames for the processing thread.  False (silence) while nothing is arriving.
+    // The sender's clock is not the processing loop's: see DriftReader.
     bool pull(float* l, float* r, size_t n) {
-        size_t av = ring_.avail() / 2;
-        if (!primed_) {
-            if (av < n + 960) return false;               // 20 ms cushion before (re)starting
-            primed_ = true;
-        }
-        if (av > 12000) { ring_.drop((av - 2400) * 2); ++slips_; }
-        tmp_.resize(n * 2);
-        if (!ring_.read(tmp_.data(), n * 2)) { primed_ = false; if (packets_.load() > 0) ++slips_; return false; }
-        for (size_t i = 0; i < n; ++i) { l[i] = tmp_[2 * i]; r[i] = tmp_[2 * i + 1]; }
-        return true;
+        return follow_.pull(ring_, l, r, n, PtpClock::localNs() - lastAt_.load() < 100000000LL, packets_.load() > 0);
     }
 
     const NetSpec& spec() const { return spec_; }
-    struct Info { std::string name, format; long long packets, lost, slips; bool receiving; };
+    struct Info { std::string name, format; long long packets, lost, slips; bool receiving; double ppm, bufMs; };
     // RTP timestamp of the newest packet and when it arrived (local clock, ns).
     void lastPacket(uint32_t& ts, int64_t& at) const { ts = lastTs_.load(); at = lastAt_.load(); }
     Info info() {
         std::lock_guard<std::mutex> g(mu_);
         auto now = std::chrono::steady_clock::now();
-        return {spec_.label, format_, packets_.load(), lost_.load(), slips_.load(), packets_.load() > 0 && now - last_ < std::chrono::seconds(2)};
+        return {spec_.label, format_, packets_.load(), lost_.load(), follow_.slips(), packets_.load() > 0 && now - last_ < std::chrono::seconds(2), follow_.ppm(), follow_.heldMs()};
     }
 
 private:
@@ -356,75 +349,13 @@ private:
     sock_t fd_ = kBadSock;
     std::thread thread_;
     std::atomic<bool> stop_{false};
-    bool primed_ = false;
-    std::vector<float> tmp_;
-    std::atomic<long long> packets_{0}, lost_{0}, slips_{0};
+    DriftReader follow_{0.020};
+    std::atomic<long long> packets_{0}, lost_{0};
     std::atomic<uint32_t> lastTs_{0};
     std::atomic<int64_t> lastAt_{0};
     std::mutex mu_;
     std::string format_ = "waiting for the stream";
     std::chrono::steady_clock::time_point last_{};
-};
-
-// Changes the sample rate by a tiny, slowly varying amount (a windowed-sinc
-// interpolator, 48 taps).  Used to keep two clocks together without ever
-// dropping or repeating audio.
-class DriftResampler {
-public:
-    DriftResampler(unsigned ch) : ch_(ch) {
-        static const std::vector<float> table = make();
-        table_ = table.data();
-    }
-    // Frames of input that must be in the buffer to make n output frames at this ratio.
-    size_t need(size_t n, double ratio) const { return size_t(pos_ + double(n) * ratio) + kTaps + 1; }
-    size_t have() const { return buf_.size() / ch_; }
-    void feed(const float* p, size_t frames) { buf_.insert(buf_.end(), p, p + frames * ch_); }
-    // ratio = input frames used per output frame.
-    void make(float* out, size_t n, double ratio) {
-        for (size_t i = 0; i < n; ++i) {
-            size_t base = size_t(pos_);
-            double frac = pos_ - double(base), ph = frac * kPhases;
-            size_t p0 = size_t(ph);
-            float w = float(ph - double(p0));
-            const float *c0 = table_ + p0 * kTaps, *c1 = c0 + kTaps;
-            for (unsigned c = 0; c < ch_; ++c) {
-                const float* x = buf_.data() + base * ch_ + c;
-                float a = 0, b = 0;
-                for (int t = 0; t < kTaps; ++t) { float v = x[size_t(t) * ch_]; a += v * c0[t]; b += v * c1[t]; }
-                out[i * ch_ + c] = a + (b - a) * w;
-            }
-            pos_ += ratio;
-        }
-        size_t used = size_t(pos_);
-        buf_.erase(buf_.begin(), buf_.begin() + std::ptrdiff_t(used * ch_));
-        pos_ -= double(used);
-    }
-    void clear() { buf_.clear(); pos_ = 0; }
-
-private:
-    static constexpr int kTaps = 48, kPhases = 512;
-    static double bessel0(double x) { double s = 1, t = 1; for (int k = 1; k < 40; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; }
-    static std::vector<float> make() {
-        std::vector<float> t(size_t(kPhases + 1) * kTaps);
-        const double beta = 9.0, pi = 3.14159265358979323846;
-        for (int p = 0; p <= kPhases; ++p) {
-            double frac = double(p) / kPhases, sum = 0;
-            std::vector<double> c(kTaps);
-            for (int k = 0; k < kTaps; ++k) {
-                double x = double(k - (kTaps / 2 - 1)) - frac;          // distance from the wanted instant
-                double w = 1 - (x / (kTaps / 2)) * (x / (kTaps / 2));
-                double win = w <= 0 ? 0 : bessel0(beta * std::sqrt(w)) / bessel0(beta);
-                c[size_t(k)] = (std::fabs(x) < 1e-9 ? 1.0 : std::sin(pi * x) / (pi * x)) * win;
-                sum += c[size_t(k)];
-            }
-            for (int k = 0; k < kTaps; ++k) t[size_t(p) * kTaps + size_t(k)] = float(c[size_t(k)] / sum);
-        }
-        return t;
-    }
-    unsigned ch_;
-    const float* table_;
-    std::vector<float> buf_;
-    double pos_ = 0;
 };
 
 // Sends one of the processed signals as 24-bit RTP.  AES67 addresses get

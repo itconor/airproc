@@ -224,7 +224,7 @@ static void driftTest() {
     for (int b = 0; b < 2500; ++b) {
         for (size_t i = 0; i < 480; ++i, ++pos) blk[2 * i] = blk[2 * i + 1] = float(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * double(pos) / 48000.0));
         tx.write(blk.data(), blk.size());
-        while (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
+        if (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
         std::this_thread::sleep_until(t0 + std::chrono::nanoseconds(int64_t(double(b + 1) * 1e7 * (1 - 150e-6))));
     }
     RtpSender::Info ti = tx.info();
@@ -233,6 +233,165 @@ static void driftTest() {
     char d[200];
     std::snprintf(d, sizeof d, "resampling %+.0f ppm (clock is +150), %lld sender slips, biggest step in the last 5 s %.4f", ti.ppm, ti.xruns, jump);
     check("drift correction by resampling", ti.xruns == 0 && ti.ppm > 10 && ti.ppm < 300 && jump < 0.0665, d);
+}
+
+// A sender whose clock is 500 ppm away from the processing loop's, for 50 s:
+// 25 ms of drift, more than the 20 ms the input keeps in hand.  The input must
+// follow it by resampling: no slip, no step in the tone, and the correction it
+// reports is the drift.  Both directions at once.
+static void inputDrift(const char* name, int port, double ppm, bool* ok, std::string* detail) {
+    NetSpec spec;
+    std::string err;
+    NetSpec::parse("aes67:127.0.0.1:" + std::to_string(port), spec, err);
+    RtpReceiver rx(spec, "");
+    RtpSender tx(spec, "", 0, "test", 48000, 2, 1);
+    if (!rx.start(err) || !tx.start(err)) { *ok = false; *detail = err; return; }
+    std::vector<float> blk(960), l(480), r(480), got;
+    size_t pos = 0;
+    auto t0 = std::chrono::steady_clock::now();
+    auto fillTx = [&] {
+        for (size_t i = 0; i < 480; ++i, ++pos) blk[2 * i] = blk[2 * i + 1] = float(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * double(pos) / 48000.0));
+        tx.write(blk.data(), blk.size());
+    };
+    // the sender is fed on the true clock; the reader's blocks come ppm fast or slow
+    int fed = 0;
+    for (int b = 0; b < 5000; ++b) {
+        auto due = t0 + std::chrono::nanoseconds(int64_t(double(b + 1) * 1e7 * (1 + ppm * 1e-6)));
+        while (t0 + std::chrono::milliseconds(10 * (fed + 1)) <= due) { fillTx(); ++fed; }
+        if (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
+        std::this_thread::sleep_until(due);
+    }
+    RtpReceiver::Info in = rx.info();
+    RtpSender::Info ti = tx.info();
+    double jump = 0;
+    for (size_t i = got.size() > 2160000 ? got.size() - 2160000 : 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
+    char d[240];
+    std::snprintf(d, sizeof d, "%s: correcting %+.0f ppm (sender is %+.0f against the reader), %lld slips, %lld lost, %.0f ms held, biggest step in the last 45 s %.4f, sender slips %lld",
+                  name, in.ppm, ppm, in.slips, in.lost, in.bufMs, jump, ti.xruns);
+    *detail = d;
+    *ok = in.slips == 0 && in.lost == 0 && std::fabs(in.ppm - ppm) < 120 && jump < 0.0665 && got.size() > 2160000;
+}
+static void inputDriftTests() {
+    bool okA = false, okB = false;
+    std::string dA, dB;
+    std::thread a([&] { inputDrift("sender fast", 35014, 500, &okA, &dA); });
+    std::thread b([&] { inputDrift("sender slow", 35016, -500, &okB, &dB); });
+    a.join(); b.join();
+    check("input follows a sender 500 ppm fast", okA, dA);
+    check("input follows a sender 500 ppm slow", okB, dB);
+}
+
+// Sound cards on their own clocks, without a sound card: the queue is filled
+// or emptied at a rate that is off by `ppm`, in the card's own period, for
+// ten minutes of audio (run as fast as the computer goes).
+static void cardInput(double ppm, int period) {
+    SampleRing ring(48000);
+    DriftReader rd(0.020);
+    std::vector<float> l(480), r(480), in, got;
+    double made = 0, phase = 0, sum = 0, lo = 1e9, hi = -1e9;
+    long long written = 0;
+    int silent = 0;
+    for (int b = 0; b < 60000; ++b) {
+        made += 480.0 * (1 + ppm * 1e-6);
+        while (double(written + period) <= made) {                    // the card hands over one period at a time
+            in.resize(size_t(period) * 2);
+            for (int i = 0; i < period; ++i, phase += 2 * 3.14159265358979323846 * 1000.0 / 48000.0) in[size_t(2 * i)] = in[size_t(2 * i + 1)] = float(0.5 * std::sin(phase));
+            ring.write(in.data(), in.size());
+            written += period;
+        }
+        if (rd.pull(ring, l.data(), r.data(), 480, true, written > 0)) got.insert(got.end(), l.begin(), l.end());
+        else if (b > 100) ++silent;
+        if (b >= 30000) { sum += rd.ppm(); lo = std::min(lo, rd.ppm()); hi = std::max(hi, rd.ppm()); }
+    }
+    double jump = 0;
+    for (size_t i = 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
+    char d[200], name[80];
+    std::snprintf(name, sizeof name, "card input %+.0f ppm, %d-frame periods", ppm, period);
+    const double mean = sum / 30000;                                  // over the last five minutes
+    std::snprintf(d, sizeof d, "correcting %+.1f ppm on average (%+.0f to %+.0f), %lld slips, %d silent blocks, %.0f ms held, biggest step %.4f", mean, lo, hi, rd.slips(), silent, rd.heldMs(), jump);
+    check(name, rd.slips() == 0 && silent == 0 && std::fabs(mean - ppm) < 10 && jump < 0.0665 * 1.01, d);
+}
+static void cardOutput(double ppm, int period, unsigned rate, double maxPpm) {
+    const unsigned ch = 2;
+    SampleRing ring(size_t(rate) * ch);
+    DriftWriter wr(ch, rate, 0.050, maxPpm);
+    const size_t blk = rate / 100;
+    std::vector<float> in(blk * ch), out(size_t(period) * ch), got;
+    double taken = 0, phase = 0, sum = 0, lo = 1e9, hi = -1e9;
+    long long played = 0, dry = 0;
+    int skips = 0;
+    bool primed = false;
+    const double tone = rate == 192000 ? 19000.0 : 1000.0;
+    for (int b = 0; b < 60000; ++b) {
+        for (size_t i = 0; i < blk; ++i, phase += 2 * 3.14159265358979323846 * tone / rate) in[2 * i] = in[2 * i + 1] = float(0.5 * std::sin(phase));
+        if (!wr.push(ring, in.data(), blk, primed, dry)) { ++skips; ring.drop(ring.avail()); primed = false; }
+        if (b >= 30000) { sum += wr.ppm(); lo = std::min(lo, wr.ppm()); hi = std::max(hi, wr.ppm()); }
+        taken += double(blk) * (1 - ppm * 1e-6);                      // +ppm = a slow card
+        while (double(played + period) <= taken) {                    // the card asks for one period at a time
+            played += period;
+            size_t n = size_t(period) * ch;
+            if (!primed) { if (ring.avail() < wr.heldFrames() * ch + n) continue; primed = true; }
+            if (!ring.read(out.data(), n)) { primed = false; ++dry; continue; }
+            for (int i = 0; i < period; ++i) got.push_back(out[size_t(2 * i)]);
+        }
+    }
+    // the tone the card played: its pitch moved by the correction and no more
+    size_t tail = std::min(got.size(), size_t(rate) * 10);
+    double jump = 0, biggest = 0.5 * 2 * std::sin(3.14159265358979323846 * tone / rate);
+    for (size_t i = got.size() - tail + 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
+    char d[220], name[80];
+    std::snprintf(name, sizeof name, "card output %+.0f ppm, %u Hz, %d-frame periods", ppm, rate, period);
+    const double mean = sum / 30000;
+    std::snprintf(d, sizeof d, "correcting %+.1f ppm on average (%+.0f to %+.0f), ran dry %lld times, %d skips, %.0f ms held, biggest step in the last 10 s %.4f (a clean tone: %.4f)", mean, lo, hi, dry, skips, wr.heldMs(), jump, biggest);
+    check(name, dry == 0 && skips == 0 && std::fabs(mean - ppm) < 10 && hi - lo < (maxPpm < 600 ? 200.5 : 1000) && jump < biggest * 1.02, d);
+}
+static void cardTests() {
+    cardInput(100, 480); cardInput(-100, 480); cardInput(60, 1024); cardInput(-60, 441);
+    cardOutput(100, 480, 48000, 600); cardOutput(-100, 512, 48000, 600); cardOutput(40, 1024, 48000, 600);
+    cardOutput(60, 1920, 192000, 100); cardOutput(-60, 2048, 192000, 100);
+}
+
+// A web stream from a station whose clock is `ppm` off, for an hour of audio:
+// `burst` seconds at once on connecting, then `chunk` seconds at a time.
+static void webInput(double ppm, double burst, double chunk, double within, bool* ok, std::string* detail) {
+    SampleRing ring(48000 * 2 * 40);
+    DriftReader rd(DriftReader::webOpt());
+    std::vector<float> l(480), r(480), in;
+    double made = burst * 48000, phase = 0, sum = 0, last = 0, jump = 0;
+    long long written = 0, got = 0;
+    int silent = 0, n = 0;
+    const long long per = (long long)(chunk * 48000);
+    auto put = [&](long long frames) {
+        in.resize(size_t(frames) * 2);
+        for (long long i = 0; i < frames; ++i, phase += 2 * 3.14159265358979323846 * 1000.0 / 48000.0) in[size_t(2 * i)] = in[size_t(2 * i + 1)] = float(0.5 * std::sin(phase));
+        ring.write(in.data(), in.size());
+        written += frames;
+    };
+    if (burst > 0) put((long long)(burst * 48000));
+    for (int b = 0; b < 360000; ++b) {
+        made += 480.0 * (1 + ppm * 1e-6);
+        while (double(written + per) <= made) put(per);
+        if (rd.pull(ring, l.data(), r.data(), 480, true, true)) {
+            for (size_t i = 0; i < 480; ++i) { if (got++) jump = std::max(jump, double(std::fabs(l[i] - last))); last = l[i]; }
+        } else if (b > 200) ++silent;
+        if (b >= 240000) { sum += rd.ppm(); ++n; }
+    }
+    char d[220];
+    std::snprintf(d, sizeof d, "%+.0f ppm, %.0f s burst, %.2g s at a time: correcting %+.0f ppm on average over the last 20 min, %lld slips, %d silent blocks, %.1f s held, biggest step %.4f",
+                  ppm, burst, chunk, sum / n, rd.slips(), silent, rd.heldMs() / 1000, jump);
+    *detail = d;
+    *ok = rd.slips() == 0 && silent == 0 && std::fabs(sum / n - ppm) < within && jump < 0.0665 * 1.01;
+}
+static void webTests() {
+    bool ok[3] = {false, false, false};
+    std::string d[3];
+    std::thread a([&] { webInput(-200, 0, 0.25, 30, &ok[0], &d[0]); });
+    std::thread b([&] { webInput(150, 10, 6, 60, &ok[1], &d[1]); });
+    std::thread c([&] { webInput(-100, 22, 0.1, 30, &ok[2], &d[2]); });
+    a.join(); b.join(); c.join();
+    check("web stream, slow station, no burst", ok[0], d[0]);
+    check("web stream, fast station, 6 s segments", ok[1], d[1]);
+    check("web stream, slow station, 22 s burst", ok[2], d[2]);
 }
 
 int main(int argc, char** argv) {
@@ -253,7 +412,10 @@ int main(int argc, char** argv) {
     loopback("AES67 multicast, 1 ms packets", "aes67:239.69.83.171:35006", "aes67:239.69.83.171:35006", iface);
     loopback("Livewire channel, 5 ms packets", "livewire:32171", "livewire:32171", iface);
     ptpTests();
+    cardTests();
+    webTests();
     driftTest();
+    inputDriftTests();
     {   // requests between the servers of a group
         const std::string key = "0123456789abcdef0123456789abcdef";
         auto make = [&](const std::string& path, const std::string& body, const std::string& to, bool named) {

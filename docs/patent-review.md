@@ -451,6 +451,30 @@ critical band, set from the masking threshold) is our own design. It is the
   infringed by making and using. If a claim is ever raised against this
   mode, it can be switched off without touching the rest.
 
+## Clock correction on inputs and outputs
+
+Added 21 December 2026 with drift correction for AES67 and Livewire inputs,
+sound-card inputs, the sound-card outputs that do not set the pace,
+web-stream inputs and the low-delay microphone path (network outputs have
+had the same since 0.2). The code is `app/drift.h`. No patent search was run for
+this; it rests on old published practice:
+
+- A sample-rate converter between two unrelated clocks, steered by how full
+  the queue between them is: R. Adams and T. Kwan, "Theory and VLSI
+  Architectures for Asynchronous Sample-Rate Converters", *Journal of the
+  Audio Engineering Society*, vol. 41, no. 7/8, 1993, and the converter
+  chips built on it at the time.
+- The interpolator is a windowed sinc from a table (Kaiser window), as in
+  J. O. Smith and P. Gosset, "A flexible sampling-rate conversion method",
+  ICASSP 1984.
+- The steering is a plain proportional-plus-integral loop on the averaged
+  queue level.
+
+What it does not do, on purpose: it does not read timestamps to estimate the
+sender's rate, does not stretch or shorten audio by cutting or repeating
+pieces of the waveform, and does not look at the audio at all. If any of
+those is wanted later, search first.
+
 ## Licence
 
 Chosen 7 December 2026: GPL version 3 or later (`LICENSE`). What is shipped

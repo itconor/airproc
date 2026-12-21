@@ -8,12 +8,17 @@
 //              mpx     192 kHz composite for an FM exciter (both channels)
 //
 // Each device has a lock-free ring between its callback and the processing
-// thread.  Devices on different clocks drift against each other; when a ring
-// runs dry or fills up the event is counted (xruns) and the ring re-primes.
+// thread.  The first output sets the pace of the processing.  Every other
+// device is on a clock of its own: its audio is resampled by a few parts per
+// million so that its ring stays at one level (drift.h).  A ring that still
+// runs dry or fills up (the computer was held up) is counted (xruns) and
+// re-primes.
 #pragma once
 #include "airproc/processor.h"
 #include "miniaudio.h"
+#include "drift.h"
 #include "ring.h"
+#include <chrono>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -137,6 +142,14 @@ public:
                     p->name += " (not available)";
                 }
         for (size_t i = 0; i < outs_.size() && pace_ < 0; ++i) if (outs_[i]->open && !outs_[i]->fast) pace_ = int(i);
+        // Every other output follows its own card's clock.  A composite output
+        // is held to 100 ppm: more would move the 19 kHz pilot by over 2 Hz.
+        for (size_t i = 0; i < outs_.size(); ++i) {
+            Port& p = *outs_[i];
+            if (!p.open || p.fast || int(i) == pace_) continue;
+            p.writer.reset(new DriftWriter(p.ch, p.rate, 0.050, p.source == kMpx ? 100 : 600));
+            p.prime.store(p.writer->heldFrames() * p.ch);
+        }
         for (auto& p : outs_) if (p->fast && !p->open) { fastInfo_.open = false; fastInfo_.error = "the device would not start"; }
     }
     // The low-delay microphone path: whether it is running and the buffers the sound card gave it.
@@ -163,10 +176,12 @@ public:
     bool hasOutput() const { return pace_ >= 0; }
     long long xruns() const {
         long long n = 0;
-        for (auto* v : {&ins_, &outs_}) for (auto& p : *v) n += p->xruns.load();
+        for (auto* v : {&ins_, &outs_}) for (auto& p : *v) n += p->xruns.load() + p->reader.slips();
         return n;
     }
-    struct OutInfo { std::string device, source; long long xruns; double peak; unsigned nativeRate; bool open; };
+    struct OutInfo { std::string device, source; long long xruns; double peak; unsigned nativeRate; bool open; bool follows; double ppm, heldMs; };
+    struct InInfo { long long xruns; double ppm, heldMs; bool open; };
+    InInfo captureInfo(size_t i) const { const Port& p = *ins_[i]; return {p.xruns.load() + p.reader.slips(), p.reader.ppm(), p.reader.heldMs(), p.open}; }
     // Names of the outputs that are not open.  Unlike outputs(), leaves the level readings alone.
     std::vector<std::string> closedOutputs() const {
         std::vector<std::string> v;
@@ -175,7 +190,8 @@ public:
     }
     std::vector<OutInfo> outputs() const {
         std::vector<OutInfo> v;
-        for (auto& p : outs_) v.push_back({p->name, sourceName(p->source), p->xruns.load(), double(p->peak.exchange(0)), p->nativeRate, p->open});
+        for (auto& p : outs_) v.push_back({p->name, sourceName(p->source), p->xruns.load(), double(p->peak.exchange(0)), p->nativeRate, p->open,
+                                           bool(p->writer), p->writer ? p->writer->ppm() : 0.0, p->writer ? p->writer->heldMs() : 0.0});
         return v;
     }
 
@@ -194,23 +210,13 @@ public:
         return s;
     }
 
-    // Takes n frames from capture device idx.  The processing loop runs on
-    // another clock (an output device or the system clock), so the ring is
-    // kept between a small cushion and a quarter of a second: when it runs
-    // dry we wait for the cushion again, when it grows we skip ahead.
+    // Takes n frames from capture device idx.  The card runs on its own clock:
+    // its audio is resampled to the processing loop's (see DriftReader).
     bool readCapture(size_t idx, float* l, float* r, size_t n) {
         Port& p = *ins_[idx];
         if (!p.open) return false;
-        size_t av = p.ring.avail() / 2;
-        if (!p.readPrimed) {
-            if (av < n + 960) return false;
-            p.readPrimed = true;
-        }
-        if (av > 12000) { p.ring.drop((av - 2400) * 2); ++p.xruns; }
-        tmp_.resize(n * 2);
-        if (!p.ring.read(tmp_.data(), n * 2)) { p.readPrimed = false; ++p.xruns; return false; }
-        for (size_t i = 0; i < n; ++i) { l[i] = tmp_[2 * i]; r[i] = tmp_[2 * i + 1]; }
-        return true;
+        bool arriving = nowNs() - p.lastCb.load(std::memory_order_relaxed) < 100000000LL;
+        return p.reader.pull(p.ring, l, r, n, arriving, p.frames.load(std::memory_order_relaxed) > 0);
     }
     // Frames the pace output's sound card has asked for so far.  A card that has stopped (unplugged, driver gone) stops asking.
     long long paceAsked() const { return pace_ < 0 ? 0 : outs_[size_t(pace_)]->frames.load(); }
@@ -248,6 +254,11 @@ private:
         AudioIo* owner = nullptr;
         int source = 0;
         std::atomic<bool> primed{false};
+        std::atomic<size_t> prime{0};           // samples queued before the device starts playing (0 = 40 ms)
+        std::atomic<long long> dry{0};          // times the device found the queue empty
+        std::atomic<int64_t> lastCb{0};         // when the capture callback last ran
+        DriftReader reader{0.020};              // inputs
+        std::unique_ptr<DriftWriter> writer;    // outputs that do not set the pace
         std::atomic<bool> skip{false};          // the queue overflowed: the callback drops half of it
         std::atomic<long long> xruns{0};
         std::atomic<long long> frames{0};       // frames the device has asked for
@@ -256,8 +267,13 @@ private:
         std::string name;
     };
 
+    static int64_t nowNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
     void push(Port& p, const std::vector<float>& data) {
-        if (!p.ring.write(data.data(), data.size())) {         // device is slower than we are: skip ahead
+        bool ok = p.writer ? p.writer->push(p.ring, data.data(), data.size() / p.ch, p.primed.load(std::memory_order_relaxed), p.dry.load(std::memory_order_relaxed))
+                           : p.ring.write(data.data(), data.size());
+        if (p.writer) p.prime.store(p.writer->heldFrames() * p.ch, std::memory_order_relaxed);
+        if (!ok) {                                             // device is slower than we are: skip ahead
             // Only the reading side may move the ring's read position, so the
             // device callback is asked to do the skipping; this block is lost.
             p.skip.store(true, std::memory_order_release);
@@ -275,12 +291,17 @@ private:
             p->peak.store(m, std::memory_order_relaxed);
         };
         if (p->capture) {
+            p->lastCb.store(nowNs(), std::memory_order_relaxed);
             if (input) { notePeak(static_cast<const float*>(input)); if (!p->ring.write(static_cast<const float*>(input), n)) ++p->xruns; }
             return;
         }
         float* out = static_cast<float*>(output);
-        if (p->skip.exchange(false, std::memory_order_acq_rel)) p->ring.drop(p->ring.avail() / 2 / p->ch * p->ch);
-        size_t prime = size_t(p->rate) * p->ch * 40 / 1000;     // 40 ms before (re)starting
+        if (p->skip.exchange(false, std::memory_order_acq_rel)) {
+            if (p->prime.load(std::memory_order_relaxed)) { p->ring.drop(p->ring.avail() / p->ch * p->ch); p->primed = false; }   // a following output: start again from its cushion
+            else p->ring.drop(p->ring.avail() / 2 / p->ch * p->ch);
+        }
+        size_t prime = p->prime.load(std::memory_order_relaxed);
+        if (!prime) prime = size_t(p->rate) * p->ch * 40 / 1000;     // 40 ms before (re)starting
         if (!p->primed.load(std::memory_order_relaxed)) {
             if (p->ring.avail() < prime + n) { for (size_t i = 0; i < n; ++i) out[i] = 0; p->silent += frames; return; }
             p->primed = true;
@@ -290,6 +311,7 @@ private:
             p->silent += frames;
             p->primed = false;
             ++p->xruns;
+            ++p->dry;
             return;
         }
         notePeak(out);
