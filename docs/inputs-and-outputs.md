@@ -165,12 +165,20 @@ virtual machine running AirProc:
 - **Input from the xNode**: an xNode source on channel 101 in AES67 mode
   (1 ms packets) was received as AES67 24-bit stereo, 1 ms. Nothing was
   plugged into the xNode's analog input, so only silence came through it.
+- **The xNode's own Livewire format**: on 21 December 2026 a second xNode
+  source was set to "Standard Stereo" (5 ms packets) and fed, through the
+  xNode's mixer, from a Livewire channel the xNode was receiving from a
+  sender with no clock lock. AirProc received it as Livewire standard
+  stereo, 5 ms: no packets lost and no slips over several minutes on two
+  receivers. A 40-second recording of what went into the xNode and what
+  came out of it matched sample for sample, 35.5 ms later, so the xNode
+  neither dropped nor repeated anything in that time.
 
 On the virtual machine, outputs slipped when the host took the machine's
 processor away for more than the output buffer; a reservation, a higher
-priority and a larger buffer (see above) dealt with it. The xNode's own
-Livewire standard streams (5 ms) have not been tried, nor any other Axia or
-AES67 equipment.
+priority and a larger buffer (see above) dealt with it. The xNode's "Live
+Stereo" format, its analog input with real audio on it, and any other Axia
+or AES67 equipment have not been tried.
 
 ## PTP
 
