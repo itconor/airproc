@@ -465,7 +465,7 @@ this; it rests on old published practice:
   Audio Engineering Society*, vol. 41, no. 7/8, 1993, and the converter
   chips built on it at the time.
 - The interpolator is a windowed sinc from a table (Kaiser window), as in
-  J. O. Smith and P. Gosset, "A flexible sampling-rate conversion method",
+  J. O. Smith and P. Gossett, "A flexible sampling-rate conversion method",
   ICASSP 1984.
 - The steering is a plain proportional-plus-integral loop on the averaged
   queue level.

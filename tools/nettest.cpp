@@ -239,7 +239,7 @@ static void driftTest() {
 // 25 ms of drift, more than the 20 ms the input keeps in hand.  The input must
 // follow it by resampling: no slip, no step in the tone, and the correction it
 // reports is the drift.  Both directions at once.
-static void inputDrift(const char* name, int port, double ppm, bool* ok, std::string* detail) {
+static void inputDrift(const char* name, int port, double ppm, bool* ok, std::string* detail, double* heldUp) {
     NetSpec spec;
     std::string err;
     NetSpec::parse("aes67:127.0.0.1:" + std::to_string(port), spec, err);
@@ -254,29 +254,47 @@ static void inputDrift(const char* name, int port, double ppm, bool* ok, std::st
         tx.write(blk.data(), blk.size());
     };
     // the sender is fed on the true clock; the reader's blocks come ppm fast or slow
-    int fed = 0;
+    // The correction moves about its average, so it is read over the last 10 s.
+    // It can be no more than 600 ppm, and takes about 40 s to reach the drift:
+    // until then the 20 ms in hand takes up the difference.
+    // `late` is how long this test itself was held up: a computer that stops
+    // for longer than the 20 ms kept in hand costs a slip whatever the input does.
+    int fed = 0, readings = 0;
+    double sum = 0, late = 0, lo = 1e9, hi = -1e9;
     for (int b = 0; b < 5000; ++b) {
         auto due = t0 + std::chrono::nanoseconds(int64_t(double(b + 1) * 1e7 * (1 + ppm * 1e-6)));
         while (t0 + std::chrono::milliseconds(10 * (fed + 1)) <= due) { fillTx(); ++fed; }
         if (rx.pull(l.data(), r.data(), 480)) got.insert(got.end(), l.begin(), l.end());
+        if (b >= 4000 && b % 10 == 0) { double v = rx.info().ppm; sum += v; ++readings; lo = std::min(lo, v); hi = std::max(hi, v); }
         std::this_thread::sleep_until(due);
+        late = std::max(late, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - due).count());
     }
     RtpReceiver::Info in = rx.info();
+    const double mean = sum / readings;
+    if (heldUp) *heldUp = late;
     RtpSender::Info ti = tx.info();
     double jump = 0;
     for (size_t i = got.size() > 2160000 ? got.size() - 2160000 : 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
-    char d[240];
-    std::snprintf(d, sizeof d, "%s: correcting %+.0f ppm (sender is %+.0f against the reader), %lld slips, %lld lost, %.0f ms held, biggest step in the last 45 s %.4f, sender slips %lld",
-                  name, in.ppm, ppm, in.slips, in.lost, in.bufMs, jump, ti.xruns);
+    char d[320];
+    std::snprintf(d, sizeof d, "%s: correcting %+.0f ppm on average over the last 10 s (%+.0f to %+.0f; sender is %+.0f against the reader), %lld slips, %lld lost, %.0f ms held, biggest step in the last 45 s %.4f, sender slips %lld, test held up %.0f ms at most",
+                  name, mean, lo, hi, ppm, in.slips, in.lost, in.bufMs, jump, ti.xruns, late);
     *detail = d;
-    *ok = in.slips == 0 && in.lost == 0 && std::fabs(in.ppm - ppm) < 120 && jump < 0.0665 && got.size() > 2160000;
+    *ok = in.slips == 0 && in.lost == 0 && mean * ppm > 0 && std::fabs(mean) > 350 && std::fabs(mean) < 601 && jump < 0.0665 && got.size() > 2160000;
 }
 static void inputDriftTests() {
     bool okA = false, okB = false;
     std::string dA, dB;
-    std::thread a([&] { inputDrift("sender fast", 35014, 500, &okA, &dA); });
-    std::thread b([&] { inputDrift("sender slow", 35016, -500, &okB, &dB); });
-    a.join(); b.join();
+    // This one runs against the real clock.  A run in which the computer held
+    // the test itself up for 15 ms or more says nothing about the input, so it
+    // is run again, three times at most; a run that was not held up counts.
+    for (int go = 0; go < 3; ++go) {
+        double lateA = 0, lateB = 0;
+        std::thread a([&] { inputDrift("sender fast", 35014 + 4 * go, 500, &okA, &dA, &lateA); });
+        std::thread b([&] { inputDrift("sender slow", 35016 + 4 * go, -500, &okB, &dB, &lateB); });
+        a.join(); b.join();
+        if ((okA && okB) || std::max(lateA, lateB) < 15) break;
+        std::printf("     (the computer held the test up for %.0f ms: running it again)\n", std::max(lateA, lateB));
+    }
     check("input follows a sender 500 ppm fast", okA, dA);
     check("input follows a sender 500 ppm slow", okB, dB);
 }
@@ -317,20 +335,23 @@ static void cardOutput(double ppm, int period, unsigned rate, double maxPpm) {
     DriftWriter wr(ch, rate, 0.050, maxPpm);
     const size_t blk = rate / 100;
     std::vector<float> in(blk * ch), out(size_t(period) * ch), got;
-    double taken = 0, phase = 0, sum = 0, lo = 1e9, hi = -1e9;
+    double taken = 0, phase = 0, sum = 0, lo = 1e9, hi = -1e9, early = 0;
     long long played = 0, dry = 0;
     int skips = 0;
     bool primed = false;
     const double tone = rate == 192000 ? 19000.0 : 1000.0;
     for (int b = 0; b < 60000; ++b) {
         for (size_t i = 0; i < blk; ++i, phase += 2 * 3.14159265358979323846 * tone / rate) in[2 * i] = in[2 * i + 1] = float(0.5 * std::sin(phase));
-        if (!wr.push(ring, in.data(), blk, primed, dry)) { ++skips; ring.drop(ring.avail()); primed = false; }
+        // on starting, the loop fills the pace card's queue at once: five blocks arrive together
+        for (int k = b == 0 ? 5 : 0; k >= 0; --k)
+            if (!wr.push(ring, in.data(), blk, primed, dry)) { ++skips; ring.drop(ring.avail()); primed = false; }
+        if (b < 3000) early = std::max(early, std::fabs(wr.ppm()));
         if (b >= 30000) { sum += wr.ppm(); lo = std::min(lo, wr.ppm()); hi = std::max(hi, wr.ppm()); }
         taken += double(blk) * (1 - ppm * 1e-6);                      // +ppm = a slow card
         while (double(played + period) <= taken) {                    // the card asks for one period at a time
             played += period;
             size_t n = size_t(period) * ch;
-            if (!primed) { if (ring.avail() < wr.heldFrames() * ch + n) continue; primed = true; }
+            if (!primed) { if (ring.avail() < wr.heldFrames() * ch + n) continue; ring.drop((ring.avail() - (wr.heldFrames() * ch + n)) / ch * ch); primed = true; }
             if (!ring.read(out.data(), n)) { primed = false; ++dry; continue; }
             for (int i = 0; i < period; ++i) got.push_back(out[size_t(2 * i)]);
         }
@@ -339,11 +360,11 @@ static void cardOutput(double ppm, int period, unsigned rate, double maxPpm) {
     size_t tail = std::min(got.size(), size_t(rate) * 10);
     double jump = 0, biggest = 0.5 * 2 * std::sin(3.14159265358979323846 * tone / rate);
     for (size_t i = got.size() - tail + 1; i < got.size(); ++i) jump = std::max(jump, double(std::fabs(got[i] - got[i - 1])));
-    char d[220], name[80];
+    char d[260], name[80];
     std::snprintf(name, sizeof name, "card output %+.0f ppm, %u Hz, %d-frame periods", ppm, rate, period);
     const double mean = sum / 30000;
-    std::snprintf(d, sizeof d, "correcting %+.1f ppm on average (%+.0f to %+.0f), ran dry %lld times, %d skips, %.0f ms held, biggest step in the last 10 s %.4f (a clean tone: %.4f)", mean, lo, hi, dry, skips, wr.heldMs(), jump, biggest);
-    check(name, dry == 0 && skips == 0 && std::fabs(mean - ppm) < 10 && hi - lo < (maxPpm < 600 ? 200.5 : 1000) && jump < biggest * 1.02, d);
+    std::snprintf(d, sizeof d, "correcting %+.1f ppm on average (%+.0f to %+.0f), at most %.0f in the first 30 s, ran dry %lld times, %d skips, %.0f ms held, biggest step in the last 10 s %.4f (a clean tone: %.4f)", mean, lo, hi, early, dry, skips, wr.heldMs(), jump, biggest);
+    check(name, dry == 0 && skips == 0 && early < 300 && std::fabs(mean - ppm) < 10 && hi - lo < (maxPpm < 600 ? 200.5 : 1000) && jump < biggest * 1.02, d);
 }
 static void cardTests() {
     cardInput(100, 480); cardInput(-100, 480); cardInput(60, 1024); cardInput(-60, 441);

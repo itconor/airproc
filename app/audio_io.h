@@ -304,6 +304,11 @@ private:
         if (!prime) prime = size_t(p->rate) * p->ch * 40 / 1000;     // 40 ms before (re)starting
         if (!p->primed.load(std::memory_order_relaxed)) {
             if (p->ring.avail() < prime + n) { for (size_t i = 0; i < n; ++i) out[i] = 0; p->silent += frames; return; }
+            // A following output starts from exactly its cushion: what came in
+            // one go while it was still silent (the loop fills the pace card's
+            // queue at once on starting) is left out, oldest first.  Nothing
+            // has been played yet, so nothing is heard.
+            if (p->prime.load(std::memory_order_relaxed)) p->ring.drop((p->ring.avail() - (prime + n)) / p->ch * p->ch);
             p->primed = true;
         }
         if (!p->ring.read(out, n)) {
